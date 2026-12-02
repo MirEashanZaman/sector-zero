@@ -257,13 +257,38 @@ let mouseDown = false;
 let pointerLocked = false;
 let matchActive = false;
 
-const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+// Many laptops have a touchscreen AND a mouse. "maxTouchPoints > 0" therefore
+// wrongly forced the mobile HUD and skipped pointer lock on desktop. The primary
+// pointer type is the honest signal, and we keep switching as the player swaps input.
+const prefersTouchInput = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+let isTouchDevice = prefersTouchInput;
 let touchMoveX = 0;
 let touchMoveY = 0;
 let touchCrouch = false;
 if (isTouchDevice) {
   document.body.classList.add('touch-device');
 }
+
+function setInputMode(touch) {
+  if (touch === isTouchDevice) return;
+  isTouchDevice = touch;
+  mouseDown = false;
+  keys.clear();
+  touchMoveX = 0;
+  touchMoveY = 0;
+  document.body.classList.toggle('touch-device', touch);
+  // Touch mode owns the screen; mouse mode needs pointer lock to aim.
+  if (touch) {
+    document.exitPointerLock?.();
+  } else if (matchActive && hud.currentScreen() === 'playing') {
+    requestPlayLock();
+  }
+}
+
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse') setInputMode(false);
+  else if (e.pointerType === 'touch' || e.pointerType === 'pen') setInputMode(true);
+}, { capture: true, passive: true });
 
 window.addEventListener('pointerdown', () => sound.unlock(), { capture: true, passive: true });
 window.addEventListener('keydown', () => sound.unlock(), { capture: true, passive: true });
@@ -278,7 +303,8 @@ function requestPlayLock() {
 }
 
 function setupTouchControls() {
-  if (!isTouchDevice) return;
+  // Always wired: a touchscreen laptop may start in mouse mode and switch to
+  // touch later, and the controls stay hidden until body.touch-device is set.
   const joyZone = document.getElementById('touch-joystick');
   const joyKnob = document.getElementById('touch-joystick-knob');
   let joyTouchId = null;
@@ -454,7 +480,14 @@ function resumeGame() {
 
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === canvas;
-  if (!pointerLocked && matchActive && hud.currentScreen() === 'playing' && !touchLayout.editing) {
+  // Touch mode does not use pointer lock, so losing it there is not a pause.
+  if (
+    !pointerLocked &&
+    !isTouchDevice &&
+    matchActive &&
+    hud.currentScreen() === 'playing' &&
+    !touchLayout.editing
+  ) {
     pauseGame();
   } else if (pointerLocked && hud.currentScreen() !== 'match_end' && !touchLayout.editing) {
     hud.setScreen('playing');
@@ -1060,6 +1093,9 @@ const _camFwd = new THREE.Vector3();
 const _ejectPos = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
 const _camUp = new THREE.Vector3();
+// Reused every shot for the muzzle smoke puff. Missing declaration threw a
+// ReferenceError inside the render loop, which killed it and froze the game.
+const _muzzlePos = new THREE.Vector3();
 
 function fireCurrentWeapon(shotIndex) {
   const w = WEAPONS[player.weaponId];
