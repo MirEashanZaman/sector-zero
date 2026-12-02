@@ -1,0 +1,327 @@
+// Event-driven HUD & Screen Stack controller (game-ui-ux skill).
+// Updates DOM only when state changes — never polls every frame.
+
+export class HUDController {
+  constructor() {
+    this.el = {
+      lobby: document.getElementById('screen-lobby'),
+      pause: document.getElementById('screen-pause'),
+      matchEnd: document.getElementById('screen-match-end'),
+      respawnBanner: document.getElementById('respawn-banner'),
+      hud: document.getElementById('hud'),
+      hpVal: document.getElementById('hp-val'),
+      hpBar: document.getElementById('hp-bar'),
+      shieldVal: document.getElementById('shield-val'),
+      shieldBar: document.getElementById('shield-bar'),
+      dashBar: document.getElementById('dash-bar'),
+      dashLabel: document.getElementById('dash-label'),
+      ammoCur: document.getElementById('ammo-cur'),
+      ammoMax: document.getElementById('ammo-max'),
+      weaponName: document.getElementById('weapon-name'),
+      weaponSlots: document.querySelectorAll('.weapon-slot'),
+      reloadWrap: document.getElementById('reload-wrap'),
+      reloadBar: document.getElementById('reload-bar'),
+      crosshair: document.getElementById('crosshair'),
+      hitmarker: document.getElementById('hitmarker'),
+      damageFlash: document.getElementById('damage-flash'),
+      lowHpVignette: document.getElementById('low-hp-vignette'),
+      damageDirWrap: document.getElementById('damage-dir-wrap'),
+      damageDirArc: document.getElementById('damage-dir-arc'),
+      sniperScope: document.getElementById('sniper-scope'),
+      killfeed: document.getElementById('killfeed'),
+      timer: document.getElementById('match-timer'),
+      operatorBadge: document.getElementById('operator-badge'),
+      scoreSelf: document.getElementById('score-self'),
+      ping: document.getElementById('ping-badge'),
+      camMode: document.getElementById('cam-mode-badge'),
+      scoreboard: document.getElementById('scoreboard-overlay'),
+      scoreboardBody: document.getElementById('scoreboard-body'),
+      matchWinner: document.getElementById('match-winner'),
+      matchEndBody: document.getElementById('match-end-body'),
+      // Lobby & settings controls
+      nameInput: document.getElementById('player-name'),
+      characterGrid: document.getElementById('character-grid'),
+      botSlider: document.getElementById('bot-count'),
+      botCountVal: document.getElementById('bot-count-val'),
+      btnPlay: document.getElementById('btn-play'),
+      btnResume: document.getElementById('btn-resume'),
+      btnRestartPause: document.getElementById('btn-restart-pause'),
+      btnLobbyPause: document.getElementById('btn-lobby-pause'),
+      btnRestartEnd: document.getElementById('btn-restart-end'),
+      btnLobbyEnd: document.getElementById('btn-lobby-end'),
+      sensSlider: document.getElementById('opt-sens'),
+      sensVal: document.getElementById('opt-sens-val'),
+      fovSlider: document.getElementById('opt-fov'),
+      fovVal: document.getElementById('opt-fov-val'),
+      shakeSlider: document.getElementById('opt-shake'),
+      shakeVal: document.getElementById('opt-shake-val'),
+      volSlider: document.getElementById('opt-vol'),
+      volVal: document.getElementById('opt-vol-val'),
+      btnTestSound: document.getElementById('btn-test-sound'),
+      reduceFlashCheck: document.getElementById('opt-reduce-flash'),
+      bloomCheck: document.getElementById('opt-bloom'),
+      pauseBotSlider: document.getElementById('pause-bot-count'),
+      pauseBotVal: document.getElementById('pause-bot-val'),
+    };
+
+    this._last = {
+      hp: -1,
+      shield: -1,
+      ammo: -1,
+      maxAmmo: -1,
+      weapon: '',
+      timeLeft: -1,
+      kills: -1,
+      deaths: -1,
+      ping: -1,
+      dashReady: null,
+    };
+
+    this._hitTimer = null;
+    this._flashTimer = null;
+    this.screenStack = ['lobby'];
+    this._applyScreenStack();
+  }
+
+  pushScreen(name) {
+    if (this.screenStack[this.screenStack.length - 1] !== name) {
+      this.screenStack.push(name);
+      this._applyScreenStack();
+    }
+  }
+
+  popScreen() {
+    if (this.screenStack.length > 1) {
+      this.screenStack.pop();
+      this._applyScreenStack();
+    }
+  }
+
+  setScreen(name) {
+    this.screenStack = [name];
+    this._applyScreenStack();
+  }
+
+  currentScreen() {
+    return this.screenStack[this.screenStack.length - 1];
+  }
+
+  _applyScreenStack() {
+    const top = this.currentScreen();
+    this.el.lobby.classList.toggle('hidden', top !== 'lobby');
+    this.el.pause.classList.toggle('hidden', top !== 'pause');
+    this.el.matchEnd.classList.toggle('hidden', top !== 'match_end');
+    this.el.hud.classList.toggle('hidden', top === 'lobby');
+
+    // Focus primary control on open (game-ui-ux Pattern 4)
+    if (top === 'lobby') this.el.btnPlay?.focus();
+    else if (top === 'pause') this.el.btnResume?.focus();
+    else if (top === 'match_end') this.el.btnRestartEnd?.focus();
+  }
+
+  renderCharacterCards(characters, selectedId, onSelect) {
+    if (!this.el.characterGrid) return;
+    this.el.characterGrid.innerHTML = characters
+      .map(
+        (c) => `
+      <button type="button" class="char-card ${c.id === selectedId ? 'selected' : ''}" data-char="${c.id}" style="--char-color:${c.color}">
+        <div class="char-card-head">
+          <span>${c.name}</span>
+          <span class="char-role">${c.role}</span>
+        </div>
+        <div class="char-stats">${c.maxHp} HP • ${c.maxShield} SHD • ${c.moveSpeed} m/s</div>
+        <div class="char-perk">${c.perk}</div>
+      </button>`
+      )
+      .join('');
+    this.el.characterGrid.querySelectorAll('.char-card').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.char;
+        this.el.characterGrid.querySelectorAll('.char-card').forEach((b) => {
+          b.classList.toggle('selected', b.dataset.char === id);
+        });
+        onSelect(id);
+      });
+    });
+  }
+
+  setOperator(char) {
+    if (!this.el.operatorBadge || !char) return;
+    this.el.operatorBadge.textContent = char.name;
+    this.el.operatorBadge.style.borderColor = char.color;
+    this.el.operatorBadge.style.color = char.color;
+  }
+
+  setHealth(hp, shield, maxHp = 100, maxShield = 50) {
+    if (hp !== this._last.hp || maxHp !== this._last.maxHp) {
+      this._last.hp = hp;
+      this._last.maxHp = maxHp;
+      this.el.hpVal.textContent = String(Math.max(0, Math.round(hp)));
+      this.el.hpBar.style.width = `${Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100))}%`;
+      if (this.el.lowHpVignette) {
+        const low = hp > 0 && hp <= 35 ? ((35 - hp) / 35) * 0.85 : 0;
+        this.el.lowHpVignette.style.opacity = low.toFixed(2);
+      }
+    }
+    if (shield !== this._last.shield || maxShield !== this._last.maxShield) {
+      this._last.shield = shield;
+      this._last.maxShield = maxShield;
+      this.el.shieldVal.textContent = String(Math.max(0, Math.round(shield)));
+      this.el.shieldBar.style.width = `${Math.max(0, Math.min(100, (shield / Math.max(1, maxShield)) * 100))}%`;
+    }
+  }
+
+  setWeapon(weapon, ammo) {
+    if (weapon.id !== this._last.weapon) {
+      this._last.weapon = weapon.id;
+      this.el.weaponName.textContent = weapon.name;
+      this.el.weaponSlots.forEach((slot) => {
+        slot.classList.toggle('active', slot.dataset.weapon === weapon.id);
+      });
+    }
+    if (ammo !== this._last.ammo || weapon.magSize !== this._last.maxAmmo) {
+      this._last.ammo = ammo;
+      this._last.maxAmmo = weapon.magSize;
+      this.el.ammoCur.textContent = String(ammo);
+      this.el.ammoMax.textContent = `/ ${weapon.magSize}`;
+      this.el.ammoCur.classList.toggle('low', ammo <= Math.ceil(weapon.magSize * 0.25));
+    }
+  }
+
+  setReload(active, progress = 0) {
+    this.el.reloadWrap.classList.toggle('hidden', !active);
+    if (active) {
+      this.el.reloadBar.style.width = `${Math.round(progress * 100)}%`;
+    }
+  }
+
+  setDash(chargeRatio) {
+    const pct = Math.round(Math.max(0, Math.min(1, chargeRatio)) * 100);
+    this.el.dashBar.style.width = `${pct}%`;
+    const ready = pct >= 100;
+    if (ready !== this._last.dashReady) {
+      this._last.dashReady = ready;
+      this.el.dashLabel.textContent = ready ? 'DASH READY [SHIFT]' : 'RECHARGING...';
+    }
+  }
+
+  setCrosshairSpread(px, isAds) {
+    this.el.crosshair.style.setProperty('--spread', `${px.toFixed(1)}px`);
+    this.el.crosshair.classList.toggle('ads', !!isAds);
+  }
+
+  flashHitmarker(headshot, killed) {
+    const hm = this.el.hitmarker;
+    hm.classList.remove('show', 'crit', 'kill');
+    void hm.offsetWidth;
+    hm.classList.add('show');
+    if (headshot) hm.classList.add('crit');
+    if (killed) hm.classList.add('kill');
+    clearTimeout(this._hitTimer);
+    this._hitTimer = setTimeout(() => hm.classList.remove('show'), killed ? 220 : 130);
+  }
+
+  setScopeActive(active) {
+    this.el.sniperScope?.classList.toggle('hidden', !active);
+    this.el.crosshair?.classList.toggle('hidden', !!active);
+  }
+
+  flashDamage(reduceFlashing = false, angleRad = null) {
+    const df = this.el.damageFlash;
+    df.style.opacity = reduceFlashing ? '0.2' : '0.45';
+    clearTimeout(this._flashTimer);
+    this._flashTimer = setTimeout(() => {
+      df.style.opacity = '0';
+    }, 180);
+
+    if (angleRad !== null && this.el.damageDirWrap && this.el.damageDirArc) {
+      this.el.damageDirWrap.style.transform = `translate(-50%, -50%) rotate(${angleRad.toFixed(3)}rad)`;
+      this.el.damageDirArc.style.opacity = '1';
+      clearTimeout(this._dirTimer);
+      this._dirTimer = setTimeout(() => {
+        this.el.damageDirArc.style.opacity = '0';
+      }, 650);
+    }
+  }
+
+  setRespawning(isDead) {
+    this.el.respawnBanner.classList.toggle('hidden', !isDead);
+  }
+
+  setTimer(seconds) {
+    if (seconds === this._last.timeLeft) return;
+    this._last.timeLeft = seconds;
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    this.el.timer.textContent = `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  setSelfScore(kills, deaths, maxKills = 15) {
+    if (kills === this._last.kills && deaths === this._last.deaths) return;
+    this._last.kills = kills;
+    this._last.deaths = deaths;
+    this.el.scoreSelf.textContent = `KILLS ${kills}/${maxKills}  •  DEATHS ${deaths}`;
+  }
+
+  setPing(ms) {
+    const rounded = Math.round(ms);
+    if (rounded === this._last.ping) return;
+    this._last.ping = rounded;
+    this.el.ping.textContent = `${rounded} ms`;
+  }
+
+  setCameraMode(isThirdPerson) {
+    this.el.camMode.textContent = isThirdPerson ? 'CAM: 3RD PERSON [V]' : 'CAM: 1ST PERSON [V]';
+  }
+
+  addKillFeed(killerName, victimName, weaponId, headshot) {
+    const item = document.createElement('div');
+    item.className = 'kf-item';
+    const badge = headshot ? '<span class="kf-hs">HEADSHOT</span>' : '';
+    item.innerHTML = `<span class="kf-killer">${escapeHtml(killerName)}</span> <span class="kf-wpn">[${weaponId.toUpperCase()}]</span> ${badge} <span class="kf-victim">${escapeHtml(victimName)}</span>`;
+    this.el.killfeed.prepend(item);
+    while (this.el.killfeed.children.length > 5) {
+      this.el.killfeed.lastChild.remove();
+    }
+    setTimeout(() => item.remove(), 5500);
+  }
+
+  setScoreboardVisible(vis) {
+    this.el.scoreboard.classList.toggle('hidden', !vis);
+  }
+
+  updateScoreboard(playersList, selfId) {
+    const sorted = [...playersList].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+    const html = sorted
+      .map(
+        (p) => `
+        <tr class="${p.id === selfId ? 'self-row' : ''}">
+          <td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}${p.isBot ? ' <span class="bot-tag">BOT</span>' : ''}</td>
+          <td>${p.kills}</td>
+          <td>${p.deaths}</td>
+        </tr>`
+      )
+      .join('');
+    this.el.scoreboardBody.innerHTML = html;
+  }
+
+  showMatchEnd(winnerName, scoreboard, selfId) {
+    this.el.matchWinner.textContent = `${winnerName} WINS THE ARENA!`;
+    this.el.matchEndBody.innerHTML = scoreboard
+      .map(
+        (p, idx) => `
+        <tr class="${p.id === selfId ? 'self-row' : ''}">
+          <td>#${idx + 1}</td>
+          <td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</td>
+          <td>${p.kills}</td>
+          <td>${p.deaths}</td>
+        </tr>`
+      )
+      .join('');
+    this.setScreen('match_end');
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
