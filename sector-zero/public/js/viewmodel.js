@@ -1,89 +1,185 @@
 import * as THREE from 'three';
+import { createGunmetalPBR, createTacticalFabricPBR } from './pbr-materials.js';
+
+function makeMuzzleFlashTexture() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  const cx = size / 2;
+  const cy = size / 2;
+  const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 56);
+  grad.addColorStop(0.0, 'rgba(255, 252, 235, 1.0)');
+  grad.addColorStop(0.22, 'rgba(255, 214, 130, 0.88)');
+  grad.addColorStop(0.55, 'rgba(255, 135, 42, 0.35)');
+  grad.addColorStop(1.0, 'rgba(255, 90, 20, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = 'rgba(255, 238, 190, 0.72)';
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.25;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a) * 52, cy + Math.sin(a) * 52);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 export function createViewmodelRig(camera) {
   const pivot = new THREE.Group();
   camera.add(pivot);
 
-  const darkMetal = new THREE.MeshStandardMaterial({
-    color: 0x151c29,
-    roughness: 0.34,
-    metalness: 0.82,
-  });
-  const gunMetal = new THREE.MeshStandardMaterial({
-    color: 0x3b475c,
-    roughness: 0.42,
-    metalness: 0.72,
-  });
-  const polymerMat = new THREE.MeshStandardMaterial({
-    color: 0x1e2430,
-    roughness: 0.78,
-    metalness: 0.12,
-  });
-  const gloveMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.82,
+  const receiverMat = createGunmetalPBR('#1f2226', 4);
+  const barrelMat = createGunmetalPBR('#2c3035', 4);
+  const polymerMat = new THREE.MeshStandardMaterial({ color: 0x26282a, roughness: 0.78, metalness: 0.14 });
+  const tanPolymerMat = new THREE.MeshStandardMaterial({ color: 0x6b604c, roughness: 0.82, metalness: 0.08 });
+  const sleeveMat = createTacticalFabricPBR('#3c4538', '#2c3329', 4);
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x242320, roughness: 0.88, metalness: 0.05 });
+  const opticGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x162426,
+    roughness: 0.08,
     metalness: 0.1,
+    transparent: true,
+    opacity: 0.26,
+    clearcoat: 1.0,
   });
-
-  function makeGlowMat(hex) {
-    return new THREE.MeshBasicMaterial({ color: hex });
-  }
+  const redDotMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+  const darkLensMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0b1014,
+    roughness: 0.06,
+    metalness: 0.4,
+    clearcoat: 1.0,
+  });
 
   const handGroup = new THREE.Group();
-  const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.36), gloveMat);
-  forearm.position.set(0.03, -0.1, 0.22);
-  forearm.rotation.set(0.25, -0.14, 0);
-  const hand = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.082, 0.1), gloveMat);
-  hand.position.set(0.0, -0.06, 0.03);
-  handGroup.add(forearm, hand);
+  const rightSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.28, 6, 10), sleeveMat);
+  rightSleeve.rotation.set(Math.PI / 2 - 0.22, 0, -0.14);
+  rightSleeve.position.set(0.04, -0.11, 0.24);
+  const rightGlove = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.075, 0.095), gloveMat);
+  rightGlove.position.set(0.005, -0.065, 0.045);
+
+  const leftSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.3, 6, 10), sleeveMat);
+  leftSleeve.rotation.set(Math.PI / 2 - 0.12, 0.42, 0.28);
+  leftSleeve.position.set(-0.15, -0.12, 0.02);
+  const leftGlove = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.065, 0.095), gloveMat);
+  leftGlove.position.set(-0.02, -0.055, -0.22);
+
+  handGroup.add(rightSleeve, rightGlove, leftSleeve, leftGlove);
   pivot.add(handGroup);
 
   const pulse = new THREE.Group();
-  const pUpper = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.11, 0.56), darkMetal);
-  const pShroud = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.07, 0.32), polymerMat);
-  pShroud.position.set(0, -0.01, -0.18);
-  const pBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.38, 12), gunMetal);
+  const pLower = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.078, 0.28), receiverMat);
+  pLower.position.set(0, -0.015, -0.02);
+  const pUpper = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.062, 0.32), receiverMat);
+  pUpper.position.set(0, 0.028, -0.04);
+  const pBolt = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.024, 0.085), barrelMat);
+  pBolt.position.set(0.026, 0.026, -0.04);
+  const pHandguard = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.064, 0.3), polymerMat);
+  pHandguard.position.set(0, 0.022, -0.34);
+  const pRailTop = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.012, 0.56), barrelMat);
+  pRailTop.position.set(0, 0.062, -0.18);
+  const pBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.26, 12), barrelMat);
   pBarrel.rotation.x = Math.PI / 2;
-  pBarrel.position.set(0, 0.018, -0.4);
-  const pMuzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.08, 8), darkMetal);
-  pMuzzleBrake.rotation.x = Math.PI / 2;
-  pMuzzleBrake.position.set(0, 0.018, -0.58);
-  const pRail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.018, 0.44), makeGlowMat(0x00f0ff));
-  pRail.position.set(0, 0.062, -0.06);
-  const pHoloFrame = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.048, 0.07), darkMetal);
-  pHoloFrame.position.set(0, 0.09, -0.02);
-  const pMag = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.17, 0.085), gunMetal);
-  pMag.position.set(0, -0.12, -0.09);
-  pMag.rotation.x = 0.22;
-  pulse.add(pUpper, pShroud, pBarrel, pMuzzleBrake, pRail, pHoloFrame, pMag);
+  pBarrel.position.set(0, 0.024, -0.56);
+  const pSuppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 14), receiverMat);
+  pSuppressor.rotation.x = Math.PI / 2;
+  pSuppressor.position.set(0, 0.024, -0.68);
+  const pStock = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.085, 0.22), tanPolymerMat);
+  pStock.position.set(0, 0.005, 0.21);
+  const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 0.055), polymerMat);
+  pGrip.position.set(0, -0.085, 0.055);
+  pGrip.rotation.x = -0.28;
+  const pMag = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.17, 0.072), tanPolymerMat);
+  pMag.position.set(0, -0.115, -0.1);
+  pMag.rotation.x = 0.24;
+  const pForegrip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.07, 0.036), polymerMat);
+  pForegrip.position.set(0, -0.035, -0.26);
+  pForegrip.rotation.x = -0.2;
+
+  const pHoloBase = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.018, 0.085), receiverMat);
+  pHoloBase.position.set(0, 0.076, -0.06);
+  const pHoloHoodL = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.044, 0.075), receiverMat);
+  pHoloHoodL.position.set(-0.02, 0.102, -0.06);
+  const pHoloHoodR = pHoloHoodL.clone();
+  pHoloHoodR.position.x = 0.02;
+  const pHoloHoodT = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.008, 0.075), receiverMat);
+  pHoloHoodT.position.set(0, 0.124, -0.06);
+  const pHoloGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.034, 0.034), opticGlassMat);
+  pHoloGlass.position.set(0, 0.102, -0.06);
+  const pHoloDot = new THREE.Mesh(new THREE.CircleGeometry(0.0022, 10), redDotMat);
+  pHoloDot.position.set(0, 0.102, -0.058);
+
+  pulse.add(
+    pLower,
+    pUpper,
+    pBolt,
+    pHandguard,
+    pRailTop,
+    pBarrel,
+    pSuppressor,
+    pStock,
+    pGrip,
+    pMag,
+    pForegrip,
+    pHoloBase,
+    pHoloHoodL,
+    pHoloHoodR,
+    pHoloHoodT,
+    pHoloGlass,
+    pHoloDot
+  );
 
   const rail = new THREE.Group();
-  const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.68), darkMetal);
-  const rProngL = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.032, 0.56), gunMetal);
-  rProngL.position.set(-0.038, 0.02, -0.46);
-  const rProngR = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.032, 0.56), gunMetal);
-  rProngR.position.set(0.038, 0.02, -0.46);
-  const rCore = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.74), makeGlowMat(0xff2a85));
-  rCore.position.set(0, 0.022, -0.34);
-  const rScopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.26, 14), darkMetal);
+  const rChassis = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.082, 0.54), tanPolymerMat);
+  rChassis.position.set(0, -0.005, -0.14);
+  const rReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.055, 0.28), receiverMat);
+  rReceiver.position.set(0, 0.04, -0.04);
+  const rBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.62, 14), barrelMat);
+  rBarrel.rotation.x = Math.PI / 2;
+  rBarrel.position.set(0, 0.036, -0.48);
+  const rBrake = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.032, 0.09), receiverMat);
+  rBrake.position.set(0, 0.036, -0.8);
+  const rScopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.34, 16), receiverMat);
   rScopeTube.rotation.x = Math.PI / 2;
-  rScopeTube.position.set(0, 0.105, -0.02);
-  const rLens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 14), makeGlowMat(0x38bdf8));
-  rLens.position.set(0, 0.105, 0.111);
-  rail.add(rBody, rProngL, rProngR, rCore, rScopeTube, rLens);
+  rScopeTube.position.set(0, 0.105, -0.09);
+  const rScopeBell = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.023, 0.09, 16), receiverMat);
+  rScopeBell.rotation.x = Math.PI / 2;
+  rScopeBell.position.set(0, 0.105, -0.28);
+  const rLens = new THREE.Mesh(new THREE.CircleGeometry(0.02, 16), darkLensMat);
+  rLens.position.set(0, 0.105, 0.082);
+  const rMag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 0.09), receiverMat);
+  rMag.position.set(0, -0.085, -0.1);
+  const rBoltHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.06, 8), barrelMat);
+  rBoltHandle.rotation.z = Math.PI / 2.4;
+  rBoltHandle.position.set(0.048, 0.04, 0.03);
+  rail.add(rChassis, rReceiver, rBarrel, rBrake, rScopeTube, rScopeBell, rLens, rMag, rBoltHandle);
 
   const plasma = new THREE.Group();
-  const plTube = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.082, 0.64, 16), darkMetal);
-  plTube.rotation.x = Math.PI / 2;
-  const plJacket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.36), polymerMat);
-  plJacket.position.set(0, -0.02, 0.04);
-  const plRing1 = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.013, 8, 18), makeGlowMat(0xffaa00));
-  plRing1.position.set(0, 0, -0.24);
-  const plRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.013, 8, 18), makeGlowMat(0xffaa00));
-  plRing2.position.set(0, 0, -0.05);
-  const plCore = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 12), makeGlowMat(0xffcc33));
-  plCore.position.set(0, 0, -0.32);
-  plasma.add(plTube, plJacket, plRing1, plRing2, plCore);
+  const plBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.42, 16), barrelMat);
+  plBarrel.rotation.x = Math.PI / 2;
+  plBarrel.position.set(0, 0.03, -0.42);
+  const plShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.28, 12), receiverMat);
+  plShroud.rotation.x = Math.PI / 2;
+  plShroud.position.set(0, 0.03, -0.34);
+  const plDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.16, 18), polymerMat);
+  plDrum.rotation.x = Math.PI / 2;
+  plDrum.position.set(0, -0.005, -0.1);
+  const plFrame = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.085, 0.28), receiverMat);
+  plFrame.position.set(0, 0.02, 0.06);
+  const plSight = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.04, 0.04), receiverMat);
+  plSight.position.set(0, 0.088, -0.06);
+  const plGrip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.1, 0.045), polymerMat);
+  plGrip.position.set(0, -0.065, -0.3);
+  plasma.add(plBarrel, plShroud, plDrum, plFrame, plSight, plGrip);
 
   const models = { pulse, rail, plasma };
   for (const m of Object.values(models)) {
@@ -92,24 +188,35 @@ export function createViewmodelRig(camera) {
   }
   pulse.visible = true;
 
-  const flashMat = new THREE.MeshBasicMaterial({
-    color: 0x00f0ff,
+  const flashTex = makeMuzzleFlashTexture();
+  const flashMat = new THREE.SpriteMaterial({
+    map: flashTex,
+    color: 0xffe4b8,
     transparent: true,
     opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
-  const flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), flashMat);
-  flashMesh.position.set(0, 0.02, -0.64);
-  pivot.add(flashMesh);
+  const flashSprite = new THREE.Sprite(flashMat);
+  flashSprite.position.set(0, 0.026, -0.76);
+  flashSprite.scale.set(0.32, 0.32, 1);
+  pivot.add(flashSprite);
+
+  const muzzleLight = new THREE.PointLight(0xffcf8a, 0, 9, 2.0);
+  muzzleLight.position.set(0, 0.04, -0.75);
+  pivot.add(muzzleLight);
 
   const ejectMarker = new THREE.Object3D();
-  ejectMarker.position.set(0.055, 0.03, -0.08);
+  ejectMarker.position.set(0.048, 0.03, -0.06);
   pivot.add(ejectMarker);
 
   let activeWeapon = 'pulse';
   let kickZ = 0;
   let kickPitch = 0;
+  let boltKick = 0;
   let flashTimer = 0;
   let bobPhase = 0;
+  let breathPhase = 0;
   let adsBlend = 0;
   let slideBlend = 0;
   let swayX = 0;
@@ -123,27 +230,34 @@ export function createViewmodelRig(camera) {
       for (const [k, m] of Object.entries(models)) {
         m.visible = k === id;
       }
-      kickPitch = -0.32;
+      kickPitch = -0.3;
+      flashSprite.position.z = id === 'rail' ? -0.88 : id === 'plasma' ? -0.66 : -0.76;
+      muzzleLight.position.z = flashSprite.position.z;
     },
     setVisible(vis) {
       pivot.visible = vis;
     },
     addMouseSway(dx, dy) {
-      swayX = Math.max(-0.045, Math.min(0.045, swayX - dx * 0.00011));
-      swayY = Math.max(-0.045, Math.min(0.045, swayY + dy * 0.00011));
+      swayX = Math.max(-0.04, Math.min(0.04, swayX - dx * 0.0001));
+      swayY = Math.max(-0.04, Math.min(0.04, swayY + dy * 0.0001));
     },
     triggerLandingDip(impactSpeed) {
-      dipY = Math.max(-0.09, -Math.min(1, impactSpeed / 16) * 0.085);
+      dipY = Math.max(-0.085, -Math.min(1, impactSpeed / 16) * 0.08);
     },
     triggerShot(colorHex) {
-      kickZ = activeWeapon === 'pulse' ? 0.052 : 0.145;
-      kickPitch = activeWeapon === 'pulse' ? 0.07 : 0.21;
-      flashMat.color.setHex(colorHex || 0x00f0ff);
-      flashTimer = 0.055;
-      flashMesh.rotation.z = Math.random() * Math.PI;
+      kickZ = activeWeapon === 'pulse' ? 0.048 : 0.135;
+      kickPitch = activeWeapon === 'pulse' ? 0.065 : 0.195;
+      boltKick = 0.055;
+      if (activeWeapon === 'plasma') {
+        plDrum.rotation.y += Math.PI / 3;
+      }
+      flashMat.color.setHex(colorHex || 0xffe4b8);
+      flashTimer = 0.048;
+      flashMat.rotation = Math.random() * Math.PI * 2;
+      muzzleLight.intensity = activeWeapon === 'pulse' ? 7.5 : 13.0;
     },
     getMuzzleWorldPos(targetVec) {
-      flashMesh.getWorldPosition(targetVec);
+      flashSprite.getWorldPosition(targetVec);
       return targetVec;
     },
     getEjectWorldPos(targetVec) {
@@ -151,56 +265,70 @@ export function createViewmodelRig(camera) {
       return targetVec;
     },
     update(dt, { moveSpeed, strafeInput = 0, grounded, isAds, isReloading, reloadProgress, isSliding = false }) {
-      const decay = 1 - Math.exp(-16 * dt);
+      const decay = 1 - Math.exp(-17 * dt);
       kickZ += (0 - kickZ) * decay;
       kickPitch += (0 - kickPitch) * decay;
+      boltKick += (0 - boltKick) * (1 - Math.exp(-26 * dt));
+      pBolt.position.z = -0.04 + boltKick;
       dipY += (0 - dipY) * (1 - Math.exp(-11 * dt));
 
-      const swayDecay = 1 - Math.exp(-12 * dt);
+      const swayDecay = 1 - Math.exp(-11 * dt);
       swayX += (0 - swayX) * swayDecay;
       swayY += (0 - swayY) * swayDecay;
 
       const targetAds = isAds && !isReloading && !isSliding ? 1 : 0;
       adsBlend += (targetAds - adsBlend) * (1 - Math.exp(-15 * dt));
-
       slideBlend += ((isSliding ? 1 : 0) - slideBlend) * (1 - Math.exp(-12 * dt));
 
+      breathPhase += dt * 1.85;
+      const breathX = Math.cos(breathPhase) * 0.0022 * (1 - adsBlend * 0.65);
+      const breathY = Math.sin(breathPhase * 2) * 0.0018 * (1 - adsBlend * 0.65);
+
       if (grounded && moveSpeed > 0.5 && !isSliding) {
-        bobPhase += dt * (7.5 + moveSpeed * 0.45);
+        bobPhase += dt * (7.2 + moveSpeed * 0.42);
       }
       const bobAmp = grounded && !isSliding ? Math.min(1, moveSpeed / 9) * (1 - adsBlend * 0.85) : 0;
-      const bobX = Math.cos(bobPhase) * 0.011 * bobAmp;
-      const bobY = Math.abs(Math.sin(bobPhase)) * 0.014 * bobAmp;
+      const bobX = Math.cos(bobPhase) * 0.01 * bobAmp;
+      const bobY = Math.abs(Math.sin(bobPhase)) * 0.013 * bobAmp;
 
-      const baseX = 0.23 * (1 - adsBlend) - 0.05 * slideBlend;
-      const baseY = -0.21 + 0.072 * adsBlend + dipY - 0.04 * slideBlend;
-      const baseZ = -0.44 + 0.08 * adsBlend;
+      const adsY = activeWeapon === 'pulse' ? -0.102 : activeWeapon === 'rail' ? -0.105 : -0.12;
+      const baseX = 0.21 * (1 - adsBlend) - 0.045 * slideBlend;
+      const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY - 0.038 * slideBlend;
+      const baseZ = -0.42 + 0.095 * adsBlend;
 
       pivot.position.set(
-        baseX + bobX + swayX * (1 - adsBlend * 0.7),
-        baseY - bobY + swayY * (1 - adsBlend * 0.7),
+        baseX + bobX + breathX + swayX * (1 - adsBlend * 0.72),
+        baseY - bobY + breathY + swayY * (1 - adsBlend * 0.72),
         baseZ + kickZ
       );
 
       let reloadTilt = 0;
       if (isReloading) {
-        reloadTilt = Math.sin(reloadProgress * Math.PI) * -0.65;
+        reloadTilt = Math.sin(reloadProgress * Math.PI) * -0.58;
+        const magDrop = Math.sin(Math.min(1, reloadProgress * 1.25) * Math.PI);
+        pMag.position.y = -0.115 - magDrop * 0.14;
+      } else {
+        pMag.position.y = -0.115;
       }
-      const strafeRoll = -strafeInput * 0.045 * (1 - adsBlend * 0.7);
-      const slideRoll = slideBlend * 0.48;
+
+      const strafeRoll = -strafeInput * 0.042 * (1 - adsBlend * 0.72);
+      const slideRoll = slideBlend * 0.46;
       pivot.rotation.set(
-        kickPitch + reloadTilt + swayY * 1.4,
-        -swayX * 1.6 + slideBlend * 0.28,
-        reloadTilt * 0.35 + strafeRoll + slideRoll
+        kickPitch + reloadTilt + swayY * 1.35,
+        -swayX * 1.55 + slideBlend * 0.26,
+        reloadTilt * 0.32 + strafeRoll + slideRoll
       );
 
       if (flashTimer > 0) {
         flashTimer = Math.max(0, flashTimer - dt);
-        flashMat.opacity = flashTimer / 0.055;
-        const s = 0.7 + (flashTimer / 0.055) * 0.9;
-        flashMesh.scale.setScalar(s);
+        const f = flashTimer / 0.048;
+        flashMat.opacity = f * 0.92;
+        const s = (activeWeapon === 'pulse' ? 0.24 : 0.36) * (0.75 + f * 0.65);
+        flashSprite.scale.set(s, s, 1);
+        muzzleLight.intensity *= Math.exp(-32 * dt);
       } else {
         flashMat.opacity = 0;
+        muzzleLight.intensity = 0;
       }
     },
   };
