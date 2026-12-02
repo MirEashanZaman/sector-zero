@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   WEAPONS,
@@ -34,24 +36,90 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.02;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.18, 220);
+const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.14, 240);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const composer = new EffectComposer(renderer);
+const composerTarget = new THREE.WebGLRenderTarget(
+  window.innerWidth,
+  window.innerHeight,
+  { type: THREE.HalfFloatType, samples: 4 }
+);
+const composer = new EffectComposer(renderer, composerTarget);
 const renderPass = new RenderPass(scene, camera);
+const gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+gtaoPass.output = GTAOPass.OUTPUT.Default;
+gtaoPass.updateGtaoMaterial({
+  radius: 0.42,
+  distanceExponent: 1.4,
+  thickness: 1.0,
+  scale: 1.1,
+  samples: 12,
+});
+gtaoPass.blendIntensity = 0.62;
+
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.16,
   0.34,
-  0.45,
-  0.88
+  1.05
 );
+
+const filmicGradePass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uChromatic: { value: 0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uChromatic;
+    varying vec2 vUv;
+
+    float rand(vec2 co) {
+      return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    void main() {
+      vec2 centered = vUv - 0.5;
+      float dist = length(centered);
+      vec2 offset = centered * (0.002 + uChromatic * 0.012);
+      float r = texture2D(tDiffuse, vUv + offset).r;
+      float g = texture2D(tDiffuse, vUv).g;
+      float b = texture2D(tDiffuse, vUv - offset).b;
+      vec3 col = vec3(r, g, b);
+
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(luma), col, 0.9);
+      col = col * vec3(1.01, 1.0, 0.98);
+
+      float vig = smoothstep(0.92, 0.34, dist);
+      col *= mix(0.76, 1.0, vig);
+
+      float grain = (rand(vUv * 512.0 + fract(uTime)) - 0.5) * 0.018;
+      col += grain;
+
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+    }
+  `,
+});
+
 const outputPass = new OutputPass();
 composer.addPass(renderPass);
+composer.addPass(gtaoPass);
 composer.addPass(bloomPass);
+composer.addPass(filmicGradePass);
 composer.addPass(outputPass);
 
 Object.assign(window, { renderer, scene, sound });
@@ -61,6 +129,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
+  gtaoPass.setSize(window.innerWidth, window.innerHeight);
   bloomPass.setSize(window.innerWidth, window.innerHeight);
 });
 
@@ -589,9 +658,10 @@ function handleStateSnapshot(msg) {
     let m = projectileMeshes.get(pr.id);
     if (!m) {
       m = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24, 10, 10),
-        new THREE.MeshBasicMaterial({ color: 0xffbb22 })
+        new THREE.CapsuleGeometry(0.065, 0.14, 6, 10),
+        new THREE.MeshStandardMaterial({ color: 0x4b4e38, roughness: 0.55, metalness: 0.45 })
       );
+      m.castShadow = true;
       scene.add(m);
       projectileMeshes.set(pr.id, m);
     }
@@ -778,6 +848,10 @@ function fireCurrentWeapon(shotIndex) {
   recoil.kick(w.recoilPitch, yawKick);
   shake.add(w.trauma);
   viewmodel.triggerShot(w.color);
+  if (!player.thirdPerson) {
+    viewmodel.getMuzzleWorldPos(_muzzlePos);
+    vfx.spawnSmokePuff([_muzzlePos.x, _muzzlePos.y, _muzzlePos.z], 1, 0.22, 0xb8b2a6);
+  }
   sound.playShot(w.id, true);
 }
 
@@ -1082,6 +1156,9 @@ renderer.setAnimationLoop(() => {
     pingAccum = 0;
     wsSend({ type: 'ping', t: performance.now() });
   }
+
+  filmicGradePass.uniforms.uTime.value = elapsed;
+  filmicGradePass.uniforms.uChromatic.value = Math.min(1, shake.trauma * 1.1);
 
   if (settings.bloomEnabled) {
     composer.render();
