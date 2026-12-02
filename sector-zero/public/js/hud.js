@@ -57,6 +57,7 @@ export class HUDController {
       btnTestSound: document.getElementById('btn-test-sound'),
       reduceFlashCheck: document.getElementById('opt-reduce-flash'),
       bloomCheck: document.getElementById('opt-bloom'),
+      qualitySelect: document.getElementById('opt-quality'),
       pauseBotSlider: document.getElementById('pause-bot-count'),
       pauseBotVal: document.getElementById('pause-bot-val'),
     };
