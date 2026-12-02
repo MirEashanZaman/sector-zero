@@ -12,11 +12,46 @@ class SoundEngine {
     this.muted = false;
     this._ambienceStarted = false;
     this._warTimer = null;
+    this.sampleBuffers = new Map();
+    this._samplesRequested = false;
+  }
+
+  _preloadOptionalSamples() {
+    if (this._samplesRequested || !this.ctx) return;
+    this._samplesRequested = true;
+    const files = {
+      shot_pulse: '/assets/audio/shot_pulse.ogg',
+      shot_rail: '/assets/audio/shot_rail.ogg',
+      shot_plasma: '/assets/audio/shot_plasma.ogg',
+    };
+    for (const [key, url] of Object.entries(files)) {
+      fetch(url)
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) this.sampleBuffers.set(key, decoded);
+        })
+        .catch(() => {});
+    }
+  }
+
+  _playSampleBuffer(key, dest, gainVal = 0.85, pitch = 1.0) {
+    const buffer = this.sampleBuffers.get(key);
+    if (!buffer || !this.ctx) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = pitch;
+    const g = this.ctx.createGain();
+    g.gain.value = gainVal;
+    src.connect(g);
+    g.connect(dest);
+    src.start();
+    return true;
   }
 
   _sliderToGain(v) {
     if (v <= 0.001) return 0;
-    return Math.pow(v, 1.45);
+    return v * v;
   }
 
   _buildUrbanReverbIR(duration = 1.35, decay = 3.2) {
@@ -84,6 +119,7 @@ class SoundEngine {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this._preloadOptionalSamples();
     return this.ctx.state === 'running';
   }
 
@@ -295,6 +331,12 @@ class SoundEngine {
   playShot(weaponId, isLocal = true, posArr = null, occluded = false) {
     if (!this._ready()) return;
     const v = this._vary();
+    const sampleKey = `shot_${weaponId}`;
+    if (this.sampleBuffers.has(sampleKey)) {
+      const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, 0.5);
+      this._playSampleBuffer(sampleKey, dest, (isLocal ? 0.92 : 0.82) * v.gain, v.pitch);
+      return;
+    }
 
     if (weaponId === 'pulse') {
 
