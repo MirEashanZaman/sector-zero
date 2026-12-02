@@ -29,6 +29,7 @@ html, body {
   display: block;
   width: 100vw;
   height: 100vh;
+  touch-action: none;
 }
 
 .hidden {
@@ -391,6 +392,7 @@ html, body {
 }
 
 .weapon-slot {
+  pointer-events: auto;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -724,4 +726,82 @@ th {
   background: #334155;
   color: #cbd5e1;
   margin-left: 6px;
+}
+
+#touch-controls {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  touch-action: none;
+}
+
+body.touch-device #touch-controls {
+  display: block;
+}
+
+#touch-joystick {
+  position: absolute;
+  left: 26px;
+  bottom: 122px;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: rgba(18, 20, 22, 0.45);
+  border: 2px solid rgba(214, 210, 198, 0.32);
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#touch-joystick-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(200, 182, 142, 0.72);
+  border: 1px solid rgba(234, 230, 220, 0.75);
+}
+
+.touch-actions {
+  position: absolute;
+  right: 20px;
+  bottom: 118px;
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  gap: 10px;
+  pointer-events: none;
+}
+
+.touch-btn {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(214, 210, 198, 0.38);
+  background: rgba(18, 20, 22, 0.58);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: auto;
+}
+
+.touch-btn:active {
+  background: rgba(200, 182, 142, 0.45);
+}
+
+.touch-btn-fire {
+  grid-column: span 3;
+  width: 100%;
+  height: 60px;
+  border-radius: 12px;
+  background: rgba(184, 66, 58, 0.75);
+  border-color: rgba(234, 230, 220, 0.55);
+  font-size: 14px;
+}
+
+.touch-btn-sm {
+  height: 42px;
+  border-radius: 8px;
 }
