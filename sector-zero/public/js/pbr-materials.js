@@ -201,9 +201,9 @@ export function createPanelPBR({
   metalness = 0.08,
   roughness = 0.82,
   variant = 'concrete',
-  maxAniso = 8,
+  maxAniso = 4,
 }) {
-  const size = 512;
+  const size = 256;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const ao = new Float32Array(size * size);
@@ -232,10 +232,10 @@ export function createPanelPBR({
       let rust = 0;
 
       if (variant === 'concrete') {
-        const seamH = y % 128 < 3;
-        const seamV = x % 256 < 3;
+        const seamH = y % 64 < 2;
+        const seamV = x % 128 < 2;
         const tieHole =
-          ((x % 128 > 60 && x % 128 < 68) && (y % 128 > 60 && y % 128 < 68));
+          ((x % 64 > 29 && x % 64 < 34) && (y % 64 > 29 && y % 64 < 34));
         if (seamH || seamV) {
           h -= 0.32;
           occ = 0.42;
@@ -254,10 +254,10 @@ export function createPanelPBR({
         rust = Math.max(0, (macro - 0.58) * 2.4 + (ny > 0.75 ? (ny - 0.75) * 2.0 : 0));
         r = roughness + rust * 0.35 + (fine - 0.5) * 0.08;
       } else if (variant === 'steel') {
-        const border = x < 10 || x > size - 11 || y < 10 || y > size - 11 || (y > 250 && y < 262);
-        const brush = hash2D(x >> 3, y, 71);
+        const border = x < 6 || x > size - 7 || y < 6 || y > size - 7 || (y > 125 && y < 131);
+        const brush = hash2D(x >> 2, y, 71);
         const rivet =
-          (x % 64 > 29 && x % 64 < 35) && (y < 24 || y > size - 24 || Math.abs(y - 256) < 18);
+          (x % 32 > 14 && x % 32 < 18) && (y < 14 || y > size - 14 || Math.abs(y - 128) < 10);
         h = (border ? 0.28 : 0.62) + (rivet ? 0.25 : 0) + (brush - 0.5) * 0.08;
         occ = border ? 0.44 : 0.88 + (brush - 0.5) * 0.1;
         rust = Math.max(0, (macro - 0.66) * 2.8);
@@ -460,8 +460,8 @@ export function createChainLinkMaterial(maxAniso = 4) {
 }
 
 function buildProceduralOvercastSkyTexture() {
-  const w = 1024;
-  const h = 512;
+  const w = 512;
+  const h = 256;
   const skyC = document.createElement('canvas');
   skyC.width = w;
   skyC.height = h;
