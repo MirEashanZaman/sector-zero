@@ -11,7 +11,6 @@ import {
   createPanelPBR,
 } from './pbr-materials.js';
 
-// Shared r187 glTF loader with DRACO + Meshopt decoders (threejs-gltf-loading Pattern 4)
 let sharedGltfLoader = null;
 export function getSharedGltfLoader() {
   if (!sharedGltfLoader) {
@@ -30,11 +29,10 @@ export async function loadAnimatedGltfClone(url) {
 }
 
 export function buildArenaScene(scene, renderer) {
-  // Procedural atmospheric sky dome + PMREM IBL
+
   createAtmosphericEnvironment(renderer, scene);
   scene.fog = new THREE.FogExp2(0x0d1528, 0.0105);
 
-  // Lights: Hemisphere sky/ground fill + shadow-casting Sun + overhead stadium spots
   const hemi = new THREE.HemisphereLight(0x9bc4ff, 0x1a1e2e, 0.85);
   scene.add(hemi);
 
@@ -50,11 +48,10 @@ export function buildArenaScene(scene, renderer) {
   cam.top = 31;
   cam.bottom = -31;
   sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.055; // > 1 texel (62/2048 = 0.030m) eliminates grazing-angle shadow jumping
+  sun.shadow.normalBias = 0.055;
   sun.shadow.radius = 2.0;
   scene.add(sun);
 
-  // Cool & warm tactical zone bounce lights (non-shadow for 60+ FPS)
   const rimCyan = new THREE.PointLight(0x00e5ff, 42, 40, 1.5);
   rimCyan.position.set(-20, 8, -14);
   scene.add(rimCyan);
@@ -63,7 +60,6 @@ export function buildArenaScene(scene, renderer) {
   rimAmber.position.set(20, 8, 14);
   scene.add(rimAmber);
 
-  // PBR Concrete Floor
   const floorMat = createConcreteFloorPBR(14, 14);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(ARENA_HALF * 2, ARENA_HALF * 2),
@@ -74,7 +70,6 @@ export function buildArenaScene(scene, renderer) {
   floor.name = 'arena_floor';
   scene.add(floor);
 
-  // PBR Architectural Materials
   const materials = {
     wall: createPanelPBR({ baseHex: '#1d2536', accentHex: '#0ea5e9', metalness: 0.42, roughness: 0.58 }),
     pillar: createPanelPBR({ baseHex: '#222b3d', accentHex: '#38bdf8', metalness: 0.55, roughness: 0.45 }),
@@ -100,7 +95,6 @@ export function buildArenaScene(scene, renderer) {
     mesh.name = b.id;
     arenaGroup.add(mesh);
 
-    // Grounded architectural dressing (non-overlapping to prevent shadow/depth z-fighting)
     if (b.style === 'bridge' || b.style === 'platform') {
       const trimColor = b.style === 'bridge' ? 0x00f0ff : 0xffaa00;
       const trim = new THREE.Mesh(
@@ -114,7 +108,6 @@ export function buildArenaScene(scene, renderer) {
       trim.position.set(b.center[0], b.max[1] - 0.04, b.center[2]);
       arenaGroup.add(trim);
 
-      // Steel guardrail + chain-link fencing on bridge outer edges (shoot-through look, clean depth)
       if (b.id.startsWith('bridge_')) {
         const railH = 0.85;
         for (const zSide of [-1, 1]) {
@@ -135,7 +128,7 @@ export function buildArenaScene(scene, renderer) {
         }
       }
     } else if (b.style === 'cover' && b.size[0] >= 3.0) {
-      // Tactical steel cap resting cleanly on top of cover wall (no coplanar overlap)
+
       const cap = new THREE.Mesh(
         new THREE.BoxGeometry(b.size[0] + 0.12, 0.12, b.size[2] + 0.12),
         ribMat
@@ -144,7 +137,7 @@ export function buildArenaScene(scene, renderer) {
       cap.receiveShadow = true;
       arenaGroup.add(cap);
     } else if (b.style === 'pillar' && b.size[0] >= 4.0) {
-      // Shipping-container style vertical steel ribs on corner bunkers
+
       const ribCount = 4;
       for (let r = 0; r < ribCount; r++) {
         const rx = b.min[0] + 0.7 + (r / (ribCount - 1)) * (b.size[0] - 1.4);
@@ -159,7 +152,6 @@ export function buildArenaScene(scene, renderer) {
     }
   }
 
-  // Overhead stadium floodlight trusses & soft volumetric light cones
   const trussMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.85 });
   const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
   const beamMat = new THREE.MeshBasicMaterial({
@@ -198,7 +190,6 @@ export function buildArenaScene(scene, renderer) {
     arenaGroup.add(cone);
   }
 
-  // Distant industrial skyline silhouettes
   const skyMat = new THREE.MeshStandardMaterial({ color: 0x0d1424, roughness: 0.85, metalness: 0.25 });
   for (let i = 0; i < 18; i++) {
     const angle = (i / 18) * Math.PI * 2;
@@ -211,7 +202,6 @@ export function buildArenaScene(scene, renderer) {
 
   scene.add(arenaGroup);
 
-  // Drifting atmospheric dust motes
   const dustCount = 260;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
@@ -231,7 +221,6 @@ export function buildArenaScene(scene, renderer) {
   const dustPoints = new THREE.Points(dustGeom, dustMat);
   scene.add(dustPoints);
 
-  // Jump Pads
   const padMeshes = [];
   const padBaseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.78 });
   const padRingMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
@@ -258,7 +247,6 @@ export function buildArenaScene(scene, renderer) {
     padMeshes.push({ group: g, ring2 });
   }
 
-  // Pickups
   const pickupMeshes = new Map();
   for (const pk of PICKUP_SPAWNS) {
     const g = new THREE.Group();
@@ -322,7 +310,6 @@ export function buildArenaScene(scene, renderer) {
   };
 }
 
-// ---------------- Articulated Tactical Operator Rig + AnimationMixer ----------------
 function makeNameSprite(name, color) {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -351,7 +338,7 @@ function makeNameSprite(name, color) {
 }
 
 function buildOperatorAnimationClips() {
-  // 1. Idle breathing
+
   const idle = new THREE.AnimationClip('Idle', 1.6, [
     new THREE.NumberKeyframeTrack('Pelvis.position[y]', [0, 0.8, 1.6], [0.91, 0.93, 0.91]),
     new THREE.NumberKeyframeTrack('Head.rotation[x]', [0, 0.8, 1.6], [0.02, -0.02, 0.02]),
@@ -359,7 +346,6 @@ function buildOperatorAnimationClips() {
     new THREE.NumberKeyframeTrack('ArmR.rotation[x]', [0, 0.8, 1.6], [-0.55, -0.58, -0.55]),
   ]);
 
-  // 2. Tactical sprint/run cycle
   const run = new THREE.AnimationClip('Run', 0.6, [
     new THREE.NumberKeyframeTrack('Pelvis.position[y]', [0, 0.15, 0.3, 0.45, 0.6], [0.89, 0.96, 0.89, 0.96, 0.89]),
     new THREE.NumberKeyframeTrack('Torso.rotation[x]', [0, 0.3, 0.6], [0.16, 0.18, 0.16]),
@@ -369,7 +355,6 @@ function buildOperatorAnimationClips() {
     new THREE.NumberKeyframeTrack('ArmR.rotation[x]', [0, 0.3, 0.6], [-0.52, -0.68, -0.52]),
   ]);
 
-  // 3. Crouch stance
   const crouch = new THREE.AnimationClip('Crouch', 0.5, [
     new THREE.NumberKeyframeTrack('Pelvis.position[y]', [0, 0.5], [0.54, 0.54]),
     new THREE.NumberKeyframeTrack('Torso.rotation[x]', [0, 0.5], [0.22, 0.22]),
@@ -377,7 +362,6 @@ function buildOperatorAnimationClips() {
     new THREE.NumberKeyframeTrack('LegR.rotation[x]', [0, 0.5], [-0.55, -0.55]),
   ]);
 
-  // 4. Airborne jump pose
   const jump = new THREE.AnimationClip('Jump', 0.4, [
     new THREE.NumberKeyframeTrack('Pelvis.position[y]', [0, 0.4], [0.94, 0.94]),
     new THREE.NumberKeyframeTrack('LegL.rotation[x]', [0, 0.4], [-0.45, -0.45]),
@@ -414,7 +398,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
     metalness: 0.35,
   });
 
-  // Pelvis hierarchy (driven by AnimationMixer)
   const pelvis = new THREE.Group();
   pelvis.name = 'Pelvis';
   pelvis.position.set(0, 0.88, 0);
@@ -424,7 +407,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   waist.castShadow = true;
   pelvis.add(waist);
 
-  // Articulated Legs (pivoted at hip)
   function makeLeg(sideName, xOff) {
     const leg = new THREE.Group();
     leg.name = sideName;
@@ -447,7 +429,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   const legR = makeLeg('LegR', 0.15);
   pelvis.add(legL, legR);
 
-  // Upper Torso (class-distinct silhouette)
   const torso = new THREE.Group();
   torso.name = 'Torso';
   torso.position.set(0, 0.08, 0);
@@ -458,7 +439,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   chest.castShadow = true;
 
   if (isChrono) {
-    // Circular shield reactor core on chest
+
     const ringCore = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.032, 8, 16), accentMat);
     ringCore.position.set(0, 0.32, -0.17);
     torso.add(ringCore);
@@ -477,7 +458,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   torso.add(chest, backpack);
 
   if (isTitan) {
-    // Twin heavy thruster pods
+
     for (const sx of [-0.18, 0.18]) {
       const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.34, 10), armorMat);
       pod.position.set(sx, 0.36, 0.29);
@@ -486,7 +467,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
       torso.add(pod, vent);
     }
   } else if (isSpectre) {
-    // Swept stealth wing-blades
+
     for (const sx of [-1, 1]) {
       const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.22), accentMat);
       fin.position.set(sx * 0.2, 0.46, 0.24);
@@ -495,7 +476,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
     }
   }
 
-  // Head + Class-Specific Helmet
   const head = new THREE.Group();
   head.name = 'Head';
   head.position.set(0, 0.62, 0);
@@ -540,7 +520,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   }
   torso.add(head);
 
-  // Arms + Weapon
   function makeArm(sideName, xOff, withGun) {
     const arm = new THREE.Group();
     arm.name = sideName;
@@ -571,7 +550,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   const armR = makeArm('ArmR', 0.36, true);
   torso.add(armL, armR);
 
-  // Nameplate + HP Bar
   const nameplate = makeNameSprite(name, colorHex);
   nameplate.position.set(0, 2.34, 0);
   const hpBg = new THREE.Mesh(
@@ -586,7 +564,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   hpFill.position.set(0, 2.08, 0.01);
   root.add(nameplate, hpBg, hpFill);
 
-  // Three.js AnimationMixer per character instance (threejs-gltf-loading Pattern 3)
   const mixer = new THREE.AnimationMixer(root);
   const actions = {
     Idle: mixer.clipAction(OPERATOR_CLIPS.Idle),
