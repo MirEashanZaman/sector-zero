@@ -1,0 +1,1116 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import {
+  WEAPONS,
+  WEAPON_ORDER,
+  FireClock,
+  sampleDiscSpread,
+  computeAdsSensitivityScale,
+} from '/shared/weapons.js';
+import {
+  PLAYER_EYE_HEIGHT,
+  PLAYER_EYE_CROUCH,
+  PLAYER_HEIGHT,
+  PLAYER_HEIGHT_CROUCH,
+  JUMP_PADS,
+  getSurfaceMaterialAt,
+  raycastArena,
+  resolvePlayerCollisions,
+} from '/shared/arena.js';
+import { CHARACTER_ORDER, getCharacter } from '/shared/characters.js';
+import { buildArenaScene, createAvatarMesh } from './arena-view.js';
+import { createViewmodelRig } from './viewmodel.js';
+import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
+import { HUDController } from './hud.js';
+import { sound } from './audio.js';
+
+// ---------------- Three.js r187 Scene, Renderer & Post-Processing ----------------
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap; // soft since r182
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.18, 220);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+// EffectComposer + UnrealBloomPass + OutputPass (threejs-materials-lighting)
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(scene, camera);
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.34, // subtle realistic bloom strength
+  0.45, // radius
+  0.88  // threshold: only bright emissive glows bloom
+);
+const outputPass = new OutputPass();
+composer.addPass(renderPass);
+composer.addPass(bloomPass);
+composer.addPass(outputPass);
+
+// Expose for threejs-scene-setup & runtime probes
+Object.assign(window, { renderer, scene, sound });
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.setSize(window.innerWidth, window.innerHeight);
+});
+
+const arenaView = buildArenaScene(scene, renderer);
+const viewmodel = createViewmodelRig(camera);
+const vfx = new ArenaVFX(scene);
+const shake = new TraumaShake();
+const recoil = new RecoilOffset();
+const hud = new HUDController();
+const fireClock = new FireClock();
+
+// ---------------- Settings & Local Player State ----------------
+const settings = {
+  sensitivity: 0.0022,
+  baseFov: 78,
+  shakeStrength: 1.0,
+  reduceFlashing: false,
+  bloomEnabled: true,
+};
+
+const player = {
+  id: null,
+  name: 'PILOT',
+  characterId: 'vanguard',
+  color: '#00f0ff',
+  x: 0,
+  y: 0.1,
+  z: 22,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  yaw: 0,
+  pitch: 0,
+  hp: 100,
+  maxHp: 100,
+  shield: 50,
+  maxShield: 50,
+  alive: true,
+  grounded: false,
+  crouching: false,
+  eyeHeight: PLAYER_EYE_HEIGHT,
+  landDip: 0,
+  slideTimer: 0,
+  slideCooldown: 0,
+  stepDist: 0,
+  coyoteTimer: 0,
+  jumpBuffer: 0,
+  dashCharge: 1.0,
+  dashFovBoost: 0,
+  weaponId: 'pulse',
+  ammo: {
+    pulse: WEAPONS.pulse.magSize,
+    rail: WEAPONS.rail.magSize,
+    plasma: WEAPONS.plasma.magSize,
+  },
+  reloading: false,
+  reloadTimer: 0,
+  reloadDuration: 1,
+  isAds: false,
+  thirdPerson: false,
+  kills: 0,
+  deaths: 0,
+  maxKills: 15,
+};
+
+let selfAvatar = null;
+const remoteAvatars = new Map();
+const projectileMeshes = new Map();
+let latestPickupStates = null;
+
+// ---------------- Input State & Global Audio Unlock ----------------
+const keys = new Set();
+let mouseDown = false;
+let pointerLocked = false;
+let matchActive = false;
+
+window.addEventListener('pointerdown', () => sound.unlock(), { capture: true, passive: true });
+window.addEventListener('keydown', () => sound.unlock(), { capture: true, passive: true });
+
+function requestPlayLock() {
+  sound.unlock();
+  try {
+    const p = canvas.requestPointerLock?.();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch {}
+}
+
+canvas.addEventListener('click', () => {
+  if (matchActive && !pointerLocked && hud.currentScreen() === 'playing') {
+    requestPlayLock();
+  }
+});
+
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = document.pointerLockElement === canvas;
+  if (!pointerLocked && matchActive && hud.currentScreen() === 'playing') {
+    mouseDown = false;
+    player.isAds = false;
+    hud.setScopeActive(false);
+    hud.pushScreen('pause');
+  } else if (pointerLocked && hud.currentScreen() !== 'match_end') {
+    hud.setScreen('playing');
+  }
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (!pointerLocked || !player.alive) return;
+  const weapon = WEAPONS[player.weaponId];
+  const adsFov = settings.baseFov * weapon.adsFovFactor;
+  const sensScale = player.isAds ? computeAdsSensitivityScale(settings.baseFov, adsFov) : 1.0;
+  const sens = settings.sensitivity * sensScale;
+  // Mouse delta is already a distance — never multiply by dt
+  player.yaw -= e.movementX * sens;
+  player.pitch = Math.max(
+    (-89 * Math.PI) / 180,
+    Math.min((89 * Math.PI) / 180, player.pitch - e.movementY * sens)
+  );
+  viewmodel.addMouseSway(e.movementX, e.movementY);
+});
+
+window.addEventListener('mousedown', (e) => {
+  if (!pointerLocked) return;
+  if (e.button === 0) {
+    mouseDown = true;
+    if (player.alive && (player.reloading || player.ammo[player.weaponId] <= 0)) {
+      sound.playDryFire();
+    }
+  }
+  if (e.button === 2) player.isAds = true;
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) mouseDown = false;
+  if (e.button === 2) player.isAds = false;
+});
+
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+window.addEventListener('wheel', (e) => {
+  if (!pointerLocked || !player.alive) return;
+  const idx = WEAPON_ORDER.indexOf(player.weaponId);
+  const nextIdx = (idx + (e.deltaY > 0 ? 1 : -1) + WEAPON_ORDER.length) % WEAPON_ORDER.length;
+  switchWeapon(WEAPON_ORDER[nextIdx]);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Tab' && matchActive) {
+    e.preventDefault();
+    hud.setScoreboardVisible(true);
+    return;
+  }
+  keys.add(e.code);
+
+  if (!pointerLocked) return;
+  if (e.code === 'Space') {
+    player.jumpBuffer = 0.14;
+    player.slideTimer = 0; // jump-cancel slide for momentum hop
+  } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    tryDash();
+  } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
+    tryTriggerSlide();
+  } else if (e.code === 'Digit1') {
+    switchWeapon('pulse');
+  } else if (e.code === 'Digit2') {
+    switchWeapon('rail');
+  } else if (e.code === 'Digit3') {
+    switchWeapon('plasma');
+  } else if (e.code === 'KeyR') {
+    startReload();
+  } else if (e.code === 'KeyV') {
+    player.thirdPerson = !player.thirdPerson;
+    hud.setCameraMode(player.thirdPerson);
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    hud.setScoreboardVisible(false);
+    return;
+  }
+  keys.delete(e.code);
+});
+
+// ---------------- Weapon, Slide & Dash Actions ----------------
+function switchWeapon(id) {
+  if (!WEAPONS[id] || player.weaponId === id) return;
+  player.weaponId = id;
+  player.reloading = false;
+  player.reloadTimer = 0;
+  fireClock.reset();
+  viewmodel.setWeapon(id);
+  hud.setReload(false);
+  hud.setWeapon(WEAPONS[id], player.ammo[id]);
+  sound.playWeaponSwitch();
+}
+
+function rebuildSelfAvatar() {
+  if (selfAvatar) {
+    scene.remove(selfAvatar.root);
+  }
+  selfAvatar = createAvatarMesh(player.name, player.color, player.characterId);
+  selfAvatar.nameplate.visible = false;
+  selfAvatar.hpBg.visible = false;
+  selfAvatar.hpFill.visible = false;
+  selfAvatar.root.visible = false;
+  scene.add(selfAvatar.root);
+}
+
+function startReload() {
+  const w = WEAPONS[player.weaponId];
+  if (player.reloading || player.ammo[w.id] >= w.magSize) return;
+  player.reloading = true;
+  player.reloadDuration = w.reloadTime;
+  player.reloadTimer = w.reloadTime;
+  sound.playReload();
+}
+
+function tryTriggerSlide() {
+  if (!player.alive || !player.grounded || player.slideCooldown > 0) return;
+  const speed = Math.hypot(player.vx, player.vz);
+  if (speed > 7.2) {
+    player.slideTimer = 0.52;
+    player.slideCooldown = 0.85;
+    const inv = 1 / speed;
+    player.vx = player.vx * inv * 16.5;
+    player.vz = player.vz * inv * 16.5;
+    const surface = getSurfaceMaterialAt(player.x, player.y, player.z);
+    sound.playFootstep(surface, true);
+    vfx.spawnImpactSparks([player.x, player.y + 0.1, player.z], 0x38bdf8, 8);
+  }
+}
+
+function tryDash() {
+  if (!player.alive || player.dashCharge < 1.0) return;
+  player.dashCharge = 0;
+  player.dashFovBoost = 12;
+
+  const fwdX = -Math.sin(player.yaw);
+  const fwdZ = -Math.cos(player.yaw);
+  const rightX = Math.cos(player.yaw);
+  const rightZ = -Math.sin(player.yaw);
+
+  let ix = 0;
+  let iz = 0;
+  if (keys.has('KeyW')) { ix += fwdX; iz += fwdZ; }
+  if (keys.has('KeyS')) { ix -= fwdX; iz -= fwdZ; }
+  if (keys.has('KeyD')) { ix += rightX; iz += rightZ; }
+  if (keys.has('KeyA')) { ix -= rightX; iz -= rightZ; }
+
+  const len = Math.hypot(ix, iz);
+  if (len < 0.01) {
+    ix = fwdX;
+    iz = fwdZ;
+  } else {
+    ix /= len;
+    iz /= len;
+  }
+
+  player.vx = ix * 24;
+  player.vz = iz * 24;
+  player.vy = Math.max(player.vy, 3.2);
+  shake.add(0.2);
+  sound.playDash();
+}
+
+function isOccludedFromCamera(originArr) {
+  const dx = originArr[0] - camera.position.x;
+  const dy = originArr[1] - camera.position.y;
+  const dz = originArr[2] - camera.position.z;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1.5) return false;
+  const hit = raycastArena(
+    camera.position.x,
+    camera.position.y,
+    camera.position.z,
+    dx / dist,
+    dy / dist,
+    dz / dist,
+    dist - 0.6
+  );
+  return !!hit;
+}
+
+// ---------------- WebSocket PvP Client ----------------
+let ws = null;
+let latencyMs = 20;
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}`);
+
+  ws.addEventListener('message', (ev) => {
+    let msg;
+    try {
+      msg = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+
+    if (msg.type === 'welcome') {
+      player.id = msg.id;
+      player.characterId = msg.characterId || player.characterId;
+      player.color = msg.color;
+      player.maxHp = msg.maxHp || 100;
+      player.maxShield = msg.maxShield || 50;
+      player.hp = player.maxHp;
+      player.shield = player.maxShield;
+      player.maxKills = msg.maxKills || 15;
+      player.x = msg.spawn.x;
+      player.y = msg.spawn.y;
+      player.z = msg.spawn.z;
+      player.yaw = msg.spawn.yaw;
+      hud.el.botSlider.value = String(msg.botCount ?? 2);
+      hud.el.botCountVal.textContent = String(msg.botCount ?? 2);
+      hud.el.pauseBotSlider.value = String(msg.botCount ?? 2);
+      hud.el.pauseBotVal.textContent = String(msg.botCount ?? 2);
+
+      rebuildSelfAvatar();
+      hud.setOperator(getCharacter(player.characterId));
+      hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
+      hud.setWeapon(WEAPONS[player.weaponId], player.ammo[player.weaponId]);
+    } else if (msg.type === 'pong') {
+      latencyMs = Math.max(2, (performance.now() - msg.t) * 0.5);
+      hud.setPing(latencyMs * 2);
+    } else if (msg.type === 'state') {
+      handleStateSnapshot(msg);
+    } else if (msg.type === 'fx_shot') {
+      const w = WEAPONS[msg.weapon] || WEAPONS.pulse;
+      const occluded = msg.shooterId !== player.id && isOccludedFromCamera(msg.origin);
+
+      if (msg.shooterId !== player.id) {
+        sound.playShot(msg.weapon, false, msg.origin, occluded);
+        if (!msg.isProjectile) {
+          vfx.spawnTracer(msg.origin, msg.end, w.color, msg.weapon === 'rail');
+          vfx.spawnImpactSparks(msg.end, msg.hitPlayer ? 0xff2a85 : w.color, msg.hitPlayer ? 12 : 7, msg.hitNormal);
+        }
+      } else if (!msg.isProjectile && msg.end) {
+        const muzzle = new THREE.Vector3();
+        if (!player.thirdPerson && !(player.isAds && player.weaponId === 'rail')) {
+          viewmodel.getMuzzleWorldPos(muzzle);
+        } else {
+          muzzle.set(player.x, player.y + player.eyeHeight - 0.15, player.z);
+        }
+        vfx.spawnTracer([muzzle.x, muzzle.y, muzzle.z], msg.end, w.color, msg.weapon === 'rail');
+        vfx.spawnImpactSparks(msg.end, msg.hitPlayer ? 0xff2a85 : w.color, msg.hitPlayer ? 10 : 7, msg.hitNormal);
+      }
+
+      if (msg.hitNormal && msg.end) {
+        vfx.spawnImpactDecal(msg.end, msg.hitNormal, w.color);
+        if (msg.ricochet) {
+          vfx.spawnImpactSparks(msg.end, 0xfef08a, 10, msg.hitNormal);
+          sound.playRicochet(msg.end, occluded);
+        }
+      }
+    } else if (msg.type === 'near_miss') {
+      sound.playNearMiss(msg.position);
+      shake.add(0.08);
+    } else if (msg.type === 'fx_explosion') {
+      vfx.spawnExplosion(msg.position, msg.radius);
+      sound.playExplosion(msg.position, isOccludedFromCamera(msg.position));
+      const d = Math.hypot(
+        msg.position[0] - player.x,
+        msg.position[1] - (player.y + 1),
+        msg.position[2] - player.z
+      );
+      if (d < 16) {
+        shake.add(Math.max(0.15, (1 - d / 16) * 0.72));
+      }
+    } else if (msg.type === 'hit_confirm') {
+      const hs = msg.zone === 'head';
+      hud.flashHitmarker(hs, msg.killed);
+      sound.playHit(hs, msg.killed);
+      if (msg.shieldBroken) sound.playShieldBreak();
+      if (msg.killed && msg.streak >= 2) sound.playKillStreak(msg.streak);
+      if (msg.hitPoint) {
+        vfx.spawnDamageNumber(msg.hitPoint, msg.damage, hs);
+      }
+      if (msg.killed) shake.add(0.24);
+    } else if (msg.type === 'damaged') {
+      player.hp = msg.hp;
+      player.shield = msg.shield;
+      hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
+
+      // Compute relative directional damage arc angle (0 = top/front)
+      let dirAngle = null;
+      if (msg.attackerPos) {
+        const dx = msg.attackerPos[0] - player.x;
+        const dz = msg.attackerPos[2] - player.z;
+        const worldAngle = Math.atan2(-dx, -dz);
+        dirAngle = player.yaw - worldAngle;
+      }
+      hud.flashDamage(settings.reduceFlashing, dirAngle);
+      sound.playDamaged();
+      if (msg.shieldBroken) sound.playShieldBreak();
+      shake.add(Math.min(0.55, 0.18 + msg.amount * 0.006));
+      if (msg.knockback) {
+        player.vx += msg.knockback[0];
+        player.vy += msg.knockback[1];
+        player.vz += msg.knockback[2];
+      }
+    } else if (msg.type === 'regen') {
+      player.hp = msg.hp;
+      player.shield = msg.shield;
+      hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
+    } else if (msg.type === 'pickup') {
+      player.hp = msg.hp;
+      player.shield = msg.shield;
+      hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
+      sound.playPickup(msg.kind);
+    } else if (msg.type === 'kill') {
+      hud.addKillFeed(msg.killerName, msg.victimName, msg.weapon, msg.headshot);
+      vfx.spawnImpactSparks(msg.position, 0xff2a85, 24);
+      if (msg.victimId === player.id) {
+        player.alive = false;
+        player.hp = 0;
+        player.shield = 0;
+        player.isAds = false;
+        hud.setScopeActive(false);
+        hud.setHealth(0, 0, player.maxHp, player.maxShield);
+        hud.setRespawning(true);
+        shake.add(0.8);
+      }
+    } else if (msg.type === 'respawn') {
+      if (msg.characterId && msg.characterId !== player.characterId) {
+        player.characterId = msg.characterId;
+        const ch = getCharacter(msg.characterId);
+        player.color = ch.color;
+        rebuildSelfAvatar();
+        hud.setOperator(ch);
+        switchWeapon(ch.defaultWeapon);
+      }
+      player.x = msg.x;
+      player.y = msg.y;
+      player.z = msg.z;
+      player.vx = 0;
+      player.vy = 0;
+      player.vz = 0;
+      player.yaw = msg.yaw;
+      player.pitch = 0;
+      player.maxHp = msg.maxHp || player.maxHp;
+      player.maxShield = msg.maxShield || player.maxShield;
+      player.hp = msg.hp;
+      player.shield = msg.shield;
+      player.alive = true;
+      player.crouching = false;
+      player.reloading = false;
+      player.ammo.pulse = WEAPONS.pulse.magSize;
+      player.ammo.rail = WEAPONS.rail.magSize;
+      player.ammo.plasma = WEAPONS.plasma.magSize;
+      hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
+      hud.setWeapon(WEAPONS[player.weaponId], player.ammo[player.weaponId]);
+      hud.setReload(false);
+      hud.setRespawning(false);
+    } else if (msg.type === 'match_end') {
+      document.exitPointerLock?.();
+      hud.setScopeActive(false);
+      hud.showMatchEnd(msg.winnerName, msg.scoreboard, player.id);
+      sound.playMatchEnd(msg.winnerId === player.id);
+    } else if (msg.type === 'match_reset') {
+      hud.setScreen('playing');
+      sound.playMatchStart();
+      if (matchActive) requestPlayLock();
+    }
+  });
+}
+
+function wsSend(obj) {
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify(obj));
+  }
+}
+
+function handleStateSnapshot(msg) {
+  hud.setTimer(msg.timeLeft);
+  latestPickupStates = msg.pickups;
+
+  const seenIds = new Set();
+  for (const p of msg.players) {
+    seenIds.add(p.id);
+    if (p.id === player.id) {
+      player.kills = p.kills;
+      player.deaths = p.deaths;
+      hud.setSelfScore(p.kills, p.deaths, player.maxKills);
+      continue;
+    }
+
+    let entry = remoteAvatars.get(p.id);
+    const charId = p.characterId || 'vanguard';
+    if (!entry || entry.characterId !== charId) {
+      if (entry) scene.remove(entry.avatar.root);
+      const avatar = createAvatarMesh(p.name, p.color, charId);
+      avatar.root.position.set(p.x, p.y, p.z);
+      scene.add(avatar.root);
+      entry = {
+        avatar,
+        characterId: charId,
+        curPos: new THREE.Vector3(p.x, p.y, p.z),
+        targetPos: new THREE.Vector3(p.x, p.y, p.z),
+        targetYaw: p.yaw,
+        targetPitch: p.pitch || 0,
+        crouching: !!p.crouching,
+        grounded: p.grounded !== false,
+        alive: p.alive,
+        stepDist: 0,
+      };
+      remoteAvatars.set(p.id, entry);
+    }
+    entry.targetPos.set(p.x, p.y, p.z);
+    entry.targetYaw = p.yaw;
+    entry.targetPitch = p.pitch || 0;
+    entry.crouching = !!p.crouching;
+    entry.grounded = p.grounded !== false;
+    entry.alive = p.alive;
+    entry.avatar.root.visible = p.alive;
+    entry.avatar.setHealth(p.hp, p.shield, (p.maxHp || 100) + (p.maxShield || 50));
+  }
+
+  for (const [id, entry] of remoteAvatars.entries()) {
+    if (!seenIds.has(id)) {
+      scene.remove(entry.avatar.root);
+      remoteAvatars.delete(id);
+    }
+  }
+
+  hud.updateScoreboard(msg.players, player.id);
+
+  const activeProj = new Set();
+  for (const pr of msg.projectiles) {
+    activeProj.add(pr.id);
+    let m = projectileMeshes.get(pr.id);
+    if (!m) {
+      m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffbb22 })
+      );
+      scene.add(m);
+      projectileMeshes.set(pr.id, m);
+    }
+    m.position.set(pr.x, pr.y, pr.z);
+  }
+  for (const [id, m] of projectileMeshes.entries()) {
+    if (!activeProj.has(id)) {
+      scene.remove(m);
+      m.geometry.dispose();
+      m.material.dispose();
+      projectileMeshes.delete(id);
+    }
+  }
+}
+
+// ---------------- UI Event Wiring ----------------
+hud.renderCharacterCards(
+  CHARACTER_ORDER.map((id) => getCharacter(id)),
+  player.characterId,
+  (charId) => {
+    sound.unlock();
+    sound.playUiClick();
+    player.characterId = charId;
+  }
+);
+
+hud.el.botSlider.addEventListener('input', () => {
+  hud.el.botCountVal.textContent = hud.el.botSlider.value;
+});
+hud.el.pauseBotSlider.addEventListener('input', () => {
+  const v = Number(hud.el.pauseBotSlider.value);
+  hud.el.pauseBotVal.textContent = String(v);
+  wsSend({ type: 'set_bots', botCount: v });
+});
+
+hud.el.btnPlay.addEventListener('click', () => {
+  sound.unlock();
+  sound.playMatchStart();
+  const name = hud.el.nameInput.value.trim() || 'PILOT';
+  const botCount = Number(hud.el.botSlider.value);
+  player.name = name;
+  matchActive = true;
+  wsSend({ type: 'join', name, botCount, characterId: player.characterId });
+  hud.setOperator(getCharacter(player.characterId));
+  hud.setScreen('playing');
+  requestPlayLock();
+});
+
+hud.el.btnResume.addEventListener('click', () => {
+  sound.playUiClick();
+  hud.setScreen('playing');
+  requestPlayLock();
+});
+
+function triggerRestartMatch() {
+  sound.unlock();
+  sound.playUiClick();
+  matchActive = true;
+  wsSend({ type: 'restart_match' });
+}
+
+function returnToLobby() {
+  sound.unlock();
+  sound.playUiClick();
+  matchActive = false;
+  mouseDown = false;
+  player.isAds = false;
+  hud.setScopeActive(false);
+  document.exitPointerLock?.();
+  hud.setScreen('lobby');
+}
+
+hud.el.btnRestartPause?.addEventListener('click', triggerRestartMatch);
+hud.el.btnRestartEnd?.addEventListener('click', triggerRestartMatch);
+hud.el.btnLobbyPause?.addEventListener('click', returnToLobby);
+hud.el.btnLobbyEnd?.addEventListener('click', returnToLobby);
+
+hud.el.sensSlider.addEventListener('input', () => {
+  const v = Number(hud.el.sensSlider.value);
+  settings.sensitivity = v * 0.001;
+  hud.el.sensVal.textContent = v.toFixed(1);
+});
+
+hud.el.fovSlider.addEventListener('input', () => {
+  const v = Number(hud.el.fovSlider.value);
+  settings.baseFov = v;
+  hud.el.fovVal.textContent = `${v}°`;
+});
+
+hud.el.shakeSlider.addEventListener('input', () => {
+  const v = Number(hud.el.shakeSlider.value);
+  shake.strength = v / 100;
+  hud.el.shakeVal.textContent = `${v}%`;
+});
+
+hud.el.volSlider.addEventListener('input', () => {
+  const v = Number(hud.el.volSlider.value);
+  sound.setVolume(v / 100);
+  hud.el.volVal.textContent = `${v}%`;
+});
+
+hud.el.btnTestSound?.addEventListener('click', () => {
+  sound.unlock();
+  sound.playShot('pulse', true);
+  setTimeout(() => sound.playHit(true, true), 140);
+});
+
+hud.el.reduceFlashCheck.addEventListener('change', () => {
+  settings.reduceFlashing = hud.el.reduceFlashCheck.checked;
+  vfx.reduceFlashing = settings.reduceFlashing;
+});
+
+hud.el.bloomCheck?.addEventListener('change', () => {
+  settings.bloomEnabled = hud.el.bloomCheck.checked;
+});
+
+// ---------------- Main Loop (THREE.Timer, clamped delta) ----------------
+connectWS();
+
+const timer = new THREE.Timer();
+timer.connect(document);
+
+let elapsed = 0;
+let netAccum = 0;
+let pingAccum = 0;
+const _camFwd = new THREE.Vector3();
+const _ejectPos = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+
+function fireCurrentWeapon(shotIndex) {
+  const w = WEAPONS[player.weaponId];
+  const moveSpeed = Math.hypot(player.vx, player.vz);
+  const crouchSpreadMult = player.crouching ? 0.65 : 1.0;
+  const spreadRadius =
+    Math.min(
+      w.spreadMax,
+      w.spreadBase + shotIndex * w.spreadPerShot + (moveSpeed > 2 ? w.spreadMoveBonus : 0)
+    ) *
+    (player.isAds ? 0.3 : 1.0) *
+    crouchSpreadMult;
+
+  const spread = sampleDiscSpread(spreadRadius);
+  const aimYaw = player.yaw + recoil.yaw + spread.x;
+  const aimPitch = Math.max(-1.55, Math.min(1.55, player.pitch + recoil.pitch + spread.y));
+
+  const cp = Math.cos(aimPitch);
+  const dir = [-Math.sin(aimYaw) * cp, Math.sin(aimPitch), -Math.cos(aimYaw) * cp];
+
+  let origin;
+  let fireDir = dir;
+  if (!player.thirdPerson) {
+    origin = [player.x, player.y + player.eyeHeight, player.z];
+  } else {
+    const camPos = camera.position;
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir);
+    const hit = raycastArena(camPos.x, camPos.y, camPos.z, camDir.x, camDir.y, camDir.z, w.range);
+    const aimPt = hit
+      ? hit.point
+      : [camPos.x + camDir.x * w.range, camPos.y + camDir.y * w.range, camPos.z + camDir.z * w.range];
+    origin = [player.x, player.y + player.eyeHeight - 0.12, player.z];
+    const tx = aimPt[0] - origin[0];
+    const ty = aimPt[1] - origin[1];
+    const tz = aimPt[2] - origin[2];
+    const tLen = Math.hypot(tx, ty, tz) || 1;
+    fireDir = [tx / tLen, ty / tLen, tz / tLen];
+  }
+
+  wsSend({
+    type: 'fire',
+    weapon: w.id,
+    origin,
+    dir: fireDir,
+    latencyMs,
+  });
+
+  // Physical shell casing ejection
+  if (w.ejectsCasing && !player.thirdPerson && !(player.isAds && w.id === 'rail')) {
+    viewmodel.getEjectWorldPos(_ejectPos);
+    _camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    _camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    vfx.spawnShellCasing(_ejectPos, _camRight, _camUp, () => sound.playCasingClink());
+  }
+
+  const yawKick = w.recoilYawPattern[shotIndex % w.recoilYawPattern.length] || 0;
+  recoil.kick(w.recoilPitch, yawKick);
+  shake.add(w.trauma);
+  viewmodel.triggerShot(w.color);
+  sound.playShot(w.id, true);
+}
+
+renderer.setAnimationLoop(() => {
+  timer.update();
+  const dt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
+  elapsed += dt;
+
+  let strafeInput = 0;
+
+  // 1. Local player movement, crouch/slide, footsteps & physics
+  if (matchActive && player.alive && pointerLocked) {
+    const fwdX = -Math.sin(player.yaw);
+    const fwdZ = -Math.cos(player.yaw);
+    const rightX = Math.cos(player.yaw);
+    const rightZ = -Math.sin(player.yaw);
+
+    const crouchHeld = keys.has('KeyC') || keys.has('ControlLeft');
+    player.slideCooldown = Math.max(0, player.slideCooldown - dt);
+    if (player.slideTimer > 0) {
+      player.slideTimer = Math.max(0, player.slideTimer - dt);
+    }
+    player.crouching = crouchHeld || player.slideTimer > 0;
+
+    let moveX = 0;
+    let moveZ = 0;
+    if (keys.has('KeyW')) { moveX += fwdX; moveZ += fwdZ; }
+    if (keys.has('KeyS')) { moveX -= fwdX; moveZ -= fwdZ; }
+    if (keys.has('KeyD')) { moveX += rightX; moveZ += rightZ; strafeInput += 1; }
+    if (keys.has('KeyA')) { moveX -= rightX; moveZ -= rightZ; strafeInput -= 1; }
+
+    const charStats = getCharacter(player.characterId);
+    if (player.slideTimer <= 0) {
+      const len = Math.hypot(moveX, moveZ);
+      let maxSpeed = charStats.moveSpeed;
+      if (player.isAds) maxSpeed = charStats.moveSpeed * 0.62;
+      else if (player.crouching) maxSpeed = charStats.moveSpeed * 0.56;
+
+      if (len > 0) {
+        moveX = (moveX / len) * maxSpeed;
+        moveZ = (moveZ / len) * maxSpeed;
+      }
+
+      const accel = player.grounded ? 14.0 : 4.2;
+      const blend = 1 - Math.exp(-accel * dt);
+      player.vx += (moveX - player.vx) * blend;
+      player.vz += (moveZ - player.vz) * blend;
+    } else {
+      // Friction decay during tactical slide + occasional sparks
+      const slideDamp = Math.exp(-2.2 * dt);
+      player.vx *= slideDamp;
+      player.vz *= slideDamp;
+      if (Math.random() < 0.35) {
+        vfx.spawnImpactSparks([player.x, player.y + 0.08, player.z], 0x38bdf8, 1);
+      }
+    }
+
+    // Coyote time & jump buffer
+    if (player.grounded) player.coyoteTimer = 0.11;
+    else player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+
+    if (player.jumpBuffer > 0) {
+      player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+      if (player.coyoteTimer > 0) {
+        player.vy = 9.0;
+        player.grounded = false;
+        player.coyoteTimer = 0;
+        player.jumpBuffer = 0;
+        sound.playJump();
+      }
+    }
+
+    const wasGrounded = player.grounded;
+    const preLandingVy = player.vy;
+
+    // Gravity & collision
+    player.vy -= 22.0 * dt;
+    const bodyHeight = player.crouching ? PLAYER_HEIGHT_CROUCH : PLAYER_HEIGHT;
+    const res = resolvePlayerCollisions(
+      player.x + player.vx * dt,
+      player.y + player.vy * dt,
+      player.z + player.vz * dt,
+      player.vy,
+      undefined,
+      bodyHeight
+    );
+    player.x = res.x;
+    player.y = res.y;
+    player.z = res.z;
+    player.vy = res.vy;
+    player.grounded = res.grounded;
+
+    // Landing impact dip + surface footstep
+    if (!wasGrounded && player.grounded && preLandingVy < -4.2) {
+      const impact = Math.min(1, (-preLandingVy) / 16);
+      player.landDip = -impact * 0.22;
+      viewmodel.triggerLandingDip(-preLandingVy);
+      shake.add(impact * 0.16);
+      sound.playFootstep(getSurfaceMaterialAt(player.x, player.y, player.z), false);
+    }
+
+    // Distance-based footstep cadence
+    const horizSpeed = Math.hypot(player.vx, player.vz);
+    if (player.grounded && player.slideTimer <= 0 && horizSpeed > 1.8) {
+      player.stepDist += horizSpeed * dt;
+      const stride = player.crouching ? 1.55 : 2.3;
+      if (player.stepDist >= stride) {
+        player.stepDist = 0;
+        sound.playFootstep(getSurfaceMaterialAt(player.x, player.y, player.z), false);
+      }
+    }
+
+    // Smooth eye height & landing dip recovery
+    const targetEye = player.crouching ? PLAYER_EYE_CROUCH : PLAYER_EYE_HEIGHT;
+    player.eyeHeight += (targetEye - player.eyeHeight) * (1 - Math.exp(-14 * dt));
+    player.landDip += (0 - player.landDip) * (1 - Math.exp(-12 * dt));
+
+    // Jump pads
+    for (const pad of JUMP_PADS) {
+      if (Math.hypot(player.x - pad.x, player.z - pad.z) < pad.radius && player.y < 1.2) {
+        player.vy = pad.boostY;
+        player.vx += pad.boostX;
+        player.vz += pad.boostZ;
+        player.grounded = false;
+        sound.playJumpPad();
+        shake.add(0.28);
+      }
+    }
+
+    if (player.dashCharge < 1.0) {
+      player.dashCharge = Math.min(1.0, player.dashCharge + dt / (charStats.dashCooldown || 2.4));
+    }
+    hud.setDash(player.dashCharge);
+
+    const w = WEAPONS[player.weaponId];
+    if (player.reloading) {
+      player.reloadTimer -= dt;
+      const progress = 1 - Math.max(0, player.reloadTimer / player.reloadDuration);
+      hud.setReload(true, progress);
+      if (player.reloadTimer <= 0) {
+        player.reloading = false;
+        player.ammo[w.id] = w.magSize;
+        hud.setReload(false);
+        hud.setWeapon(w, player.ammo[w.id]);
+      }
+    } else {
+      const before = player.ammo[w.id];
+      player.ammo[w.id] = fireClock.step(elapsed, mouseDown, before, w.fireRate, (shotIdx) => {
+        fireCurrentWeapon(shotIdx);
+      });
+      if (player.ammo[w.id] !== before) {
+        hud.setWeapon(w, player.ammo[w.id]);
+        if (player.ammo[w.id] === 0) startReload();
+      }
+    }
+
+    const spreadPx = 6 + (horizSpeed / 10) * 10 + recoil.pitch * 180 - (player.crouching ? 2 : 0);
+    hud.setCrosshairSpread(Math.max(3, player.isAds ? spreadPx * 0.45 : spreadPx), player.isAds);
+  }
+
+  // 2. Decay recoil, dash FOV kick, and trauma shake
+  const curW = WEAPONS[player.weaponId];
+  recoil.update(dt, curW.recoilDecayRate);
+  player.dashFovBoost *= Math.exp(-7 * dt);
+  const sh = shake.step(dt);
+
+  const scopeActive =
+    matchActive &&
+    player.alive &&
+    pointerLocked &&
+    !player.thirdPerson &&
+    player.isAds &&
+    !player.reloading &&
+    player.weaponId === 'rail';
+  hud.setScopeActive(scopeActive);
+
+  // Subtle breathing sway when scoped with Rail Lance
+  const breathX = scopeActive ? Math.sin(elapsed * 1.9) * 0.0022 : 0;
+  const breathY = scopeActive ? Math.cos(elapsed * 1.3) * 0.0028 : 0;
+
+  const targetFov =
+    (player.isAds && !player.reloading ? settings.baseFov * curW.adsFovFactor : settings.baseFov) +
+    player.dashFovBoost +
+    (player.slideTimer > 0 ? 6 : 0);
+  camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-14 * dt));
+  camera.updateProjectionMatrix();
+
+  // 3. Camera positioning (Lobby orbit / 1st-person / 3rd-person with occlusion)
+  const slideRoll = player.slideTimer > 0 ? -0.095 : 0;
+
+  if (!matchActive) {
+    const orbitAngle = elapsed * 0.22;
+    camera.position.set(Math.cos(orbitAngle) * 26, 13, Math.sin(orbitAngle) * 26);
+    camera.lookAt(0, 2.5, 0);
+    viewmodel.setVisible(false);
+  } else if (!player.thirdPerson) {
+    camera.position.set(
+      player.x + sh.px,
+      player.y + player.eyeHeight + player.landDip + sh.py,
+      player.z
+    );
+    camera.rotation.set(
+      player.pitch + recoil.pitch + sh.rx + breathY,
+      player.yaw + recoil.yaw + sh.ry + breathX,
+      sh.rz + slideRoll
+    );
+    viewmodel.setVisible(player.alive && !scopeActive);
+    if (selfAvatar) selfAvatar.root.visible = false;
+  } else {
+    const pivotX = player.x + Math.cos(player.yaw) * 0.55;
+    const pivotY = player.y + player.eyeHeight + 0.25;
+    const pivotZ = player.z - Math.sin(player.yaw) * 0.55;
+
+    const cp = Math.cos(player.pitch);
+    const backX = Math.sin(player.yaw) * cp;
+    const backY = -Math.sin(player.pitch);
+    const backZ = Math.cos(player.yaw) * cp;
+
+    const desiredDist = 4.2;
+    const occlude = raycastArena(pivotX, pivotY, pivotZ, backX, backY, backZ, desiredDist);
+    const actualDist = occlude ? Math.max(0.6, occlude.distance - 0.35) : desiredDist;
+
+    camera.position.set(
+      pivotX + backX * actualDist + sh.px,
+      Math.max(0.4, pivotY + backY * actualDist + sh.py),
+      pivotZ + backZ * actualDist
+    );
+    camera.rotation.set(
+      player.pitch + recoil.pitch + sh.rx,
+      player.yaw + recoil.yaw + sh.ry,
+      sh.rz
+    );
+    viewmodel.setVisible(false);
+    if (selfAvatar) {
+      selfAvatar.root.visible = player.alive;
+      selfAvatar.root.position.set(player.x, player.y, player.z);
+      selfAvatar.root.rotation.y = player.yaw;
+      selfAvatar.updateAnimation(dt, {
+        speed: Math.hypot(player.vx, player.vz),
+        crouching: player.crouching,
+        grounded: player.grounded,
+        pitch: player.pitch,
+      });
+    }
+  }
+
+  viewmodel.update(dt, {
+    moveSpeed: Math.hypot(player.vx, player.vz),
+    strafeInput,
+    grounded: player.grounded,
+    isAds: player.isAds,
+    isReloading: player.reloading,
+    reloadProgress: player.reloading ? 1 - player.reloadTimer / player.reloadDuration : 0,
+    isSliding: player.slideTimer > 0,
+  });
+
+  // Update 3D HRTF audio listener to match camera orientation
+  camera.getWorldDirection(_camFwd);
+  sound.updateListener(camera.position, _camFwd, camera.up);
+
+  // 4. Interpolate & animate remote players/bots
+  const interp = 1 - Math.exp(-15 * dt);
+  for (const entry of remoteAvatars.values()) {
+    const prevX = entry.curPos.x;
+    const prevZ = entry.curPos.z;
+    entry.curPos.lerp(entry.targetPos, interp);
+    entry.avatar.root.position.copy(entry.curPos);
+
+    let dYaw = entry.targetYaw - entry.avatar.root.rotation.y;
+    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    entry.avatar.root.rotation.y += dYaw * interp;
+
+    const distMoved = Math.hypot(entry.curPos.x - prevX, entry.curPos.z - prevZ);
+    const spd = distMoved / Math.max(dt, 0.001);
+    if (entry.alive && entry.grounded && spd > 1.8) {
+      entry.stepDist += distMoved;
+      if (entry.stepDist >= 2.4) {
+        entry.stepDist = 0;
+        const surf = getSurfaceMaterialAt(entry.curPos.x, entry.curPos.y, entry.curPos.z);
+        const posArr = [entry.curPos.x, entry.curPos.y + 0.2, entry.curPos.z];
+        sound.playRemoteFootstep(surf, posArr, isOccludedFromCamera(posArr));
+      }
+    }
+    entry.avatar.updateAnimation(dt, {
+      speed: spd,
+      crouching: entry.crouching,
+      grounded: entry.grounded,
+      pitch: entry.targetPitch,
+    });
+    entry.avatar.faceCamera(camera);
+  }
+
+  // 5. Arena & VFX updates
+  arenaView.update(elapsed, dt, latestPickupStates);
+  vfx.update(dt);
+
+  // 6. Network sends (20Hz position sync + 1.5s ping)
+  netAccum += dt;
+  if (matchActive && netAccum >= 0.05) {
+    netAccum = 0;
+    wsSend({
+      type: 'move',
+      x: player.x,
+      y: player.y,
+      z: player.z,
+      yaw: player.yaw,
+      pitch: player.pitch,
+      crouching: player.crouching,
+      grounded: player.grounded,
+      weapon: player.weaponId,
+    });
+  }
+  pingAccum += dt;
+  if (pingAccum >= 1.5) {
+    pingAccum = 0;
+    wsSend({ type: 'ping', t: performance.now() });
+  }
+
+  if (settings.bloomEnabled) {
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
+});
