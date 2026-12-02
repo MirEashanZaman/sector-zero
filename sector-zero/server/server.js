@@ -153,6 +153,7 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     shield: char.maxShield,
     maxShield: char.maxShield,
     alive: true,
+    paused: !isBot,
     respawnAt: 0,
     lastDamagedAt: 0,
     weapon: char.defaultWeapon || 'pulse',
@@ -592,7 +593,7 @@ function updateBot(bot, dt, now) {
   let hasLOS = false;
 
   for (const other of players.values()) {
-    if (other.id === bot.id || !other.alive) continue;
+    if (other.id === bot.id || !other.alive || other.paused) continue;
     const dx = other.x - bot.x;
     const dy = other.y + 1.2 - (bot.y + PLAYER_EYE_HEIGHT);
     const dz = other.z - bot.z;
@@ -764,6 +765,28 @@ setInterval(() => {
   if (matchState.phase === 'ended') {
     if (now >= matchState.resetAt) {
       resetMatch();
+    }
+    return;
+  }
+
+  let humanCount = 0;
+  let activeHumans = 0;
+  for (const p of players.values()) {
+    if (!p.isBot) {
+      humanCount += 1;
+      if (!p.paused) activeHumans += 1;
+    }
+  }
+  if (humanCount > 0 && activeHumans === 0) {
+    const dtMs = dt * 1000;
+    for (const p of players.values()) {
+      if (!p.alive && p.respawnAt > 0) p.respawnAt += dtMs;
+    }
+    for (const pk of pickups) {
+      if (!pk.active && pk.respawnAt > 0) pk.respawnAt += dtMs;
+    }
+    for (const pr of projectiles) {
+      pr.bornAt += dtMs;
     }
     return;
   }
@@ -953,6 +976,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'join') {
+      player.paused = false;
       if (typeof msg.name === 'string' && msg.name.trim()) {
         player.name = msg.name.trim().slice(0, 16);
       }
@@ -963,7 +987,10 @@ wss.on('connection', (ws) => {
       if (typeof msg.botCount === 'number') {
         syncBotCount(msg.botCount);
       }
+    } else if (msg.type === 'set_paused') {
+      player.paused = !!msg.paused;
     } else if (msg.type === 'restart_match') {
+      player.paused = false;
       resetMatch();
     } else if (msg.type === 'set_bots' && typeof msg.botCount === 'number') {
       syncBotCount(msg.botCount);
