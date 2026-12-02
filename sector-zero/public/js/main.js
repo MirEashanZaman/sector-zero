@@ -28,6 +28,11 @@ import { createViewmodelRig } from './viewmodel.js';
 import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
 import { HUDController } from './hud.js';
 import { sound } from './audio.js';
+import {
+  InputManager,
+  requestMobileFullscreenLandscape,
+  detectHardwareTier,
+} from './input-manager.js';
 
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -189,6 +194,11 @@ let dynScaleMin = 0.62;
 let dynScale = dynScaleMax;
 let fpsFrames = 0;
 let fpsAccum = 0;
+
+const inputManager = new InputManager();
+const initialTier = detectHardwareTier();
+if (hud.el.qualitySelect) hud.el.qualitySelect.value = initialTier;
+applyQualityPreset(initialTier);
 
 const player = {
   id: null,
@@ -895,12 +905,16 @@ hud.el.btnPlay.addEventListener('click', () => {
   wsSend({ type: 'join', name, botCount, characterId: player.characterId });
   hud.setOperator(getCharacter(player.characterId));
   hud.setScreen('playing');
+  document.body.classList.add('match-playing');
+  if (isTouchDevice) requestMobileFullscreenLandscape();
   requestPlayLock();
 });
 
 hud.el.btnResume.addEventListener('click', () => {
   sound.playUiClick();
   hud.setScreen('playing');
+  document.body.classList.add('match-playing');
+  if (isTouchDevice) requestMobileFullscreenLandscape();
   requestPlayLock();
 });
 
@@ -919,6 +933,7 @@ function returnToLobby() {
   player.isAds = false;
   hud.setScopeActive(false);
   document.exitPointerLock?.();
+  document.body.classList.remove('match-playing');
   hud.setScreen('lobby');
 }
 
@@ -1054,15 +1069,69 @@ renderer.setAnimationLoop(() => {
   elapsed += dt;
 
   let strafeInput = 0;
-  const controlsActive = pointerLocked || (isTouchDevice && hud.currentScreen() === 'playing');
+  const activeWeaponDef = WEAPONS[player.weaponId];
+  const padAdsScale = computeAdsSensitivityScale(
+    settings.baseFov,
+    settings.baseFov * activeWeaponDef.adsFovFactor
+  );
+  const pad = inputManager.pollGamepad(dt, elapsed, {
+    isAds: player.isAds,
+    adsScale: padAdsScale,
+    sensitivity: settings.sensitivity,
+  });
+
+  if (pad.connected) {
+    const scr = hud.currentScreen();
+    if (pad.pausePressed) {
+      if (scr === 'playing') {
+        mouseDown = false;
+        hud.pushScreen('pause');
+      } else if (scr === 'pause') {
+        hud.setScreen('playing');
+      }
+    }
+    if (scr === 'lobby' && pad.confirmPressed) {
+      hud.el.btnPlay?.click();
+    } else if (scr === 'pause' && pad.confirmPressed) {
+      hud.el.btnResume?.click();
+    } else if (scr === 'match_end' && pad.confirmPressed) {
+      hud.el.btnRestartEnd?.click();
+    }
+  }
+
+  const controlsActive =
+    pointerLocked ||
+    ((isTouchDevice || pad.connected) && hud.currentScreen() === 'playing');
 
   if (matchActive && player.alive && controlsActive) {
+    if (pad.connected) {
+      player.yaw -= pad.lookX;
+      player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - pad.lookY));
+      if (Math.abs(pad.lookX) > 0 || Math.abs(pad.lookY) > 0) {
+        viewmodel.addMouseSway(pad.lookX * 90, pad.lookY * 90);
+      }
+      if (pad.jumpPressed) player.jumpBuffer = 0.14;
+      if (pad.dashPressed) tryDash();
+      if (pad.reloadPressed) startReload();
+      if (pad.weaponNextPressed) {
+        const idx = WEAPON_ORDER.indexOf(player.weaponId);
+        switchWeapon(WEAPON_ORDER[(idx + 1) % WEAPON_ORDER.length]);
+      } else if (pad.weaponPrevPressed) {
+        const idx = WEAPON_ORDER.indexOf(player.weaponId);
+        switchWeapon(WEAPON_ORDER[(idx + WEAPON_ORDER.length - 1) % WEAPON_ORDER.length]);
+      }
+      if (inputManager.activeDevice === 'gamepad') {
+        player.isAds = pad.adsHeld;
+        hud.setScopeActive(player.isAds && player.weaponId === 'rail');
+      }
+    }
+
     const fwdX = -Math.sin(player.yaw);
     const fwdZ = -Math.cos(player.yaw);
     const rightX = Math.cos(player.yaw);
     const rightZ = -Math.sin(player.yaw);
 
-    const crouchHeld = keys.has('KeyC') || keys.has('ControlLeft') || touchCrouch;
+    const crouchHeld = keys.has('KeyC') || keys.has('ControlLeft') || touchCrouch || pad.crouchHeld;
     player.slideCooldown = Math.max(0, player.slideCooldown - dt);
     if (player.slideTimer > 0) {
       player.slideTimer = Math.max(0, player.slideTimer - dt);
@@ -1083,6 +1152,15 @@ renderer.setAnimationLoop(() => {
       moveX += rightX * touchMoveX;
       moveZ += rightZ * touchMoveX;
       strafeInput += touchMoveX;
+    }
+    if (Math.abs(pad.moveY) > 0) {
+      moveX += fwdX * pad.moveY;
+      moveZ += fwdZ * pad.moveY;
+    }
+    if (Math.abs(pad.moveX) > 0) {
+      moveX += rightX * pad.moveX;
+      moveZ += rightZ * pad.moveX;
+      strafeInput += pad.moveX;
     }
 
     const charStats = getCharacter(player.characterId);
@@ -1195,7 +1273,7 @@ renderer.setAnimationLoop(() => {
       }
     } else {
       const before = player.ammo[w.id];
-      player.ammo[w.id] = fireClock.step(elapsed, mouseDown, before, w.fireRate, (shotIdx) => {
+      player.ammo[w.id] = fireClock.step(elapsed, mouseDown || pad.fireHeld, before, w.fireRate, (shotIdx) => {
         fireCurrentWeapon(shotIdx);
       });
       if (player.ammo[w.id] !== before) {
