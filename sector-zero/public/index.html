@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SECTOR ZERO — 3D Action PvP</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Damage & Low-HP suppression overlays -->
+  <div id="damage-flash"></div>
+  <div id="low-hp-vignette"></div>
+
+  <!-- Rail Lance Sniper Scope Overlay -->
+  <div id="sniper-scope" class="hidden">
+    <div class="scope-ring">
+      <div class="scope-h"></div>
+      <div class="scope-v"></div>
+      <div class="scope-label">RAIL OPTIC // 2.0X</div>
+    </div>
+  </div>
+
+  <!-- In-Game HUD (event-driven, anchored to corners & center) -->
+  <div id="hud" class="hidden">
+    <!-- Top bar: Match timer, personal score, ping & camera mode -->
+    <div class="hud-top">
+      <div class="hud-left-meta">
+        <div class="hud-pill" id="operator-badge">VANGUARD</div>
+        <div class="hud-pill" id="score-self">KILLS 0/15 • DEATHS 0</div>
+      </div>
+      <div class="hud-timer" id="match-timer">5:00</div>
+      <div class="hud-right-meta">
+        <span class="hud-pill" id="cam-mode-badge">CAM: 1ST PERSON [V]</span>
+        <span class="hud-pill" id="ping-badge">-- ms</span>
+      </div>
+    </div>
+
+    <!-- Top-Right Killfeed -->
+    <div id="killfeed"></div>
+
+    <!-- Center Crosshair, Hitmarker & Directional Damage Arc -->
+    <div id="damage-dir-wrap">
+      <div id="damage-dir-arc"></div>
+    </div>
+    <div id="crosshair">
+      <span class="ch-line ch-top"></span>
+      <span class="ch-line ch-bottom"></span>
+      <span class="ch-line ch-left"></span>
+      <span class="ch-line ch-right"></span>
+      <span class="ch-dot"></span>
+    </div>
+    <div id="hitmarker">
+      <span></span><span></span><span></span><span></span>
+    </div>
+
+    <!-- Reload progress bar -->
+    <div id="reload-wrap" class="hidden">
+      <div class="reload-label">RELOADING</div>
+      <div class="reload-track"><div id="reload-bar"></div></div>
+    </div>
+
+    <!-- Respawn banner -->
+    <div id="respawn-banner" class="hidden">
+      <h2>ELIMINATED</h2>
+      <p>Respawning in 3 seconds...</p>
+    </div>
+
+    <!-- Bottom-Left: Health, Shield, Dash -->
+    <div class="hud-bottom-left">
+      <div class="stat-row">
+        <span class="stat-icon shield-icon">◆</span>
+        <span class="stat-label">SHIELD</span>
+        <span class="stat-val" id="shield-val">50</span>
+      </div>
+      <div class="bar-track"><div id="shield-bar" class="bar-fill shield-fill"></div></div>
+
+      <div class="stat-row">
+        <span class="stat-icon hp-icon">✚</span>
+        <span class="stat-label">HEALTH</span>
+        <span class="stat-val" id="hp-val">100</span>
+      </div>
+      <div class="bar-track"><div id="hp-bar" class="bar-fill hp-fill"></div></div>
+
+      <div class="dash-row">
+        <span id="dash-label">DASH READY [SHIFT]</span>
+        <div class="bar-track dash-track"><div id="dash-bar" class="bar-fill dash-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Bottom-Right: Weapon Slots & Ammo -->
+    <div class="hud-bottom-right">
+      <div class="weapon-slots">
+        <div class="weapon-slot active" data-weapon="pulse"><span>1</span> PULSE</div>
+        <div class="weapon-slot" data-weapon="rail"><span>2</span> RAIL</div>
+        <div class="weapon-slot" data-weapon="plasma"><span>3</span> PLASMA</div>
+      </div>
+      <div class="ammo-box">
+        <div id="weapon-name">PULSE RIFLE</div>
+        <div class="ammo-numbers">
+          <span id="ammo-cur">28</span>
+          <span id="ammo-max">/ 28</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab Scoreboard Overlay -->
+    <div id="scoreboard-overlay" class="hidden">
+      <div class="modal-card scoreboard-card">
+        <h3>SECTOR ZERO SCOREBOARD</h3>
+        <table>
+          <thead><tr><th>PILOT</th><th>KILLS</th><th>DEATHS</th></tr></thead>
+          <tbody id="scoreboard-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screen 1: Title / Lobby -->
+  <div id="screen-lobby" class="screen-overlay">
+    <div class="modal-card lobby-card">
+      <div class="kicker">3D ACTION PVP ARENA SHOOTER</div>
+      <h1>SECTOR ZERO</h1>
+      <p class="subtitle">Real-time WebSocket PvP — open another browser tab or share your LAN URL to duel friends, or battle AI bots right away.</p>
+
+      <div class="form-group">
+        <label for="player-name">CALLSIGN</label>
+        <input id="player-name" type="text" maxlength="16" value="STRIKER" placeholder="Enter your name" />
+      </div>
+
+      <div class="form-group">
+        <label>SELECT OPERATOR</label>
+        <div id="character-grid" class="character-grid"></div>
+      </div>
+
+      <div class="form-group">
+        <label for="bot-count">AI ARENA BOTS: <strong id="bot-count-val">2</strong></label>
+        <input id="bot-count" type="range" min="0" max="4" value="2" />
+      </div>
+
+      <button id="btn-play" class="btn-primary">DEPLOY TO ARENA</button>
+
+      <div class="controls-grid">
+        <div><kbd>W A S D</kbd> Move</div>
+        <div><kbd>SPACE</kbd> Jump</div>
+        <div><kbd>SHIFT</kbd> Dash / Slide</div>
+        <div><kbd>C / CTRL</kbd> Crouch</div>
+        <div><kbd>LMB</kbd> Fire</div>
+        <div><kbd>RMB</kbd> Zoom / ADS</div>
+        <div><kbd>1 2 3</kbd> Weapons</div>
+        <div><kbd>R</kbd> Reload</div>
+        <div><kbd>V</kbd> 1st / 3rd Cam</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screen 2: Pause & Settings -->
+  <div id="screen-pause" class="screen-overlay hidden">
+    <div class="modal-card settings-card">
+      <h2>PAUSED</h2>
+      <div class="setting-row">
+        <label for="opt-sens">Mouse Sensitivity (<span id="opt-sens-val">2.2</span>)</label>
+        <input id="opt-sens" type="range" min="0.6" max="5.0" step="0.1" value="2.2" />
+      </div>
+      <div class="setting-row">
+        <label for="opt-fov">Field of View (<span id="opt-fov-val">78°</span>)</label>
+        <input id="opt-fov" type="range" min="65" max="105" step="1" value="78" />
+      </div>
+      <div class="setting-row">
+        <label for="opt-shake">Screen Shake (<span id="opt-shake-val">100%</span>)</label>
+        <input id="opt-shake" type="range" min="0" max="100" step="5" value="100" />
+      </div>
+      <div class="setting-row">
+        <label for="opt-vol">Master Audio (<span id="opt-vol-val">75%</span>)</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input id="opt-vol" type="range" min="0" max="100" step="5" value="75" style="flex:1" />
+          <button id="btn-test-sound" type="button" class="btn-secondary" style="width:auto;padding:6px 10px;font-size:11px;">TEST SFX</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <label for="pause-bot-count">AI Bots (<span id="pause-bot-val">2</span>)</label>
+        <input id="pause-bot-count" type="range" min="0" max="4" step="1" value="2" />
+      </div>
+      <div class="setting-row checkbox-row">
+        <input id="opt-reduce-flash" type="checkbox" />
+        <label for="opt-reduce-flash">Reduce Flashing Effects</label>
+      </div>
+      <div class="setting-row checkbox-row">
+        <input id="opt-bloom" type="checkbox" checked />
+        <label for="opt-bloom">Post-Processing Bloom</label>
+      </div>
+      <button id="btn-resume" class="btn-primary">RESUME MATCH</button>
+      <div class="modal-actions">
+        <button id="btn-restart-pause" class="btn-secondary">RESTART MATCH</button>
+        <button id="btn-lobby-pause" class="btn-secondary">CHANGE OPERATOR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screen 3: Match End -->
+  <div id="screen-match-end" class="screen-overlay hidden">
+    <div class="modal-card scoreboard-card">
+      <div class="kicker">MATCH COMPLETE</div>
+      <h2 id="match-winner">WINNER</h2>
+      <p class="subtitle">Next match begins automatically in 8 seconds, or restart immediately:</p>
+      <table>
+        <thead><tr><th>RANK</th><th>PILOT</th><th>KILLS</th><th>DEATHS</th></tr></thead>
+        <tbody id="match-end-body"></tbody>
+      </table>
+      <div class="modal-actions" style="margin-top:16px">
+        <button id="btn-restart-end" class="btn-primary">RESTART MATCH</button>
+        <button id="btn-lobby-end" class="btn-secondary">LOBBY / OPERATOR</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
