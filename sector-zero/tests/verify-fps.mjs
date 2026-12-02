@@ -75,7 +75,6 @@ const wallHit = raycastArena(0, 1.6, -27, 0, 0, -1, 50);
 assert.ok(wallHit && Math.abs(wallHit.distance - 1.0) < 0.05, `Expected wall at 1m, got ${wallHit?.distance}`);
 assert.ok(Array.isArray(wallHit.normal), 'Expected hit normal on arena raycast');
 
-// Standing headshot hits at PLAYER_EYE_HEIGHT, misses when target crouches
 const standHead = raycastPlayerHitbox(0, PLAYER_EYE_HEIGHT, 0, 0, 0, -1, { x: 0, y: 0, z: -10 }, 50, false);
 assert.equal(standHead?.zone, 'head', 'Expected standing head hitbox hit');
 const crouchMiss = raycastPlayerHitbox(0, PLAYER_EYE_HEIGHT, 0, 0, 0, -1, { x: 0, y: 0, z: -10 }, 50, true);
@@ -83,11 +82,9 @@ assert.equal(crouchMiss, null, 'High shot should miss crouching target');
 const crouchHead = raycastPlayerHitbox(0, PLAYER_EYE_CROUCH, 0, 0, 0, -1, { x: 0, y: 0, z: -10 }, 50, true);
 assert.equal(crouchHead?.zone, 'head', 'Low shot should hit crouching head');
 
-// Thin cover box detection (cover_nw at x=-10, z=-12)
 const coverHit = raycastArena(-10, 1.2, -16, 0, 0, 1, 20);
 assert.equal(coverHit?.box?.style, 'cover', 'Expected tactical cover box hit');
 
-// Surface material detection
 assert.equal(getSurfaceMaterialAt(0, 0, 0), 'concrete', 'Floor should be concrete');
 assert.equal(getSurfaceMaterialAt(0, 3.55, 0), 'metal', 'Center deck should be metal');
 
