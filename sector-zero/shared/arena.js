@@ -1,7 +1,4 @@
-// Deterministic 3D Arena layout shared by client (Three.js meshes + local physics)
-// and server (authoritative hitscan occlusion, projectile collision, pickups, bot nav).
-
-export const ARENA_HALF = 28; // 56m x 56m symmetrical PvP arena
+export const ARENA_HALF = 28;
 export const WALL_HEIGHT = 7;
 
 export const PLAYER_RADIUS = 0.48;
@@ -11,8 +8,6 @@ export const PLAYER_EYE_HEIGHT = 1.62;
 export const PLAYER_EYE_CROUCH = 0.98;
 export const HEAD_RADIUS = 0.28;
 
-// Axis-Aligned Bounding Boxes: { id, min: [x,y,z], max: [x,y,z], style }
-// styles: 'wall', 'pillar', 'platform', 'ramp', 'cover', 'bridge'
 function box(id, cx, cy, cz, sx, sy, sz, style = 'cover') {
   return {
     id,
@@ -25,32 +20,29 @@ function box(id, cx, cy, cz, sx, sy, sz, style = 'cover') {
 }
 
 export const ARENA_BOXES = [
-  // Perimeter walls (non-overlapping corners)
+
   box('wall_n', 0, WALL_HEIGHT / 2, -ARENA_HALF - 0.5, ARENA_HALF * 2 + 2, WALL_HEIGHT, 1, 'wall'),
   box('wall_s', 0, WALL_HEIGHT / 2, ARENA_HALF + 0.5, ARENA_HALF * 2 + 2, WALL_HEIGHT, 1, 'wall'),
   box('wall_w', -ARENA_HALF - 0.5, WALL_HEIGHT / 2, 0, 1, WALL_HEIGHT, ARENA_HALF * 2, 'wall'),
   box('wall_e', ARENA_HALF + 0.5, WALL_HEIGHT / 2, 0, 1, WALL_HEIGHT, ARENA_HALF * 2, 'wall'),
 
-  // Central elevated command deck & underpass pillars (stop cleanly at y = 2.85)
   box('center_deck', 0, 3.2, 0, 9, 0.7, 9, 'bridge'),
   box('center_pillar_nw', -3.6, 1.425, -3.6, 1.4, 2.85, 1.4, 'pillar'),
   box('center_pillar_ne', 3.6, 1.425, -3.6, 1.4, 2.85, 1.4, 'pillar'),
   box('center_pillar_sw', -3.6, 1.425, 3.6, 1.4, 2.85, 1.4, 'pillar'),
   box('center_pillar_se', 3.6, 1.425, 3.6, 1.4, 2.85, 1.4, 'pillar'),
-  // Low cover on center deck (rests cleanly on y = 3.55)
+
   box('center_cover_n', 0, 4.15, -3.7, 3.8, 1.2, 0.6, 'cover'),
   box('center_cover_s', 0, 4.15, 3.7, 3.8, 1.2, 0.6, 'cover'),
 
-  // East & West sniper balconies
   box('plat_w', -20, 3.2, 0, 7, 0.7, 16, 'platform'),
   box('plat_e', 20, 3.2, 0, 7, 0.7, 16, 'platform'),
-  // Support columns under balconies (stop cleanly at y = 2.85)
+
   box('balc_col_w1', -20, 1.425, -6.5, 1.6, 2.85, 1.6, 'pillar'),
   box('balc_col_w2', -20, 1.425, 6.5, 1.6, 2.85, 1.6, 'pillar'),
   box('balc_col_e1', 20, 1.425, -6.5, 1.6, 2.85, 1.6, 'pillar'),
   box('balc_col_e2', 20, 1.425, 6.5, 1.6, 2.85, 1.6, 'pillar'),
 
-  // Non-overlapping stepped stairs up to West and East platforms (all steps <= 0.80m rise)
   box('step_w1', -20, 0.4, -11.5, 4.2, 0.8, 1.0, 'ramp'),
   box('step_w2', -20, 0.8, -10.5, 4.2, 1.6, 1.0, 'ramp'),
   box('step_w3', -20, 1.2, -9.5, 4.2, 2.4, 1.0, 'ramp'),
@@ -60,23 +52,19 @@ export const ARENA_BOXES = [
   box('step_e3', 20, 1.2, 9.5, 4.2, 2.4, 1.0, 'ramp'),
   box('step_e4', 20, 1.575, 8.5, 4.2, 3.15, 1.0, 'ramp'),
 
-  // Connecting walkways (narrow high-risk bridges)
   box('bridge_w', -10.5, 3.2, 0, 12, 0.55, 2.8, 'bridge'),
   box('bridge_e', 10.5, 3.2, 0, 12, 0.55, 2.8, 'bridge'),
 
-  // Mid-lane tactical cover walls (symmetrical)
   box('cover_nw', -10, 1.4, -12, 4.5, 2.8, 1.2, 'cover'),
   box('cover_ne', 10, 1.4, -12, 4.5, 2.8, 1.2, 'cover'),
   box('cover_sw', -10, 1.4, 12, 4.5, 2.8, 1.2, 'cover'),
   box('cover_se', 10, 1.4, 12, 4.5, 2.8, 1.2, 'cover'),
 
-  // Corner L-bunkers for safe spawns & flanking
   box('bunker_nw', -19, 1.8, -19, 5.5, 3.6, 1.2, 'pillar'),
   box('bunker_ne', 19, 1.8, -19, 5.5, 3.6, 1.2, 'pillar'),
   box('bunker_sw', -19, 1.8, 19, 5.5, 3.6, 1.2, 'pillar'),
   box('bunker_se', 19, 1.8, 19, 5.5, 3.6, 1.2, 'pillar'),
 
-  // North & South flank crates
   box('crate_n', 0, 1.0, -18, 3.4, 2.0, 2.4, 'cover'),
   box('crate_s', 0, 1.0, 18, 3.4, 2.0, 2.4, 'cover'),
 ];
@@ -108,7 +96,6 @@ export const SPAWN_POINTS = [
   { x: 20, y: 3.65, z: 4, yaw: Math.PI * 0.5 },
 ];
 
-// Ray-AABB intersection (slab method). Returns distance t >= 0 or null.
 export function intersectRayAABB(ox, oy, oz, dx, dy, dz, b, maxDist = Infinity) {
   let tmin = 0;
   let tmax = maxDist;
@@ -134,14 +121,12 @@ export function intersectRayAABB(ox, oy, oz, dx, dy, dz, b, maxDist = Infinity) 
   return tmin >= 0 && tmin <= maxDist ? tmin : null;
 }
 
-// Raycast against all arena boxes and floor (y = 0)
 export function raycastArena(ox, oy, oz, dx, dy, dz, maxDist = 200) {
   let closest = maxDist;
   let hit = false;
   let hitNormal = [0, 1, 0];
   let hitBox = null;
 
-  // Floor plane y = 0
   if (dy < -1e-6 && oy >= 0) {
     const tFloor = -oy / dy;
     if (tFloor >= 0 && tFloor < closest) {
@@ -182,7 +167,6 @@ export function raycastArena(ox, oy, oz, dx, dy, dz, maxDist = 200) {
     : null;
 }
 
-// Returns 'metal' on platforms/bridges/ramps or 'concrete' on floor
 export function getSurfaceMaterialAt(x, y, z) {
   if (y <= 0.08) return 'concrete';
   for (let i = 0; i < ARENA_BOXES.length; i++) {
@@ -202,11 +186,9 @@ export function getSurfaceMaterialAt(x, y, z) {
   return 'concrete';
 }
 
-// Resolve capsule/cylinder vs arena AABBs + floor (returns { x, y, z, vy, grounded })
 export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT) {
   let grounded = false;
 
-  // Floor
   if (y <= 0) {
     y = 0;
     if (vy < 0) vy = 0;
@@ -225,12 +207,10 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
 
     if (distSq >= radius * radius) continue;
 
-    // Vertical overlap check
     const playerBottom = y;
     const playerTop = y + height;
     if (playerTop <= b.min[1] || playerBottom >= b.max[1]) continue;
 
-    // Landing on top or stepping up stairs
     const penTop = b.max[1] - playerBottom;
     const penBottom = playerTop - b.min[1];
 
@@ -247,14 +227,13 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
       continue;
     }
 
-    // Horizontal push-out
     if (distSq > 1e-8) {
       const dist = Math.sqrt(distSq);
       const push = radius - dist;
       x += (dx / dist) * push;
       z += (dz / dist) * push;
     } else {
-      // Center is inside box horizontally; push out nearest face
+
       const overlapX = Math.min(x - b.min[0], b.max[0] - x);
       const overlapZ = Math.min(z - b.min[2], b.max[2] - z);
       if (overlapX < overlapZ) {
@@ -265,7 +244,6 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
     }
   }
 
-  // Clamp inside arena bounds
   const limit = ARENA_HALF - radius;
   x = Math.max(-limit, Math.min(limit, x));
   z = Math.max(-limit, Math.min(limit, z));
@@ -273,7 +251,6 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
   return { x, y, z, vy, grounded };
 }
 
-// Ray-sphere intersection for headshot checks
 export function intersectRaySphere(ox, oy, oz, dx, dy, dz, sx, sy, sz, radius, maxDist = 200) {
   const lx = ox - sx;
   const ly = oy - sy;
@@ -290,7 +267,6 @@ export function intersectRaySphere(ox, oy, oz, dx, dy, dz, sx, sy, sz, radius, m
   return null;
 }
 
-// Ray vs player hitbox (head sphere + torso cylinder/AABB). Excludes shooter.
 export function raycastPlayerHitbox(ox, oy, oz, dx, dy, dz, targetPos, maxDist = 200, crouching = false) {
   const height = crouching ? PLAYER_HEIGHT_CROUCH : PLAYER_HEIGHT;
   const headY = targetPos.y + height - 0.22;
