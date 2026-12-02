@@ -1,11 +1,44 @@
 import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 function hash2D(x, y, seed = 1337) {
-  let n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
+  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
   return n - Math.floor(n);
 }
 
-function heightToNormalCanvas(heightBuf, size, strength = 2.4) {
+function valueNoise2D(x, y, period, seed) {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const x0 = ((xi % period) + period) % period;
+  const y0 = ((yi % period) + period) % period;
+  const x1 = (x0 + 1) % period;
+  const y1 = (y0 + 1) % period;
+  const a = hash2D(x0, y0, seed);
+  const b = hash2D(x1, y0, seed);
+  const c = hash2D(x0, y1, seed);
+  const d = hash2D(x1, y1, seed);
+  return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v;
+}
+
+function fbmTileable(nx, ny, baseFreq, octaves, seed) {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let freq = baseFreq;
+  for (let o = 0; o < octaves; o++) {
+    sum += valueNoise2D(nx * freq, ny * freq, freq, seed + o * 19) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return sum / norm;
+}
+
+function heightToNormalCanvas(heightBuf, size, strength = 2.8, maxAniso = 4) {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -44,13 +77,13 @@ function heightToNormalCanvas(heightBuf, size, strength = 2.4) {
   }
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
-
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAniso;
   return tex;
 }
 
-function makeGrayscaleTexture(buf, size) {
+function makeGrayscaleTexture(buf, size, maxAniso = 4) {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -69,11 +102,18 @@ function makeGrayscaleTexture(buf, size) {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAniso;
   return tex;
 }
 
-export function createConcreteFloorPBR(repeatX = 14, repeatY = 14) {
-  const size = 256;
+function hexToRgb(hex) {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8) {
+  const size = 512;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const ao = new Float32Array(size * size);
@@ -82,54 +122,63 @@ export function createConcreteFloorPBR(repeatX = 14, repeatY = 14) {
   albedoC.width = size;
   albedoC.height = size;
   const ctx = albedoC.getContext('2d');
-
-  ctx.fillStyle = '#1b2333';
-  ctx.fillRect(0, 0, size, size);
-
-  const img = ctx.getImageData(0, 0, size, size);
+  const img = ctx.createImageData(size, size);
   const px = img.data;
 
   for (let y = 0; y < size; y++) {
+    const ny = y / size;
     for (let x = 0; x < size; x++) {
+      const nx = x / size;
       const i = y * size + x;
-      const fine = hash2D(x, y, 11);
-      const coarse = hash2D(x >> 3, y >> 3, 29);
-      const puddle = Math.sin(x * 0.05) * Math.cos(y * 0.05) * 0.5 + 0.5;
 
-      const seamX = x % 64 < 2 || x % 64 > 62;
-      const seamY = y % 64 < 2 || y % 64 > 62;
+      const macro = fbmTileable(nx, ny, 4, 4, 17);
+      const grit = fbmTileable(nx, ny, 24, 3, 53);
+      const fine = hash2D(x, y, 101);
+      const puddleField = fbmTileable(nx, ny, 3, 3, 211);
+      const crackField = Math.abs(fbmTileable(nx, ny, 8, 3, 307) - 0.5);
+      const isCrack = crackField < 0.011;
+
+      const seamX = x % 256 < 3 || x % 256 > 253;
+      const seamY = y % 256 < 3 || y % 256 > 253;
       const isSeam = seamX || seamY;
 
-      let h = 0.55 + fine * 0.14 + coarse * 0.12;
-      if (isSeam) h -= 0.35;
+      const damp = Math.max(0, Math.min(1, (puddleField - 0.56) * 4.2));
+
+      let h = 0.52 + (macro - 0.5) * 0.16 + (grit - 0.5) * 0.18 + (fine - 0.5) * 0.09;
+      if (isCrack) h -= 0.28;
+      if (isSeam) h -= 0.42;
+      h = h * (1 - damp * 0.72) + 0.44 * (damp * 0.72);
       height[i] = h;
 
-      let r = 0.52 + fine * 0.18 + coarse * 0.15 - puddle * 0.22;
-      if (isSeam) r = 0.88;
-      rough[i] = Math.max(0.22, Math.min(0.95, r));
-      ao[i] = isSeam ? 0.38 : 0.86 + coarse * 0.14;
+      let r = 0.76 + (grit - 0.5) * 0.2 + (fine - 0.5) * 0.12 - damp * 0.58;
+      if (isSeam || isCrack) r = 0.94;
+      rough[i] = Math.max(0.14, Math.min(0.96, r));
 
+      ao[i] = isSeam ? 0.32 : isCrack ? 0.48 : 0.84 + macro * 0.16;
+
+      const baseR = 76 + (macro - 0.5) * 26 + (grit - 0.5) * 22 + (fine - 0.5) * 14;
+      const baseG = 75 + (macro - 0.5) * 24 + (grit - 0.5) * 20 + (fine - 0.5) * 13;
+      const baseB = 71 + (macro - 0.5) * 22 + (grit - 0.5) * 18 + (fine - 0.5) * 12;
+
+      const darken = (isSeam ? 0.55 : isCrack ? 0.65 : 1.0) * (1 - damp * 0.34);
       const idx = i * 4;
-      const grit = (fine - 0.5) * 14 + (coarse - 0.5) * 16 - (isSeam ? 18 : 0);
-      px[idx] = Math.max(8, Math.min(255, px[idx] + grit));
-      px[idx + 1] = Math.max(10, Math.min(255, px[idx + 1] + grit));
-      px[idx + 2] = Math.max(14, Math.min(255, px[idx + 2] + grit));
+      px[idx] = Math.max(12, Math.min(255, Math.round(baseR * darken)));
+      px[idx + 1] = Math.max(12, Math.min(255, Math.round(baseG * darken)));
+      px[idx + 2] = Math.max(12, Math.min(255, Math.round(baseB * darken)));
+      px[idx + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
-
-  ctx.strokeStyle = 'rgba(14, 165, 233, 0.35)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(2, 2, size - 4, size - 4);
 
   const map = new THREE.CanvasTexture(albedoC);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAniso;
 
-  const normalMap = heightToNormalCanvas(height, size, 2.8);
-  const roughnessMap = makeGrayscaleTexture(rough, size);
-  const aoMap = makeGrayscaleTexture(ao, size);
+  const normalMap = heightToNormalCanvas(height, size, 3.4, maxAniso);
+  const roughnessMap = makeGrayscaleTexture(rough, size, maxAniso);
+  const aoMap = makeGrayscaleTexture(ao, size, maxAniso);
 
   for (const t of [map, normalMap, roughnessMap, aoMap]) {
     t.repeat.set(repeatX, repeatY);
@@ -138,59 +187,107 @@ export function createConcreteFloorPBR(repeatX = 14, repeatY = 14) {
   return new THREE.MeshStandardMaterial({
     map,
     normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    normalScale: new THREE.Vector2(1.05, 1.05),
     roughnessMap,
-    roughness: 0.9,
-    metalness: 0.18,
+    roughness: 1.0,
+    metalness: 0.06,
     aoMap,
-    aoMapIntensity: 0.65,
+    aoMapIntensity: 0.8,
   });
 }
 
-export function createPanelPBR({ baseHex = '#232c3d', accentHex = '#00e5ff', metalness = 0.45, roughness = 0.52 }) {
-  const size = 256;
+export function createPanelPBR({
+  baseHex = '#6c6a64',
+  metalness = 0.08,
+  roughness = 0.82,
+  variant = 'concrete',
+  maxAniso = 8,
+}) {
+  const size = 512;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const ao = new Float32Array(size * size);
 
+  const [bR, bG, bB] = hexToRgb(baseHex);
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, size, size);
-
-  ctx.fillStyle = 'rgba(255,255,255,0.045)';
-  ctx.fillRect(10, 10, 236, 108);
-  ctx.fillRect(10, 138, 236, 108);
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(8, 8, 240, 112);
-  ctx.strokeRect(8, 136, 240, 112);
-
-  ctx.fillStyle = accentHex;
-  ctx.fillRect(0, 224, size, 6);
-
-  const img = ctx.getImageData(0, 0, size, size);
+  const img = ctx.createImageData(size, size);
   const px = img.data;
 
   for (let y = 0; y < size; y++) {
+    const ny = y / size;
     for (let x = 0; x < size; x++) {
+      const nx = x / size;
       const i = y * size + x;
-      const brush = hash2D(x >> 2, y, 71);
-      const speck = hash2D(x, y, 91);
 
-      const border = x < 8 || x > 247 || y < 8 || y > 247 || (y > 119 && y < 137);
-      const rib = (x > 24 && x < 232 && (y === 40 || y === 84 || y === 170 || y === 210));
-      height[i] = (border ? 0.25 : 0.65) + (rib ? 0.2 : 0) + brush * 0.08;
-      rough[i] = Math.max(0.2, Math.min(0.92, roughness + (brush - 0.5) * 0.16 + (border ? 0.2 : 0)));
-      ao[i] = border ? 0.45 : 0.92 + speck * 0.08;
+      const macro = fbmTileable(nx, ny, 4, 4, 41);
+      const streak = fbmTileable(nx * 2.0, ny * 0.5, 8, 3, 83);
+      const fine = hash2D(x, y, 127);
+
+      let h = 0.55 + (macro - 0.5) * 0.16 + (fine - 0.5) * 0.08;
+      let r = roughness + (macro - 0.5) * 0.2 + (fine - 0.5) * 0.08;
+      let occ = 0.88 + macro * 0.12;
+      let rust = 0;
+
+      if (variant === 'concrete') {
+        const seamH = y % 128 < 3;
+        const seamV = x % 256 < 3;
+        const tieHole =
+          ((x % 128 > 60 && x % 128 < 68) && (y % 128 > 60 && y % 128 < 68));
+        if (seamH || seamV) {
+          h -= 0.32;
+          occ = 0.42;
+          r = 0.94;
+        }
+        if (tieHole) {
+          h -= 0.45;
+          occ = 0.28;
+        }
+        const rainDirt = Math.max(0, (1 - ny) * 0.28 + (streak - 0.5) * 0.22);
+        occ *= 1 - rainDirt * 0.22;
+      } else if (variant === 'corrugated') {
+        const wave = Math.sin(nx * Math.PI * 2 * 16);
+        h = 0.5 + wave * 0.34 + (fine - 0.5) * 0.06;
+        occ = 0.72 + wave * 0.22;
+        rust = Math.max(0, (macro - 0.58) * 2.4 + (ny > 0.75 ? (ny - 0.75) * 2.0 : 0));
+        r = roughness + rust * 0.35 + (fine - 0.5) * 0.08;
+      } else if (variant === 'steel') {
+        const border = x < 10 || x > size - 11 || y < 10 || y > size - 11 || (y > 250 && y < 262);
+        const brush = hash2D(x >> 3, y, 71);
+        const rivet =
+          (x % 64 > 29 && x % 64 < 35) && (y < 24 || y > size - 24 || Math.abs(y - 256) < 18);
+        h = (border ? 0.28 : 0.62) + (rivet ? 0.25 : 0) + (brush - 0.5) * 0.08;
+        occ = border ? 0.44 : 0.88 + (brush - 0.5) * 0.1;
+        rust = Math.max(0, (macro - 0.66) * 2.8);
+        r = roughness + (brush - 0.5) * 0.16 + rust * 0.32;
+      } else if (variant === 'grate') {
+        const gx = x % 32;
+        const gy = y % 32;
+        const bar = gx < 5 || gy < 5 || Math.abs(gx - gy) < 3;
+        h = bar ? 0.78 : 0.22;
+        occ = bar ? 0.94 : 0.35;
+        rust = Math.max(0, (macro - 0.64) * 2.2);
+        r = (bar ? roughness : 0.92) + rust * 0.25;
+      }
+
+      height[i] = Math.max(0, Math.min(1, h));
+      rough[i] = Math.max(0.18, Math.min(0.96, r));
+      ao[i] = Math.max(0.25, Math.min(1, occ));
+
+      const grime = (macro - 0.5) * 26 + (streak - 0.5) * 18 + (fine - 0.5) * 10;
+      const baseShade = occ * 0.32 + 0.68;
+      const rMix = Math.min(1, rust);
+      const colR = (bR + grime) * baseShade * (1 - rMix) + 108 * rMix;
+      const colG = (bG + grime) * baseShade * (1 - rMix) + 56 * rMix;
+      const colB = (bB + grime) * baseShade * (1 - rMix) + 34 * rMix;
 
       const idx = i * 4;
-      const noise = (brush - 0.5) * 10 + (speck - 0.5) * 6;
-      px[idx] = Math.max(0, Math.min(255, px[idx] + noise));
-      px[idx + 1] = Math.max(0, Math.min(255, px[idx + 1] + noise));
-      px[idx + 2] = Math.max(0, Math.min(255, px[idx + 2] + noise));
+      px[idx] = Math.max(10, Math.min(255, Math.round(colR)));
+      px[idx + 1] = Math.max(10, Math.min(255, Math.round(colG)));
+      px[idx + 2] = Math.max(10, Math.min(255, Math.round(colB)));
+      px[idx + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -199,20 +296,130 @@ export function createPanelPBR({ baseHex = '#232c3d', accentHex = '#00e5ff', met
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAniso;
 
   return new THREE.MeshStandardMaterial({
     map,
-    normalMap: heightToNormalCanvas(height, size, 2.2),
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughnessMap: makeGrayscaleTexture(rough, size),
+    normalMap: heightToNormalCanvas(height, size, 3.0, maxAniso),
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: makeGrayscaleTexture(rough, size, maxAniso),
     roughness: 1.0,
     metalness,
-    aoMap: makeGrayscaleTexture(ao, size),
-    aoMapIntensity: 0.6,
+    aoMap: makeGrayscaleTexture(ao, size, maxAniso),
+    aoMapIntensity: 0.72,
   });
 }
 
-export function createChainLinkMaterial() {
+export function createTacticalFabricPBR(baseHex = '#3b4236', camoHex = '#2a2f26', maxAniso = 4) {
+  const size = 256;
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  const [r1, g1, b1] = hexToRgb(baseHex);
+  const [r2, g2, b2] = hexToRgb(camoHex);
+
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
+
+  for (let y = 0; y < size; y++) {
+    const ny = y / size;
+    for (let x = 0; x < size; x++) {
+      const nx = x / size;
+      const i = y * size + x;
+      const weave = ((x % 4 < 2) ^ (y % 4 < 2)) ? 0.58 : 0.42;
+      const patch = fbmTileable(nx, ny, 5, 3, 193);
+      const blend = patch > 0.54 ? 1 : 0;
+      const grain = (hash2D(x, y, 223) - 0.5) * 10;
+
+      height[i] = weave + (patch - 0.5) * 0.12;
+      rough[i] = 0.84 + (weave - 0.5) * 0.14;
+
+      const idx = i * 4;
+      px[idx] = Math.max(8, Math.min(255, Math.round((blend ? r2 : r1) + grain)));
+      px[idx + 1] = Math.max(8, Math.min(255, Math.round((blend ? g2 : g1) + grain)));
+      px[idx + 2] = Math.max(8, Math.min(255, Math.round((blend ? b2 : b1) + grain)));
+      px[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(3, 3);
+  map.anisotropy = maxAniso;
+
+  const normalMap = heightToNormalCanvas(height, size, 1.8, maxAniso);
+  normalMap.repeat.set(3, 3);
+  const roughnessMap = makeGrayscaleTexture(rough, size, maxAniso);
+  roughnessMap.repeat.set(3, 3);
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap,
+    roughness: 1.0,
+    metalness: 0.04,
+  });
+}
+
+export function createGunmetalPBR(baseHex = '#23262b', maxAniso = 4) {
+  const size = 256;
+  const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
+  const [bR, bG, bB] = hexToRgb(baseHex);
+
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
+
+  for (let y = 0; y < size; y++) {
+    const ny = y / size;
+    for (let x = 0; x < size; x++) {
+      const nx = x / size;
+      const i = y * size + x;
+      const brush = hash2D(x >> 3, y, 311);
+      const wear = fbmTileable(nx, ny, 6, 3, 359);
+      const scratch = Math.abs(fbmTileable(nx * 3, ny, 8, 2, 401) - 0.5) < 0.008 ? 0.25 : 0;
+
+      height[i] = 0.5 + (brush - 0.5) * 0.14 - scratch * 0.3;
+      rough[i] = Math.max(0.18, Math.min(0.68, 0.34 + (wear - 0.5) * 0.24 - scratch * 0.18));
+
+      const sheen = (brush - 0.5) * 10 + scratch * 42 + (wear - 0.5) * 14;
+      const idx = i * 4;
+      px[idx] = Math.max(10, Math.min(255, Math.round(bR + sheen)));
+      px[idx + 1] = Math.max(10, Math.min(255, Math.round(bG + sheen)));
+      px[idx + 2] = Math.max(10, Math.min(255, Math.round(bB + sheen)));
+      px[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAniso;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    normalMap: heightToNormalCanvas(height, size, 1.5, maxAniso),
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: makeGrayscaleTexture(rough, size, maxAniso),
+    roughness: 1.0,
+    metalness: 0.82,
+  });
+}
+
+export function createChainLinkMaterial(maxAniso = 4) {
   const size = 128;
   const c = document.createElement('canvas');
   c.width = size;
@@ -220,8 +427,8 @@ export function createChainLinkMaterial() {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, size, size);
 
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#7c8287';
+  ctx.lineWidth = 3.5;
   const step = 16;
   for (let i = -size; i < size * 2; i += step) {
     ctx.beginPath();
@@ -239,54 +446,101 @@ export function createChainLinkMaterial() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 1.5);
+  tex.repeat.set(5, 1.6);
+  tex.anisotropy = maxAniso;
 
   return new THREE.MeshStandardMaterial({
     map: tex,
-    alphaTest: 0.5,
+    alphaTest: 0.45,
     transparent: false,
     side: THREE.DoubleSide,
-    roughness: 0.35,
-    metalness: 0.85,
+    roughness: 0.48,
+    metalness: 0.8,
   });
 }
 
-export function createAtmosphericEnvironment(renderer, scene) {
+function buildProceduralOvercastSkyTexture() {
+  const w = 1024;
+  const h = 512;
   const skyC = document.createElement('canvas');
-  skyC.width = 512;
-  skyC.height = 256;
+  skyC.width = w;
+  skyC.height = h;
   const ctx = skyC.getContext('2d');
 
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#091024');
-  grad.addColorStop(0.42, '#13203d');
-  grad.addColorStop(0.52, '#243b5e');
-  grad.addColorStop(0.56, '#1a2740');
-  grad.addColorStop(1.0, '#070a14');
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, '#2a3748');
+  grad.addColorStop(0.28, '#4a5a6c');
+  grad.addColorStop(0.45, '#7e8992');
+  grad.addColorStop(0.50, '#b5a898');
+  grad.addColorStop(0.53, '#67645e');
+  grad.addColorStop(0.65, '#3b3935');
+  grad.addColorStop(1.0, '#1e1d1b');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, w, h);
 
-  const sunGlow = ctx.createRadialGradient(360, 96, 4, 360, 96, 70);
-  sunGlow.addColorStop(0, 'rgba(255, 224, 185, 0.95)');
-  sunGlow.addColorStop(0.35, 'rgba(255, 175, 110, 0.35)');
-  sunGlow.addColorStop(1, 'rgba(255, 175, 110, 0)');
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let y = 0; y < Math.floor(h * 0.52); y++) {
+    const ny = y / h;
+    const horizonFade = Math.sin(Math.min(1, ny / 0.5) * Math.PI);
+    for (let x = 0; x < w; x++) {
+      const nx = x / w;
+      const cloud = fbmTileable(nx * 2, ny * 3, 6, 4, 521);
+      const puff = Math.max(0, (cloud - 0.44) * 2.1) * horizonFade;
+      const sunDx = ((nx - 0.68 + 1.5) % 1) - 0.5;
+      const sunDy = ny - 0.36;
+      const sunDist = Math.hypot(sunDx * 2.0, sunDy * 1.4);
+      const sunWarm = Math.exp(-sunDist * 5.2);
+
+      const idx = (y * w + x) * 4;
+      const cR = 175 + sunWarm * 75;
+      const cG = 174 + sunWarm * 58;
+      const cB = 176 + sunWarm * 26;
+      const blend = Math.min(0.62, puff * 0.55);
+      d[idx] = Math.min(255, Math.round(d[idx] * (1 - blend) + cR * blend + sunWarm * 55));
+      d[idx + 1] = Math.min(255, Math.round(d[idx + 1] * (1 - blend) + cG * blend + sunWarm * 42));
+      d[idx + 2] = Math.min(255, Math.round(d[idx + 2] * (1 - blend) + cB * blend + sunWarm * 22));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const sunGlow = ctx.createRadialGradient(w * 0.68, h * 0.36, 4, w * 0.68, h * 0.36, 130);
+  sunGlow.addColorStop(0.0, 'rgba(255, 245, 224, 0.95)');
+  sunGlow.addColorStop(0.22, 'rgba(255, 222, 180, 0.48)');
+  sunGlow.addColorStop(0.6, 'rgba(225, 195, 162, 0.14)');
+  sunGlow.addColorStop(1.0, 'rgba(225, 195, 162, 0)');
   ctx.fillStyle = sunGlow;
-  ctx.fillRect(280, 20, 160, 160);
-
-  const cyanGlow = ctx.createRadialGradient(120, 105, 4, 120, 105, 65);
-  cyanGlow.addColorStop(0, 'rgba(56, 189, 248, 0.65)');
-  cyanGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = cyanGlow;
-  ctx.fillRect(50, 35, 140, 140);
+  ctx.fillRect(w * 0.68 - 140, h * 0.36 - 140, 280, 280);
 
   const equirect = new THREE.CanvasTexture(skyC);
   equirect.colorSpace = THREE.SRGBColorSpace;
   equirect.mapping = THREE.EquirectangularReflectionMapping;
+  return equirect;
+}
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envRT = pmrem.fromEquirectangular(equirect);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.82;
-  scene.background = equirect;
-  pmrem.dispose();
+export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/env/sky.hdr') {
+  const applyEquirect = (tex, isHdr = false) => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromEquirectangular(tex);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = isHdr ? 1.0 : 0.88;
+    scene.background = tex;
+    scene.backgroundBlurriness = isHdr ? 0.04 : 0.08;
+    pmrem.dispose();
+  };
+
+  const fallback = buildProceduralOvercastSkyTexture();
+  applyEquirect(fallback, false);
+
+  if (hdrUrl) {
+    new HDRLoader().load(
+      hdrUrl,
+      (hdrTex) => {
+        hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+        applyEquirect(hdrTex, true);
+      },
+      undefined,
+      () => {}
+    );
+  }
 }
