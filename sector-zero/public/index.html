@@ -178,12 +178,20 @@
         <label for="pause-bot-count">AI Bots (<span id="pause-bot-val">2</span>)</label>
         <input id="pause-bot-count" type="range" min="0" max="4" step="1" value="2" />
       </div>
+      <div class="setting-row">
+        <label for="opt-quality">Graphics Quality</label>
+        <select id="opt-quality">
+          <option value="low">LOW (Max FPS)</option>
+          <option value="medium" selected>MEDIUM (Laptop 60 FPS)</option>
+          <option value="high">HIGH (GTAO + Bloom)</option>
+        </select>
+      </div>
       <div class="setting-row checkbox-row">
         <input id="opt-reduce-flash" type="checkbox" />
         <label for="opt-reduce-flash">Reduce Flashing Effects</label>
       </div>
       <div class="setting-row checkbox-row">
-        <input id="opt-bloom" type="checkbox" checked />
+        <input id="opt-bloom" type="checkbox" />
         <label for="opt-bloom">Post-Processing Bloom</label>
       </div>
       <button id="btn-resume" class="btn-primary">RESUME MATCH</button>
