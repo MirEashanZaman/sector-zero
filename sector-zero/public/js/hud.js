@@ -1,6 +1,3 @@
-// Event-driven HUD & Screen Stack controller (game-ui-ux skill).
-// Updates DOM only when state changes — never polls every frame.
-
 export class HUDController {
   constructor() {
     this.el = {
@@ -38,7 +35,7 @@ export class HUDController {
       scoreboardBody: document.getElementById('scoreboard-body'),
       matchWinner: document.getElementById('match-winner'),
       matchEndBody: document.getElementById('match-end-body'),
-      // Lobby & settings controls
+
       nameInput: document.getElementById('player-name'),
       characterGrid: document.getElementById('character-grid'),
       botSlider: document.getElementById('bot-count'),
@@ -113,7 +110,6 @@ export class HUDController {
     this.el.matchEnd.classList.toggle('hidden', top !== 'match_end');
     this.el.hud.classList.toggle('hidden', top === 'lobby');
 
-    // Focus primary control on open (game-ui-ux Pattern 4)
     if (top === 'lobby') this.el.btnPlay?.focus();
     else if (top === 'pause') this.el.btnResume?.focus();
     else if (top === 'match_end') this.el.btnRestartEnd?.focus();
