@@ -17,11 +17,9 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- Damage & Low-HP suppression overlays -->
   <div id="damage-flash"></div>
   <div id="low-hp-vignette"></div>
 
-  <!-- Rail Lance Sniper Scope Overlay -->
   <div id="sniper-scope" class="hidden">
     <div class="scope-ring">
       <div class="scope-h"></div>
@@ -30,9 +28,8 @@
     </div>
   </div>
 
-  <!-- In-Game HUD (event-driven, anchored to corners & center) -->
   <div id="hud" class="hidden">
-    <!-- Top bar: Match timer, personal score, ping & camera mode -->
+
     <div class="hud-top">
       <div class="hud-left-meta">
         <div class="hud-pill" id="operator-badge">VANGUARD</div>
@@ -45,10 +42,8 @@
       </div>
     </div>
 
-    <!-- Top-Right Killfeed -->
     <div id="killfeed"></div>
 
-    <!-- Center Crosshair, Hitmarker & Directional Damage Arc -->
     <div id="damage-dir-wrap">
       <div id="damage-dir-arc"></div>
     </div>
@@ -63,19 +58,16 @@
       <span></span><span></span><span></span><span></span>
     </div>
 
-    <!-- Reload progress bar -->
     <div id="reload-wrap" class="hidden">
       <div class="reload-label">RELOADING</div>
       <div class="reload-track"><div id="reload-bar"></div></div>
     </div>
 
-    <!-- Respawn banner -->
     <div id="respawn-banner" class="hidden">
       <h2>ELIMINATED</h2>
       <p>Respawning in 3 seconds...</p>
     </div>
 
-    <!-- Bottom-Left: Health, Shield, Dash -->
     <div class="hud-bottom-left">
       <div class="stat-row">
         <span class="stat-icon shield-icon">◆</span>
@@ -97,7 +89,6 @@
       </div>
     </div>
 
-    <!-- Bottom-Right: Weapon Slots & Ammo -->
     <div class="hud-bottom-right">
       <div class="weapon-slots">
         <div class="weapon-slot active" data-weapon="pulse"><span>1</span> PULSE</div>
@@ -113,7 +104,6 @@
       </div>
     </div>
 
-    <!-- Tab Scoreboard Overlay -->
     <div id="scoreboard-overlay" class="hidden">
       <div class="modal-card scoreboard-card">
         <h3>SECTOR ZERO SCOREBOARD</h3>
@@ -125,7 +115,6 @@
     </div>
   </div>
 
-  <!-- Screen 1: Title / Lobby -->
   <div id="screen-lobby" class="screen-overlay">
     <div class="modal-card lobby-card">
       <div class="kicker">3D ACTION PVP ARENA SHOOTER</div>
@@ -163,7 +152,6 @@
     </div>
   </div>
 
-  <!-- Screen 2: Pause & Settings -->
   <div id="screen-pause" class="screen-overlay hidden">
     <div class="modal-card settings-card">
       <h2>PAUSED</h2>
@@ -206,7 +194,6 @@
     </div>
   </div>
 
-  <!-- Screen 3: Match End -->
   <div id="screen-match-end" class="screen-overlay hidden">
     <div class="modal-card scoreboard-card">
       <div class="kicker">MATCH COMPLETE</div>
