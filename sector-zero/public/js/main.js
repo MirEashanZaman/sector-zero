@@ -195,6 +195,49 @@ let dynScaleMin = 0.62;
 let dynScale = dynScaleMax;
 let fpsFrames = 0;
 let fpsAccum = 0;
+let displayHz = 60; // learned from the fastest sustained rate this panel gives us
+let autoLevel = 0; // 0 = preset quality; 1..3 = shed effects before resolution
+let qualityCooldown = 0;
+let goodWindows = 0;
+let lastFps = 0;
+
+// requestAnimationFrame already runs at the panel's refresh rate, so "max fps"
+// means "hit the panel rate". We learn that rate from the best sustained window
+// instead of assuming 60 (or trusting a fragile start-up measurement).
+
+// Quality ladder: drop the expensive extras first and keep native resolution
+// last, so a weak laptop gets smooth frames without turning blurry.
+function applyAutoLevel(level) {
+  if (level === autoLevel) return;
+  autoLevel = level;
+  qualityCooldown = 3;
+  applyQualityPreset(settings.quality); // upgrades restore the preset exactly
+  if (level >= 1) {
+    gtaoPass.enabled = false;
+    settings.bloomEnabled = false;
+    if (hud.el.bloomCheck) hud.el.bloomCheck.checked = false;
+  }
+  if (level >= 2) {
+    renderer.shadowMap.enabled = false;
+    arenaView.setShadowEnabled(false);
+  }
+  if (level >= 3) {
+    dynScale = Math.max(0.5, +(dynScaleMin - 0.1).toFixed(2));
+    renderer.setPixelRatio(dynScale);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
+  }
+}
+
+function setDynScale(next) {
+  dynScale = next;
+  renderer.setPixelRatio(dynScale);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (settings.bloomEnabled) composer.setSize(window.innerWidth, window.innerHeight);
+}
+
+// Read-only QA hook so the adaptive quality can be checked on a real device.
+window.__szQuality = () => ({ displayHz, autoLevel, dynScale, fps: Math.round(lastFps), quality: settings.quality });
 
 const inputManager = new InputManager();
 const touchLayout = new TouchLayoutManager();
@@ -1078,6 +1121,8 @@ hud.el.bloomCheck?.addEventListener('change', () => {
 });
 
 hud.el.qualitySelect?.addEventListener('change', () => {
+  autoLevel = 0; // a manual pick wins; auto starts again from their preset
+  qualityCooldown = 3;
   applyQualityPreset(hud.el.qualitySelect.value);
 });
 
@@ -1550,20 +1595,42 @@ renderer.setAnimationLoop(() => {
 
   fpsFrames++;
   fpsAccum += dt;
+  qualityCooldown = Math.max(0, qualityCooldown - dt);
   if (fpsAccum >= 0.7) {
     const avgFps = fpsFrames / fpsAccum;
+    const samples = fpsFrames;
+    lastFps = avgFps;
     fpsFrames = 0;
     fpsAccum = 0;
-    if (avgFps < 44 && dynScale > dynScaleMin) {
-      dynScale = Math.max(dynScaleMin, Number((dynScale - 0.08).toFixed(2)));
-      renderer.setPixelRatio(dynScale);
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      if (settings.bloomEnabled) composer.setSize(window.innerWidth, window.innerHeight);
-    } else if (avgFps > 57 && dynScale < dynScaleMax) {
-      dynScale = Math.min(dynScaleMax, Number((dynScale + 0.05).toFixed(2)));
-      renderer.setPixelRatio(dynScale);
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      if (settings.bloomEnabled) composer.setSize(window.innerWidth, window.innerHeight);
+    // A clean, fast window is our best evidence of the panel's real ceiling.
+    if (samples >= 20 && avgFps < 480 && avgFps > displayHz) displayHz = avgFps;
+
+    if (qualityCooldown <= 0) {
+      // Smooth means "no missed frames", not "literally the panel rate": allow
+      // ~1.5 ms of slack per frame. 60 Hz -> ~55 fps, 360 Hz -> ~234 fps.
+      const smoothTarget = 1000 / (1000 / displayHz + 1.5);
+      if (avgFps < smoothTarget) {
+        goodWindows = 0;
+        if (autoLevel < 3) {
+          applyAutoLevel(autoLevel + 1);
+        } else if (dynScale > dynScaleMin) {
+          setDynScale(Math.max(dynScaleMin, Number((dynScale - 0.08).toFixed(2))));
+        }
+      } else if (avgFps > displayHz * 0.98) {
+        // Several quiet windows in a row before giving quality back, so the
+        // scaler cannot flip-flop (each flip costs a shader recompile).
+        goodWindows += 1;
+        if (goodWindows >= 6) {
+          goodWindows = 0;
+          if (autoLevel > 0) {
+            applyAutoLevel(autoLevel - 1);
+          } else if (dynScale < dynScaleMax) {
+            setDynScale(Math.min(dynScaleMax, Number((dynScale + 0.05).toFixed(2))));
+          }
+        }
+      } else {
+        goodWindows = 0;
+      }
     }
   }
 
