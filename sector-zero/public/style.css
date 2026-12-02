@@ -908,3 +908,130 @@ select:focus-visible {
     font-size: 11px;
   }
 }
+
+.hud-pause-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  color: var(--text);
+  background: rgba(18, 20, 22, 0.78);
+  border: 1px solid var(--border);
+  font-weight: 700;
+}
+
+.hud-pause-btn:hover {
+  border-color: var(--cyan);
+}
+
+body.hud-editing #touch-controls {
+  display: block;
+  z-index: 35;
+}
+
+.touch-draggable {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+
+#touch-fire.touch-btn-fire {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: rgba(184, 66, 58, 0.78);
+  border: 2px solid rgba(234, 230, 220, 0.65);
+  font-size: 13px;
+}
+
+#touch-fire-left.touch-btn-fire-sm {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: rgba(184, 66, 58, 0.68);
+  border: 1.5px solid rgba(234, 230, 220, 0.52);
+  font-size: 11px;
+}
+
+#touch-pause.touch-btn-sm {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+body.hud-editing .touch-draggable {
+  border-style: dashed;
+  border-color: rgba(234, 230, 220, 0.8);
+  cursor: move;
+}
+
+.touch-draggable.hud-ed-active {
+  border: 2px solid var(--cyan) !important;
+  box-shadow: 0 0 0 3px rgba(200, 182, 142, 0.35);
+}
+
+#hud-editor-bar {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  background: rgba(16, 18, 20, 0.94);
+  border: 1px solid var(--cyan);
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+  max-width: 94vw;
+}
+
+.hud-ed-title {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  text-align: center;
+}
+
+.hud-ed-title strong {
+  color: var(--cyan);
+}
+
+.hud-ed-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.hud-ed-controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-ed-controls select {
+  background: rgba(10, 12, 14, 0.92);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.hud-ed-controls input[type="range"] {
+  width: 82px;
+}
+
+.hud-ed-btn {
+  width: auto !important;
+  padding: 6px 12px !important;
+  font-size: 11px !important;
+  margin: 0 !important;
+}
