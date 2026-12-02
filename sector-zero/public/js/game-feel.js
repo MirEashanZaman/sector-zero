@@ -126,6 +126,16 @@ export class ArenaVFX {
     this.reduceFlashing = false;
 
     this._sparkGeom = new THREE.BoxGeometry(0.032, 0.032, 0.095);
+    this._sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+    this._sparkPool = [];
+    // One unit-length tracer geometry, scaled per shot. Building a fresh cylinder
+    // for every bullet allocated (and disposed) thousands of objects per match.
+    const tracerGeom = new THREE.CylinderGeometry(1, 1, 1, 6);
+    tracerGeom.rotateX(Math.PI / 2);
+    this._tracerGeom = tracerGeom;
+    this._tracerPool = [];
+    this._lightPool = [];
+    this._lightCursor = 0;
     this._ringGeom = new THREE.SphereGeometry(1, 16, 12);
     this._decalGeom = new THREE.PlaneGeometry(0.24, 0.24);
     this._casingGeom = new THREE.CylinderGeometry(0.008, 0.008, 0.038, 6);
@@ -176,18 +186,20 @@ export class ArenaVFX {
     if (dist < 0.05) return;
 
     const radius = thick ? 0.014 : 0.0065;
-    const geom = new THREE.CylinderGeometry(radius, radius, dist, 6);
-    geom.rotateX(Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex || 0xffdfa8,
-      transparent: true,
-      opacity: this.reduceFlashing ? 0.35 : 0.75,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(geom, mat);
+    let mesh = this._tracerPool.pop();
+    if (!mesh) {
+      mesh = new THREE.Mesh(
+        this._tracerGeom,
+        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })
+      );
+      this.scene.add(mesh);
+    }
+    mesh.material.color.setHex(colorHex || 0xffdfa8);
+    mesh.material.opacity = this.reduceFlashing ? 0.35 : 0.75;
+    mesh.scale.set(radius, radius, dist);
     mesh.position.copy(start).lerp(end, 0.5);
     mesh.lookAt(end);
-    this.scene.add(mesh);
+    mesh.visible = true;
 
     const ttl = thick ? 0.11 : 0.048;
     this.tracers.push({ mesh, ttl, maxTtl: ttl });
@@ -251,16 +263,22 @@ export class ArenaVFX {
 
   spawnImpactSparks(posArr, colorHex, count = 8, normalArr = null) {
     const n = this.reduceFlashing ? Math.ceil(count * 0.5) : count;
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
     for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(this._sparkGeom, mat);
+      let m = this._sparkPool.pop();
+      if (!m) {
+        // Hard cap so a long firefight cannot grow the scene without bound.
+        if (this.particles.length >= 96) break;
+        m = new THREE.Mesh(this._sparkGeom, this._sparkMat);
+        this.scene.add(m);
+      }
+      m.visible = true;
+      m.scale.setScalar(1);
       m.position.set(posArr[0], posArr[1], posArr[2]);
       const angle = Math.random() * Math.PI * 2;
       const spd = 2.8 + Math.random() * 6.8;
       const nx = normalArr ? normalArr[0] * 3.8 : 0;
       const ny = normalArr ? normalArr[1] * 3.8 : 0;
       const nz = normalArr ? normalArr[2] * 3.8 : 0;
-      this.scene.add(m);
       this.particles.push({
         mesh: m,
         vx: Math.cos(angle) * spd + nx,
@@ -290,13 +308,31 @@ export class ArenaVFX {
       maxTtl: 0.24,
     });
 
-    const flashLight = new THREE.PointLight(0xffae52, this.reduceFlashing ? 12 : 34, 18, 2.0);
+    const flashLight = this._acquireLight();
     flashLight.position.set(posArr[0], posArr[1] + 0.5, posArr[2]);
-    this.scene.add(flashLight);
-    this.lights.push({ light: flashLight, ttl: 0.22, maxTtl: 0.22, peak: flashLight.intensity });
+    const peak = this.reduceFlashing ? 12 : 34;
+    flashLight.intensity = peak;
+    this.lights.push({ light: flashLight, ttl: 0.22, maxTtl: 0.22, peak });
 
     this.spawnSmokePuff(posArr, 8, 1.5, 0x383633);
     this.spawnImpactSparks(posArr, 0xffc168, 20);
+  }
+
+  // Adding/removing a PointLight changes the scene's light count, which makes
+  // three.js recompile every material — a visible hitch on weaker GPUs (and it
+  // happened on every plasma hit). A small permanent pool removes that stall.
+  _acquireLight() {
+    if (this._lightPool.length === 0) {
+      for (let i = 0; i < 2; i++) {
+        const light = new THREE.PointLight(0xffae52, 0, 18, 2.0);
+        light.castShadow = false;
+        this.scene.add(light);
+        this._lightPool.push(light);
+      }
+    }
+    const light = this._lightPool[this._lightCursor % this._lightPool.length];
+    this._lightCursor += 1;
+    return light;
   }
 
   spawnDamageNumber(posArr, amount, isHeadshot) {
@@ -333,9 +369,8 @@ export class ArenaVFX {
       const tr = this.tracers[i];
       tr.ttl -= dt;
       if (tr.ttl <= 0) {
-        this.scene.remove(tr.mesh);
-        tr.mesh.geometry.dispose();
-        tr.mesh.material.dispose();
+        tr.mesh.visible = false;
+        this._tracerPool.push(tr.mesh);
         this.tracers.splice(i, 1);
       } else {
         tr.mesh.material.opacity = (tr.ttl / tr.maxTtl) * 0.72;
@@ -375,7 +410,7 @@ export class ArenaVFX {
       const lt = this.lights[i];
       lt.ttl -= dt;
       if (lt.ttl <= 0) {
-        this.scene.remove(lt.light);
+        lt.light.intensity = 0;
         this.lights.splice(i, 1);
       } else {
         lt.light.intensity = lt.peak * (lt.ttl / lt.maxTtl);
@@ -412,7 +447,8 @@ export class ArenaVFX {
       const p = this.particles[i];
       p.ttl -= dt;
       if (p.ttl <= 0) {
-        this.scene.remove(p.mesh);
+        p.mesh.visible = false;
+        this._sparkPool.push(p.mesh);
         this.particles.splice(i, 1);
       } else {
         p.vy -= 18 * dt;
