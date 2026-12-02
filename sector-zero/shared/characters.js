@@ -1,6 +1,3 @@
-// Data-driven playable Operator Characters (fps-shooter + game-ui-ux).
-// Shared between client, authoritative server, and TTK verification tests.
-
 export const CHARACTERS = {
   vanguard: {
     id: 'vanguard',
