@@ -127,7 +127,6 @@ html, body {
   transition: opacity 0.12s ease-out;
 }
 
-/* ---------------- HUD ---------------- */
 #hud {
   position: fixed;
   inset: 0;
@@ -204,7 +203,6 @@ html, body {
 }
 .kf-victim { color: #f8fafc; }
 
-/* Crosshair */
 #crosshair {
   --spread: 8px;
   position: absolute;
@@ -237,7 +235,6 @@ html, body {
   background: var(--cyan);
 }
 
-/* Hitmarker */
 #hitmarker {
   position: absolute;
   top: 50%;
@@ -271,7 +268,6 @@ html, body {
 #hitmarker.crit span { background: var(--magenta); height: 3px; }
 #hitmarker.kill span { background: var(--amber); height: 3px; }
 
-/* Reload bar */
 #reload-wrap {
   position: absolute;
   top: calc(50% + 36px);
@@ -302,7 +298,6 @@ html, body {
   background: var(--amber);
 }
 
-/* Respawn banner */
 #respawn-banner {
   position: absolute;
   top: 38%;
@@ -321,7 +316,6 @@ html, body {
   font-size: 28px;
 }
 
-/* Bottom-Left Health / Shield / Dash */
 .hud-bottom-left {
   position: absolute;
   bottom: 22px;
@@ -381,7 +375,6 @@ html, body {
   margin-bottom: 0;
 }
 
-/* Bottom-Right Weapons & Ammo */
 .hud-bottom-right {
   position: absolute;
   bottom: 22px;
@@ -458,7 +451,6 @@ html, body {
   font-weight: 700;
 }
 
-/* ---------------- Screens & Modals ---------------- */
 .screen-overlay {
   position: fixed;
   inset: 0;
