@@ -3,10 +3,10 @@ import * as THREE from 'three';
 export class TraumaShake {
   constructor() {
     this.trauma = 0;
-    this.decay = 1.85;
+    this.decay = 1.9;
     this.strength = 1.0;
-    this.maxAngle = 0.026;
-    this.maxPos = 0.065;
+    this.maxAngle = 0.024;
+    this.maxPos = 0.058;
     this._t = 0;
   }
 
@@ -27,7 +27,7 @@ export class TraumaShake {
     return {
       rx: this.maxAngle * shake * Math.sin(this._t * 1.7),
       ry: this.maxAngle * shake * Math.sin(this._t * 2.3),
-      rz: this.maxAngle * 1.2 * shake * Math.sin(this._t * 1.1),
+      rz: this.maxAngle * 1.15 * shake * Math.sin(this._t * 1.1),
       px: this.maxPos * shake * Math.sin(this._t * 2.1),
       py: this.maxPos * shake * Math.sin(this._t * 1.5),
     };
@@ -74,44 +74,99 @@ const DECAL_FRAG = `
     if (d > 1.0) discard;
 
     float angle = atan(p.y, p.x);
-    float jagged = 0.08 * sin(angle * 7.0) + 0.05 * cos(angle * 13.0);
-    float radial = d + jagged;
-    if (radial > 0.96) discard;
+    float chip = 0.09 * sin(angle * 6.0) + 0.06 * cos(angle * 11.0);
+    float crack = smoothstep(0.95, 1.0, abs(sin(angle * 4.5 + d * 2.2))) * (1.0 - smoothstep(0.25, 0.95, d));
+    float radial = d + chip;
+    if (radial > 0.94 && crack < 0.25) discard;
 
-    float heat = clamp(1.0 - uAge / 1.4, 0.0, 1.0);
-    float fade = clamp(1.0 - max(0.0, uAge - (uLife - 2.0)) / 2.0, 0.0, 1.0);
+    float heat = clamp(1.0 - uAge / 0.65, 0.0, 1.0);
+    float fade = clamp(1.0 - max(0.0, uAge - (uLife - 2.5)) / 2.5, 0.0, 1.0);
 
-    float core = 1.0 - smoothstep(0.18, 0.42, radial);
-    float rim = (1.0 - smoothstep(0.32, 0.65, radial)) * (1.0 - core);
-    float scorch = 1.0 - smoothstep(0.55, 0.95, radial);
+    float pit = 1.0 - smoothstep(0.16, 0.36, radial);
+    float dustRing = (1.0 - smoothstep(0.32, 0.88, radial)) * (1.0 - pit);
 
-    vec3 charColor = vec3(0.04, 0.04, 0.05);
-    vec3 col = mix(charColor, uEmberColor * 1.9, (core * 0.9 + rim * 0.7) * heat);
-    float alpha = scorch * 0.92 * fade;
+    vec3 holeCol = vec3(0.025, 0.025, 0.028);
+    vec3 chipCol = vec3(0.24, 0.23, 0.21);
+    vec3 col = mix(chipCol, holeCol, pit);
+    col = mix(col, uEmberColor * 1.4, pit * heat * 0.55);
+    float alpha = max((pit * 0.95 + dustRing * 0.62), crack * 0.45) * fade;
     gl_FragColor = vec4(col, alpha);
   }
 `;
+
+function makeSmokePuffTexture() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+  g.addColorStop(0.0, 'rgba(215, 210, 200, 0.72)');
+  g.addColorStop(0.45, 'rgba(155, 150, 142, 0.38)');
+  g.addColorStop(1.0, 'rgba(90, 88, 84, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 export class ArenaVFX {
   constructor(scene) {
     this.scene = scene;
     this.tracers = [];
     this.particles = [];
+    this.smokePuffs = [];
     this.shockwaves = [];
     this.damageNumbers = [];
     this.decals = [];
     this.casings = [];
+    this.lights = [];
     this.reduceFlashing = false;
 
-    this._sparkGeom = new THREE.BoxGeometry(0.075, 0.075, 0.075);
+    this._sparkGeom = new THREE.BoxGeometry(0.032, 0.032, 0.095);
     this._ringGeom = new THREE.SphereGeometry(1, 16, 12);
-    this._decalGeom = new THREE.PlaneGeometry(0.34, 0.34);
-    this._casingGeom = new THREE.CylinderGeometry(0.012, 0.012, 0.048, 6);
+    this._decalGeom = new THREE.PlaneGeometry(0.24, 0.24);
+    this._casingGeom = new THREE.CylinderGeometry(0.008, 0.008, 0.038, 6);
     this._casingMat = new THREE.MeshStandardMaterial({
-      color: 0xd4a017,
-      roughness: 0.25,
-      metalness: 0.9,
+      color: 0xc9a145,
+      roughness: 0.26,
+      metalness: 0.92,
     });
+    this._smokeTex = makeSmokePuffTexture();
+  }
+
+  spawnSmokePuff(posArr, count = 3, baseScale = 0.45, tintHex = 0x9c968c) {
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this._smokeTex,
+        color: tintHex,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      });
+      mat.rotation = Math.random() * Math.PI * 2;
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(
+        posArr[0] + (Math.random() - 0.5) * 0.22,
+        posArr[1] + (Math.random() - 0.5) * 0.18,
+        posArr[2] + (Math.random() - 0.5) * 0.22
+      );
+      const startScale = baseScale * (0.7 + Math.random() * 0.5);
+      sp.scale.set(startScale, startScale, 1);
+      this.scene.add(sp);
+      const life = 0.55 + Math.random() * 0.45;
+      this.smokePuffs.push({
+        sprite: sp,
+        vx: (Math.random() - 0.5) * 0.8,
+        vy: 0.55 + Math.random() * 0.75,
+        vz: (Math.random() - 0.5) * 0.8,
+        grow: baseScale * 1.45,
+        ttl: life,
+        maxTtl: life,
+      });
+    }
   }
 
   spawnTracer(startArr, endArr, colorHex, thick = false) {
@@ -120,24 +175,25 @@ export class ArenaVFX {
     const dist = start.distanceTo(end);
     if (dist < 0.05) return;
 
-    const radius = thick ? 0.042 : 0.015;
+    const radius = thick ? 0.014 : 0.0065;
     const geom = new THREE.CylinderGeometry(radius, radius, dist, 6);
     geom.rotateX(Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
+      color: colorHex || 0xffdfa8,
       transparent: true,
-      opacity: this.reduceFlashing ? 0.5 : 0.92,
+      opacity: this.reduceFlashing ? 0.35 : 0.75,
+      depthWrite: false,
     });
     const mesh = new THREE.Mesh(geom, mat);
     mesh.position.copy(start).lerp(end, 0.5);
     mesh.lookAt(end);
     this.scene.add(mesh);
 
-    const ttl = thick ? 0.24 : 0.08;
+    const ttl = thick ? 0.11 : 0.048;
     this.tracers.push({ mesh, ttl, maxTtl: ttl });
   }
 
-  spawnImpactDecal(posArr, normalArr, colorHex = 0xff6a1a) {
+  spawnImpactDecal(posArr, normalArr, colorHex = 0xff9a44) {
     if (!normalArr) return;
     const mat = new THREE.ShaderMaterial({
       vertexShader: DECAL_VERT,
@@ -148,23 +204,25 @@ export class ArenaVFX {
       polygonOffsetFactor: -4,
       uniforms: {
         uAge: { value: 0.0 },
-        uLife: { value: 12.0 },
+        uLife: { value: 18.0 },
         uEmberColor: { value: new THREE.Color(colorHex) },
       },
     });
     const mesh = new THREE.Mesh(this._decalGeom, mat);
     const n = new THREE.Vector3(normalArr[0], normalArr[1], normalArr[2]).normalize();
     mesh.position.set(
-      posArr[0] + n.x * 0.015,
-      posArr[1] + n.y * 0.015,
-      posArr[2] + n.z * 0.015
+      posArr[0] + n.x * 0.014,
+      posArr[1] + n.y * 0.014,
+      posArr[2] + n.z * 0.014
     );
     mesh.lookAt(mesh.position.x + n.x, mesh.position.y + n.y, mesh.position.z + n.z);
     mesh.rotateZ(Math.random() * Math.PI * 2);
     this.scene.add(mesh);
-    this.decals.push({ mesh, age: 0, life: 12.0 });
+    this.decals.push({ mesh, age: 0, life: 18.0 });
 
-    while (this.decals.length > 48) {
+    this.spawnSmokePuff(posArr, 2, 0.42, 0xa8a39a);
+
+    while (this.decals.length > 64) {
       const old = this.decals.shift();
       this.scene.remove(old.mesh);
       old.mesh.material.dispose();
@@ -176,61 +234,69 @@ export class ArenaVFX {
     mesh.position.copy(origin);
     this.scene.add(mesh);
 
-    const sideSpd = 2.2 + Math.random() * 1.4;
-    const upSpd = 2.0 + Math.random() * 1.2;
+    const sideSpd = 2.0 + Math.random() * 1.2;
+    const upSpd = 1.8 + Math.random() * 1.1;
     this.casings.push({
       mesh,
-      vx: rightVec.x * sideSpd + (Math.random() - 0.5) * 0.6,
+      vx: rightVec.x * sideSpd + (Math.random() - 0.5) * 0.5,
       vy: upVec.y * upSpd,
-      vz: rightVec.z * sideSpd + (Math.random() - 0.5) * 0.6,
+      vz: rightVec.z * sideSpd + (Math.random() - 0.5) * 0.5,
       rx: (Math.random() - 0.5) * 28,
       ry: (Math.random() - 0.5) * 28,
       bounced: false,
       onBounce,
-      ttl: 2.2,
+      ttl: 2.5,
     });
   }
 
-  spawnImpactSparks(posArr, colorHex, count = 10, normalArr = null) {
+  spawnImpactSparks(posArr, colorHex, count = 8, normalArr = null) {
     const n = this.reduceFlashing ? Math.ceil(count * 0.5) : count;
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
     for (let i = 0; i < n; i++) {
       const m = new THREE.Mesh(this._sparkGeom, mat);
       m.position.set(posArr[0], posArr[1], posArr[2]);
       const angle = Math.random() * Math.PI * 2;
-      const spd = 2.5 + Math.random() * 6.5;
-      const nx = normalArr ? normalArr[0] * 3.5 : 0;
-      const ny = normalArr ? normalArr[1] * 3.5 : 0;
-      const nz = normalArr ? normalArr[2] * 3.5 : 0;
+      const spd = 2.8 + Math.random() * 6.8;
+      const nx = normalArr ? normalArr[0] * 3.8 : 0;
+      const ny = normalArr ? normalArr[1] * 3.8 : 0;
+      const nz = normalArr ? normalArr[2] * 3.8 : 0;
       this.scene.add(m);
       this.particles.push({
         mesh: m,
         vx: Math.cos(angle) * spd + nx,
-        vy: 1.5 + Math.random() * 4.5 + ny,
+        vy: 1.6 + Math.random() * 4.2 + ny,
         vz: Math.sin(angle) * spd + nz,
-        ttl: 0.25 + Math.random() * 0.22,
-        maxTtl: 0.45,
+        ttl: 0.18 + Math.random() * 0.18,
+        maxTtl: 0.36,
       });
     }
   }
 
   spawnExplosion(posArr, radius = 4.5) {
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xffaa00,
+      color: 0xffb35c,
       transparent: true,
-      opacity: this.reduceFlashing ? 0.35 : 0.72,
+      opacity: this.reduceFlashing ? 0.22 : 0.48,
+      depthWrite: false,
     });
     const sphere = new THREE.Mesh(this._ringGeom, mat);
     sphere.position.set(posArr[0], posArr[1], posArr[2]);
-    sphere.scale.setScalar(0.3);
+    sphere.scale.setScalar(0.35);
     this.scene.add(sphere);
     this.shockwaves.push({
       mesh: sphere,
-      targetRadius: radius * 0.85,
-      ttl: 0.32,
-      maxTtl: 0.32,
+      targetRadius: radius * 0.72,
+      ttl: 0.24,
+      maxTtl: 0.24,
     });
-    this.spawnImpactSparks(posArr, 0xffaa00, 22);
+
+    const flashLight = new THREE.PointLight(0xffae52, this.reduceFlashing ? 12 : 34, 18, 2.0);
+    flashLight.position.set(posArr[0], posArr[1] + 0.5, posArr[2]);
+    this.scene.add(flashLight);
+    this.lights.push({ light: flashLight, ttl: 0.22, maxTtl: 0.22, peak: flashLight.intensity });
+
+    this.spawnSmokePuff(posArr, 8, 1.5, 0x383633);
+    this.spawnImpactSparks(posArr, 0xffc168, 20);
   }
 
   spawnDamageNumber(posArr, amount, isHeadshot) {
@@ -238,14 +304,14 @@ export class ArenaVFX {
     c.width = 128;
     c.height = 64;
     const ctx = c.getContext('2d');
-    ctx.font = isHeadshot ? '900 44px system-ui, sans-serif' : '800 34px system-ui, sans-serif';
+    ctx.font = isHeadshot ? '700 32px system-ui, sans-serif' : '600 24px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-    const text = isHeadshot ? `${amount}!` : `${amount}`;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    const text = isHeadshot ? `${amount}` : `${amount}`;
     ctx.strokeText(text, 64, 32);
-    ctx.fillStyle = isHeadshot ? '#ff2a85' : '#f8fafc';
+    ctx.fillStyle = isHeadshot ? '#d94c44' : '#e6e2d8';
     ctx.fillText(text, 64, 32);
 
     const tex = new THREE.CanvasTexture(c);
@@ -253,13 +319,13 @@ export class ArenaVFX {
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const sp = new THREE.Sprite(mat);
     sp.position.set(
-      posArr[0] + (Math.random() - 0.5) * 0.35,
-      posArr[1] + 0.3,
-      posArr[2] + (Math.random() - 0.5) * 0.35
+      posArr[0] + (Math.random() - 0.5) * 0.28,
+      posArr[1] + 0.28,
+      posArr[2] + (Math.random() - 0.5) * 0.28
     );
-    sp.scale.set(isHeadshot ? 1.25 : 0.9, isHeadshot ? 0.62 : 0.45, 1);
+    sp.scale.set(isHeadshot ? 0.95 : 0.72, isHeadshot ? 0.48 : 0.36, 1);
     this.scene.add(sp);
-    this.damageNumbers.push({ sprite: sp, tex, ttl: 0.72, maxTtl: 0.72 });
+    this.damageNumbers.push({ sprite: sp, tex, ttl: 0.58, maxTtl: 0.58 });
   }
 
   update(dt) {
@@ -272,7 +338,7 @@ export class ArenaVFX {
         tr.mesh.material.dispose();
         this.tracers.splice(i, 1);
       } else {
-        tr.mesh.material.opacity = (tr.ttl / tr.maxTtl) * 0.9;
+        tr.mesh.material.opacity = (tr.ttl / tr.maxTtl) * 0.72;
       }
     }
 
@@ -284,6 +350,35 @@ export class ArenaVFX {
         this.scene.remove(dc.mesh);
         dc.mesh.material.dispose();
         this.decals.splice(i, 1);
+      }
+    }
+
+    for (let i = this.smokePuffs.length - 1; i >= 0; i--) {
+      const sm = this.smokePuffs[i];
+      sm.ttl -= dt;
+      if (sm.ttl <= 0) {
+        this.scene.remove(sm.sprite);
+        sm.sprite.material.dispose();
+        this.smokePuffs.splice(i, 1);
+      } else {
+        const lifeRatio = sm.ttl / sm.maxTtl;
+        sm.sprite.position.x += sm.vx * dt;
+        sm.sprite.position.y += sm.vy * dt;
+        sm.sprite.position.z += sm.vz * dt;
+        const s = sm.sprite.scale.x + sm.grow * dt;
+        sm.sprite.scale.set(s, s, 1);
+        sm.sprite.material.opacity = lifeRatio * 0.44;
+      }
+    }
+
+    for (let i = this.lights.length - 1; i >= 0; i--) {
+      const lt = this.lights[i];
+      lt.ttl -= dt;
+      if (lt.ttl <= 0) {
+        this.scene.remove(lt.light);
+        this.lights.splice(i, 1);
+      } else {
+        lt.light.intensity = lt.peak * (lt.ttl / lt.maxTtl);
       }
     }
 
@@ -301,9 +396,9 @@ export class ArenaVFX {
       cs.mesh.position.z += cs.vz * dt;
       cs.mesh.rotation.x += cs.rx * dt;
       cs.mesh.rotation.y += cs.ry * dt;
-      if (cs.mesh.position.y <= 0.03 && cs.vy < 0) {
-        cs.mesh.position.y = 0.03;
-        cs.vy = -cs.vy * 0.42;
+      if (cs.mesh.position.y <= 0.025 && cs.vy < 0) {
+        cs.mesh.position.y = 0.025;
+        cs.vy = -cs.vy * 0.4;
         cs.vx *= 0.65;
         cs.vz *= 0.65;
         if (!cs.bounced) {
@@ -320,9 +415,9 @@ export class ArenaVFX {
         this.scene.remove(p.mesh);
         this.particles.splice(i, 1);
       } else {
-        p.vy -= 16 * dt;
+        p.vy -= 18 * dt;
         p.mesh.position.x += p.vx * dt;
-        p.mesh.position.y = Math.max(0.05, p.mesh.position.y + p.vy * dt);
+        p.mesh.position.y = Math.max(0.04, p.mesh.position.y + p.vy * dt);
         p.mesh.position.z += p.vz * dt;
         p.mesh.scale.setScalar(Math.max(0.01, p.ttl / p.maxTtl));
       }
@@ -338,8 +433,8 @@ export class ArenaVFX {
       } else {
         const progress = 1 - sw.ttl / sw.maxTtl;
         const eased = 1 - Math.pow(1 - progress, 3);
-        sw.mesh.scale.setScalar(0.3 + eased * sw.targetRadius);
-        sw.mesh.material.opacity = (1 - progress) * (this.reduceFlashing ? 0.35 : 0.65);
+        sw.mesh.scale.setScalar(0.35 + eased * sw.targetRadius);
+        sw.mesh.material.opacity = (1 - progress) * (this.reduceFlashing ? 0.2 : 0.42);
       }
     }
 
@@ -352,8 +447,8 @@ export class ArenaVFX {
         dn.tex.dispose();
         this.damageNumbers.splice(i, 1);
       } else {
-        dn.sprite.position.y += 1.45 * dt;
-        dn.sprite.material.opacity = Math.min(1, (dn.ttl / dn.maxTtl) * 1.6);
+        dn.sprite.position.y += 1.15 * dt;
+        dn.sprite.material.opacity = Math.min(1, (dn.ttl / dn.maxTtl) * 1.5);
       }
     }
   }
