@@ -40,7 +40,10 @@ export class ActionBuffer {
 
 export class InputManager {
   constructor({ onDeviceChange = null } = {}) {
-    this.isTouchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    // Primary pointer type, not touch hardware: a laptop with a touchscreen still
+    // plays with mouse + keyboard until it actually gets a touch.
+    this.isTouchCapable =
+      window.matchMedia?.('(pointer: coarse)').matches ?? navigator.maxTouchPoints > 0;
     this.activeDevice = this.isTouchCapable ? 'touch' : 'keyboard';
     this.onDeviceChange = onDeviceChange;
     this.gamepadConnected = false;
