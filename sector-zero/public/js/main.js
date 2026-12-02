@@ -27,13 +27,12 @@ import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
 import { HUDController } from './hud.js';
 import { sound } from './audio.js';
 
-// ---------------- Three.js r187 Scene, Renderer & Post-Processing ----------------
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap; // soft since r182
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
@@ -42,21 +41,19 @@ const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-// EffectComposer + UnrealBloomPass + OutputPass (threejs-materials-lighting)
 const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.34, // subtle realistic bloom strength
-  0.45, // radius
-  0.88  // threshold: only bright emissive glows bloom
+  0.34,
+  0.45,
+  0.88
 );
 const outputPass = new OutputPass();
 composer.addPass(renderPass);
 composer.addPass(bloomPass);
 composer.addPass(outputPass);
 
-// Expose for threejs-scene-setup & runtime probes
 Object.assign(window, { renderer, scene, sound });
 
 window.addEventListener('resize', () => {
@@ -75,7 +72,6 @@ const recoil = new RecoilOffset();
 const hud = new HUDController();
 const fireClock = new FireClock();
 
-// ---------------- Settings & Local Player State ----------------
 const settings = {
   sensitivity: 0.0022,
   baseFov: 78,
@@ -134,7 +130,6 @@ const remoteAvatars = new Map();
 const projectileMeshes = new Map();
 let latestPickupStates = null;
 
-// ---------------- Input State & Global Audio Unlock ----------------
 const keys = new Set();
 let mouseDown = false;
 let pointerLocked = false;
@@ -175,7 +170,7 @@ document.addEventListener('mousemove', (e) => {
   const adsFov = settings.baseFov * weapon.adsFovFactor;
   const sensScale = player.isAds ? computeAdsSensitivityScale(settings.baseFov, adsFov) : 1.0;
   const sens = settings.sensitivity * sensScale;
-  // Mouse delta is already a distance — never multiply by dt
+
   player.yaw -= e.movementX * sens;
   player.pitch = Math.max(
     (-89 * Math.PI) / 180,
@@ -220,7 +215,7 @@ window.addEventListener('keydown', (e) => {
   if (!pointerLocked) return;
   if (e.code === 'Space') {
     player.jumpBuffer = 0.14;
-    player.slideTimer = 0; // jump-cancel slide for momentum hop
+    player.slideTimer = 0;
   } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
     tryDash();
   } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
@@ -248,7 +243,6 @@ window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
 });
 
-// ---------------- Weapon, Slide & Dash Actions ----------------
 function switchWeapon(id) {
   if (!WEAPONS[id] || player.weaponId === id) return;
   player.weaponId = id;
@@ -348,7 +342,6 @@ function isOccludedFromCamera(originArr) {
   return !!hit;
 }
 
-// ---------------- WebSocket PvP Client ----------------
 let ws = null;
 let latencyMs = 20;
 
@@ -448,7 +441,6 @@ function connectWS() {
       player.shield = msg.shield;
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
 
-      // Compute relative directional damage arc angle (0 = top/front)
       let dirAngle = null;
       if (msg.attackerPos) {
         const dx = msg.attackerPos[0] - player.x;
@@ -615,7 +607,6 @@ function handleStateSnapshot(msg) {
   }
 }
 
-// ---------------- UI Event Wiring ----------------
 hud.renderCharacterCards(
   CHARACTER_ORDER.map((id) => getCharacter(id)),
   player.characterId,
@@ -716,7 +707,6 @@ hud.el.bloomCheck?.addEventListener('change', () => {
   settings.bloomEnabled = hud.el.bloomCheck.checked;
 });
 
-// ---------------- Main Loop (THREE.Timer, clamped delta) ----------------
 connectWS();
 
 const timer = new THREE.Timer();
@@ -777,7 +767,6 @@ function fireCurrentWeapon(shotIndex) {
     latencyMs,
   });
 
-  // Physical shell casing ejection
   if (w.ejectsCasing && !player.thirdPerson && !(player.isAds && w.id === 'rail')) {
     viewmodel.getEjectWorldPos(_ejectPos);
     _camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -799,7 +788,6 @@ renderer.setAnimationLoop(() => {
 
   let strafeInput = 0;
 
-  // 1. Local player movement, crouch/slide, footsteps & physics
   if (matchActive && player.alive && pointerLocked) {
     const fwdX = -Math.sin(player.yaw);
     const fwdZ = -Math.cos(player.yaw);
@@ -837,7 +825,7 @@ renderer.setAnimationLoop(() => {
       player.vx += (moveX - player.vx) * blend;
       player.vz += (moveZ - player.vz) * blend;
     } else {
-      // Friction decay during tactical slide + occasional sparks
+
       const slideDamp = Math.exp(-2.2 * dt);
       player.vx *= slideDamp;
       player.vz *= slideDamp;
@@ -846,7 +834,6 @@ renderer.setAnimationLoop(() => {
       }
     }
 
-    // Coyote time & jump buffer
     if (player.grounded) player.coyoteTimer = 0.11;
     else player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
 
@@ -864,7 +851,6 @@ renderer.setAnimationLoop(() => {
     const wasGrounded = player.grounded;
     const preLandingVy = player.vy;
 
-    // Gravity & collision
     player.vy -= 22.0 * dt;
     const bodyHeight = player.crouching ? PLAYER_HEIGHT_CROUCH : PLAYER_HEIGHT;
     const res = resolvePlayerCollisions(
@@ -881,7 +867,6 @@ renderer.setAnimationLoop(() => {
     player.vy = res.vy;
     player.grounded = res.grounded;
 
-    // Landing impact dip + surface footstep
     if (!wasGrounded && player.grounded && preLandingVy < -4.2) {
       const impact = Math.min(1, (-preLandingVy) / 16);
       player.landDip = -impact * 0.22;
@@ -890,7 +875,6 @@ renderer.setAnimationLoop(() => {
       sound.playFootstep(getSurfaceMaterialAt(player.x, player.y, player.z), false);
     }
 
-    // Distance-based footstep cadence
     const horizSpeed = Math.hypot(player.vx, player.vz);
     if (player.grounded && player.slideTimer <= 0 && horizSpeed > 1.8) {
       player.stepDist += horizSpeed * dt;
@@ -901,12 +885,10 @@ renderer.setAnimationLoop(() => {
       }
     }
 
-    // Smooth eye height & landing dip recovery
     const targetEye = player.crouching ? PLAYER_EYE_CROUCH : PLAYER_EYE_HEIGHT;
     player.eyeHeight += (targetEye - player.eyeHeight) * (1 - Math.exp(-14 * dt));
     player.landDip += (0 - player.landDip) * (1 - Math.exp(-12 * dt));
 
-    // Jump pads
     for (const pad of JUMP_PADS) {
       if (Math.hypot(player.x - pad.x, player.z - pad.z) < pad.radius && player.y < 1.2) {
         player.vy = pad.boostY;
@@ -949,7 +931,6 @@ renderer.setAnimationLoop(() => {
     hud.setCrosshairSpread(Math.max(3, player.isAds ? spreadPx * 0.45 : spreadPx), player.isAds);
   }
 
-  // 2. Decay recoil, dash FOV kick, and trauma shake
   const curW = WEAPONS[player.weaponId];
   recoil.update(dt, curW.recoilDecayRate);
   player.dashFovBoost *= Math.exp(-7 * dt);
@@ -965,7 +946,6 @@ renderer.setAnimationLoop(() => {
     player.weaponId === 'rail';
   hud.setScopeActive(scopeActive);
 
-  // Subtle breathing sway when scoped with Rail Lance
   const breathX = scopeActive ? Math.sin(elapsed * 1.9) * 0.0022 : 0;
   const breathY = scopeActive ? Math.cos(elapsed * 1.3) * 0.0028 : 0;
 
@@ -976,7 +956,6 @@ renderer.setAnimationLoop(() => {
   camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-14 * dt));
   camera.updateProjectionMatrix();
 
-  // 3. Camera positioning (Lobby orbit / 1st-person / 3rd-person with occlusion)
   const slideRoll = player.slideTimer > 0 ? -0.095 : 0;
 
   if (!matchActive) {
@@ -1045,11 +1024,9 @@ renderer.setAnimationLoop(() => {
     isSliding: player.slideTimer > 0,
   });
 
-  // Update 3D HRTF audio listener to match camera orientation
   camera.getWorldDirection(_camFwd);
   sound.updateListener(camera.position, _camFwd, camera.up);
 
-  // 4. Interpolate & animate remote players/bots
   const interp = 1 - Math.exp(-15 * dt);
   for (const entry of remoteAvatars.values()) {
     const prevX = entry.curPos.x;
@@ -1082,11 +1059,9 @@ renderer.setAnimationLoop(() => {
     entry.avatar.faceCamera(camera);
   }
 
-  // 5. Arena & VFX updates
   arenaView.update(elapsed, dt, latestPickupStates);
   vfx.update(dt);
 
-  // 6. Network sends (20Hz position sync + 1.5s ping)
   netAccum += dt;
   if (matchActive && netAccum >= 0.05) {
     netAccum = 0;
