@@ -31,7 +31,7 @@ import { sound } from './audio.js';
 
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -43,26 +43,22 @@ const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const composerTarget = new THREE.WebGLRenderTarget(
-  window.innerWidth,
-  window.innerHeight,
-  { type: THREE.HalfFloatType, samples: 4 }
-);
-const composer = new EffectComposer(renderer, composerTarget);
+const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
-const gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+const gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
 gtaoPass.output = GTAOPass.OUTPUT.Default;
 gtaoPass.updateGtaoMaterial({
   radius: 0.42,
   distanceExponent: 1.4,
   thickness: 1.0,
   scale: 1.1,
-  samples: 12,
+  samples: 8,
 });
-gtaoPass.blendIntensity = 0.62;
+gtaoPass.blendIntensity = 0.58;
+gtaoPass.enabled = false;
 
 const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
   0.16,
   0.34,
   1.05
@@ -129,8 +125,8 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
-  gtaoPass.setSize(window.innerWidth, window.innerHeight);
-  bloomPass.setSize(window.innerWidth, window.innerHeight);
+  gtaoPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+  bloomPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
 });
 
 const arenaView = buildArenaScene(scene, renderer);
@@ -146,8 +142,35 @@ const settings = {
   baseFov: 78,
   shakeStrength: 1.0,
   reduceFlashing: false,
-  bloomEnabled: true,
+  bloomEnabled: false,
+  quality: 'medium',
 };
+
+function applyQualityPreset(level) {
+  settings.quality = level;
+  if (level === 'low') {
+    renderer.setPixelRatio(0.8);
+    renderer.shadowMap.enabled = false;
+    arenaView.setShadowEnabled(false);
+    gtaoPass.enabled = false;
+    settings.bloomEnabled = false;
+  } else if (level === 'high') {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    renderer.shadowMap.enabled = true;
+    arenaView.setShadowEnabled(true);
+    gtaoPass.enabled = true;
+    settings.bloomEnabled = true;
+  } else {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
+    renderer.shadowMap.enabled = true;
+    arenaView.setShadowEnabled(true);
+    gtaoPass.enabled = false;
+    settings.bloomEnabled = false;
+  }
+  if (hud.el.bloomCheck) hud.el.bloomCheck.checked = settings.bloomEnabled;
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+}
 
 const player = {
   id: null,
@@ -775,6 +798,10 @@ hud.el.reduceFlashCheck.addEventListener('change', () => {
 
 hud.el.bloomCheck?.addEventListener('change', () => {
   settings.bloomEnabled = hud.el.bloomCheck.checked;
+});
+
+hud.el.qualitySelect?.addEventListener('change', () => {
+  applyQualityPreset(hud.el.qualitySelect.value);
 });
 
 connectWS();
