@@ -1,0 +1,14 @@
+{
+  "name": "sector-zero",
+  "version": "1.0.0",
+  "description": "3D Action PvP Arena Shooter built with Three.js r187 and WebSockets",
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node tests/verify-fps.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "ws": "^8.18.0"
+  }
+}
