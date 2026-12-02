@@ -1,10 +1,5 @@
 import * as THREE from 'three';
 
-// Procedural PBR Texture Set Generator (threejs-materials-lighting):
-// - Albedo maps tagged THREE.SRGBColorSpace
-// - Data maps (normalMap, roughnessMap, metalnessMap, aoMap) kept linear
-// - Sobel height-to-normal conversion for real micro-surface light response
-
 function hash2D(x, y, seed = 1337) {
   let n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -49,7 +44,7 @@ function heightToNormalCanvas(heightBuf, size, strength = 2.4) {
   }
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
-  // Linear data map (NOT sRGB)
+
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   return tex;
@@ -88,7 +83,6 @@ export function createConcreteFloorPBR(repeatX = 14, repeatY = 14) {
   albedoC.height = size;
   const ctx = albedoC.getContext('2d');
 
-  // Base weathered slate-concrete
   ctx.fillStyle = '#1b2333';
   ctx.fillRect(0, 0, size, size);
 
@@ -102,7 +96,6 @@ export function createConcreteFloorPBR(repeatX = 14, repeatY = 14) {
       const coarse = hash2D(x >> 3, y >> 3, 29);
       const puddle = Math.sin(x * 0.05) * Math.cos(y * 0.05) * 0.5 + 0.5;
 
-      // Expansion joints every 64px
       const seamX = x % 64 < 2 || x % 64 > 62;
       const seamY = y % 64 < 2 || y % 64 > 62;
       const isSeam = seamX || seamY;
@@ -111,7 +104,6 @@ export function createConcreteFloorPBR(repeatX = 14, repeatY = 14) {
       if (isSeam) h -= 0.35;
       height[i] = h;
 
-      // Wet/scuffed floor areas have lower roughness so lights reflect subtly
       let r = 0.52 + fine * 0.18 + coarse * 0.15 - puddle * 0.22;
       if (isSeam) r = 0.88;
       rough[i] = Math.max(0.22, Math.min(0.95, r));
@@ -126,7 +118,6 @@ export function createConcreteFloorPBR(repeatX = 14, repeatY = 14) {
   }
   ctx.putImageData(img, 0, 0);
 
-  // Subtle tactical lane trim lines
   ctx.strokeStyle = 'rgba(14, 165, 233, 0.35)';
   ctx.lineWidth = 2;
   ctx.strokeRect(2, 2, size - 4, size - 4);
@@ -169,7 +160,6 @@ export function createPanelPBR({ baseHex = '#232c3d', accentHex = '#00e5ff', met
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
 
-  // Panel bevels & rivets
   ctx.fillStyle = 'rgba(255,255,255,0.045)';
   ctx.fillRect(10, 10, 236, 108);
   ctx.fillRect(10, 138, 236, 108);
@@ -178,7 +168,6 @@ export function createPanelPBR({ baseHex = '#232c3d', accentHex = '#00e5ff', met
   ctx.strokeRect(8, 8, 240, 112);
   ctx.strokeRect(8, 136, 240, 112);
 
-  // Accent hazard / light strip
   ctx.fillStyle = accentHex;
   ctx.fillRect(0, 224, size, 6);
 
@@ -223,7 +212,6 @@ export function createPanelPBR({ baseHex = '#232c3d', accentHex = '#00e5ff', met
   });
 }
 
-// Binary cutout chain-link fence material (alphaTest: 0.5, transparent: false -> clean depth sorting!)
 export function createChainLinkMaterial() {
   const size = 128;
   const c = document.createElement('canvas');
@@ -263,14 +251,12 @@ export function createChainLinkMaterial() {
   });
 }
 
-// Procedural twilight atmospheric sky + IBL dome for realistic reflections
 export function createAtmosphericEnvironment(renderer, scene) {
   const skyC = document.createElement('canvas');
   skyC.width = 512;
   skyC.height = 256;
   const ctx = skyC.getContext('2d');
 
-  // Deep atmospheric dusk sky gradient
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
   grad.addColorStop(0.0, '#091024');
   grad.addColorStop(0.42, '#13203d');
@@ -280,7 +266,6 @@ export function createAtmosphericEnvironment(renderer, scene) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Subtle horizon glow + arena stadium floodlight bounce spots for PBR reflections
   const sunGlow = ctx.createRadialGradient(360, 96, 4, 360, 96, 70);
   sunGlow.addColorStop(0, 'rgba(255, 224, 185, 0.95)');
   sunGlow.addColorStop(0.35, 'rgba(255, 175, 110, 0.35)');
@@ -288,7 +273,6 @@ export function createAtmosphericEnvironment(renderer, scene) {
   ctx.fillStyle = sunGlow;
   ctx.fillRect(280, 20, 160, 160);
 
-  // Cool stadium light bounce
   const cyanGlow = ctx.createRadialGradient(120, 105, 4, 120, 105, 65);
   cyanGlow.addColorStop(0, 'rgba(56, 189, 248, 0.65)');
   cyanGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
