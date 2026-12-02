@@ -1,5 +1,5 @@
-# Dependencies
 node_modules/
 
-# Agent skills (gamedev-skills/awesome-gamedev-agent-skills & agency-agents)
 .agents/skills/
+
+skills-lock.json
