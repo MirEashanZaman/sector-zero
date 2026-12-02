@@ -1,16 +1,10 @@
 import * as THREE from 'three';
 
-// Game Feel & VFX controller (game-feel + shader-programming skills):
-// - Trauma-based camera shake (trauma^2 * strength, summed sines, visual offset only)
-// - Separate recoil offset that decays cleanly without fighting player mouse input
-// - Hitscan beam tracers, spark particles, ricochets, cooling-ember ShaderMaterial decals,
-//   physical ejected shell casings, plasma shockwaves, and floating damage numbers.
-
 export class TraumaShake {
   constructor() {
     this.trauma = 0;
     this.decay = 1.85;
-    this.strength = 1.0; // Accessibility setting: 0..1
+    this.strength = 1.0;
     this.maxAngle = 0.026;
     this.maxPos = 0.065;
     this._t = 0;
@@ -60,7 +54,6 @@ export class RecoilOffset {
   }
 }
 
-// Custom GLSL ShaderMaterial for cooling-ember bullet holes (shader-programming rules)
 const DECAL_VERT = `
   varying vec2 vUv;
   void main() {
@@ -80,7 +73,6 @@ const DECAL_FRAG = `
     float d = length(p);
     if (d > 1.0) discard;
 
-    // Jagged scorch silhouette
     float angle = atan(p.y, p.x);
     float jagged = 0.08 * sin(angle * 7.0) + 0.05 * cos(angle * 13.0);
     float radial = d + jagged;
@@ -172,7 +164,6 @@ export class ArenaVFX {
     this.scene.add(mesh);
     this.decals.push({ mesh, age: 0, life: 12.0 });
 
-    // Cap active decals for performance
     while (this.decals.length > 48) {
       const old = this.decals.shift();
       this.scene.remove(old.mesh);
