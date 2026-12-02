@@ -4,6 +4,7 @@ import { DRACOLoader, DRACO_GLTF_CONFIG } from 'three/addons/loaders/DRACOLoader
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARENA_HALF, ARENA_BOXES, JUMP_PADS, PICKUP_SPAWNS } from '/shared/arena.js';
 import {
   createAtmosphericEnvironment,
@@ -82,6 +83,50 @@ function makeHazardStripeTexture() {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 1);
   return tex;
+}
+
+function mergeStaticGroupByMaterial(group) {
+  group.updateMatrixWorld(true);
+  const buckets = new Map();
+  const toRemove = [];
+
+  for (const child of group.children) {
+    if (!child.isMesh || child.isInstancedMesh) continue;
+    const mat = child.material;
+    if (!mat || Array.isArray(mat)) continue;
+    const key = `${mat.uuid}_${child.castShadow ? 1 : 0}_${child.receiveShadow ? 1 : 0}`;
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        material: mat,
+        castShadow: child.castShadow,
+        receiveShadow: child.receiveShadow,
+        geoms: [],
+      });
+    }
+    const g = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
+    g.applyMatrix4(child.matrixWorld);
+    if (!g.attributes.uv) {
+      const count = g.attributes.position.count;
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    buckets.get(key).geoms.push(g);
+    toRemove.push(child);
+  }
+
+  for (const child of toRemove) {
+    group.remove(child);
+    child.geometry.dispose();
+  }
+
+  for (const b of buckets.values()) {
+    const merged = mergeGeometries(b.geoms, false);
+    for (const g of b.geoms) g.dispose();
+    if (!merged) continue;
+    const m = new THREE.Mesh(merged, b.material);
+    m.castShadow = b.castShadow;
+    m.receiveShadow = b.receiveShadow;
+    group.add(m);
+  }
 }
 
 export function buildArenaScene(scene, renderer) {
@@ -304,6 +349,7 @@ export function buildArenaScene(scene, renderer) {
     arenaGroup.add(mesh);
   }
 
+  mergeStaticGroupByMaterial(arenaGroup);
   scene.add(arenaGroup);
 
   const dustCount = 180;
@@ -403,9 +449,21 @@ export function buildArenaScene(scene, renderer) {
     pickupMeshes.set(pk.id, { group: g, itemGroup });
   }
 
+  let savedEnv = null;
+
   return {
     setShadowEnabled(enabled) {
       sun.castShadow = enabled;
+    },
+    setIblEnabled(enabled) {
+      if (!enabled && scene.environment) {
+        savedEnv = scene.environment;
+        scene.environment = null;
+        hemi.intensity = 1.65;
+      } else if (enabled && !scene.environment && savedEnv) {
+        scene.environment = savedEnv;
+        hemi.intensity = 1.05;
+      }
     },
     update(time, dt, pickupStates) {
       dustPoints.rotation.y = time * 0.006;
