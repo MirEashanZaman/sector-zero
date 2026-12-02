@@ -8,7 +8,13 @@ class SoundEngine {
     this.ambienceBus = null;
     this.uiBus = null;
     this.limiter = null;
+    this.musicBus = null;
+    this.musicDuckBus = null;
     this.volume = 0.75;
+    this.musicVolume = 0.55;
+    this.musicMode = 'lobby';
+    this._musicTimer = null;
+    this._musicStep = 0;
     this.muted = false;
     this._ambienceStarted = false;
     this._warTimer = null;
@@ -114,7 +120,16 @@ class SoundEngine {
       this.uiBus.gain.value = 1.0;
       this.uiBus.connect(this.masterGain);
 
+      this.musicDuckBus = this.ctx.createGain();
+      this.musicDuckBus.gain.value = 1.0;
+      this.musicDuckBus.connect(this.masterGain);
+
+      this.musicBus = this.ctx.createGain();
+      this.musicBus.gain.value = this._sliderToGain(this.musicVolume) * 0.42;
+      this.musicBus.connect(this.musicDuckBus);
+
       this._startAmbience();
+      this._startMusicLoop();
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -207,6 +222,93 @@ class SoundEngine {
         0.015
       );
     }
+  }
+
+  setMusicVolume(v) {
+    this.musicVolume = Math.max(0, Math.min(1, v));
+    if (this.musicBus && this.ctx) {
+      this.musicBus.gain.setTargetAtTime(
+        this._sliderToGain(this.musicVolume) * 0.42,
+        this.ctx.currentTime,
+        0.04
+      );
+    }
+  }
+
+  setMusicMode(mode) {
+    this.musicMode = mode;
+    this.duckMusic(mode === 'paused');
+  }
+
+  duckMusic(active) {
+    if (!this.musicDuckBus || !this.ctx) return;
+    this.musicDuckBus.gain.setTargetAtTime(
+      active ? 0.32 : 1.0,
+      this.ctx.currentTime,
+      0.18
+    );
+  }
+
+  _startMusicLoop() {
+    if (this._musicTimer || !this.ctx) return;
+    const stepMs = (60 / 112 / 2) * 1000;
+    const bassSeq = [73.42, 73.42, 87.31, 73.42, 65.41, 65.41, 82.41, 65.41];
+    const leadSeq = [293.66, 0, 349.23, 329.63, 293.66, 0, 261.63, 220.0, 293.66, 0, 349.23, 392.0, 349.23, 0, 329.63, 0];
+
+    const playMusicNote = (freq, type, dur, gainVal, cutoff) => {
+      if (!this.ctx || !this.musicBus) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(cutoff, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(gainVal, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(this.musicBus);
+      osc.start(now);
+      osc.stop(now + dur + 0.03);
+    };
+
+    const tick = () => {
+      if (!this.ctx || this.ctx.state !== 'running' || this.muted || this.musicVolume <= 0.001) {
+        return;
+      }
+      const step = this._musicStep % 16;
+      const combat = this.musicMode === 'combat';
+      const bassFreq = bassSeq[Math.floor(step / 2) % bassSeq.length];
+
+      if (step % 4 === 0) {
+        playMusicNote(bassFreq, 'sawtooth', 0.42, combat ? 0.28 : 0.16, combat ? 340 : 190);
+        if (combat) {
+          this._tone(this.musicBus, 'sine', 96, 34, 0.14, 0.34);
+        }
+      } else if (combat && step % 2 === 0) {
+        playMusicNote(bassFreq, 'triangle', 0.18, 0.15, 280);
+      }
+
+      if (combat && (step === 4 || step === 12)) {
+        this._noiseBurst(this.musicBus, 0.09, 1450, 0.14, 0.9, 'bandpass');
+      }
+
+      if (step % 8 === 0) {
+        playMusicNote(bassFreq * 2, 'sine', 1.45, combat ? 0.1 : 0.12, 420);
+      }
+
+      const lead = leadSeq[step];
+      if (lead > 0 && (combat || step % 4 === 0)) {
+        playMusicNote(lead, 'triangle', 0.24, combat ? 0.085 : 0.045, combat ? 980 : 540);
+      }
+
+      this._musicStep = (this._musicStep + 1) % 64;
+    };
+
+    this._musicTimer = setInterval(tick, stepMs);
   }
 
   setMuted(m) {
