@@ -97,7 +97,7 @@ export function buildArenaScene(scene, renderer) {
   const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
   sun.position.set(26, 32, 16);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   const cam = sun.shadow.camera;
   cam.near = 6;
   cam.far = 92;
@@ -105,9 +105,9 @@ export function buildArenaScene(scene, renderer) {
   cam.right = 32;
   cam.top = 32;
   cam.bottom = -32;
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.045;
-  sun.shadow.radius = 2.2;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.05;
+  sun.shadow.radius = 1.6;
   scene.add(sun);
 
   const floorMat = createConcreteFloorPBR(14, 14, maxAniso);
@@ -154,7 +154,6 @@ export function buildArenaScene(scene, renderer) {
         darkSteelMat
       );
       beamTrim.position.set(b.center[0], b.max[1] - 0.08, b.center[2]);
-      beamTrim.castShadow = true;
       beamTrim.receiveShadow = true;
       arenaGroup.add(beamTrim);
 
@@ -174,7 +173,6 @@ export function buildArenaScene(scene, renderer) {
             galvRailMat
           );
           topBar.position.set(b.center[0], b.max[1] + railH, zPos);
-          topBar.castShadow = true;
           arenaGroup.add(topBar);
 
           const posts = Math.max(2, Math.round(b.size[0] / 3));
@@ -182,7 +180,6 @@ export function buildArenaScene(scene, renderer) {
             const px = b.min[0] + 0.15 + (p / posts) * (b.size[0] - 0.3);
             const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, railH, 0.06), darkSteelMat);
             post.position.set(px, b.max[1] + railH / 2, zPos);
-            post.castShadow = true;
             arenaGroup.add(post);
           }
         }
@@ -193,7 +190,6 @@ export function buildArenaScene(scene, renderer) {
         b.size[0] >= 3.0 ? darkSteelMat : concreteCapMat
       );
       cap.position.set(b.center[0], b.max[1] + 0.05, b.center[2]);
-      cap.castShadow = true;
       cap.receiveShadow = true;
       arenaGroup.add(cap);
 
@@ -213,7 +209,6 @@ export function buildArenaScene(scene, renderer) {
           darkSteelMat
         );
         rib.position.set(rx, b.center[1], b.center[2]);
-        rib.castShadow = true;
         rib.receiveShadow = true;
         arenaGroup.add(rib);
       }
@@ -222,7 +217,6 @@ export function buildArenaScene(scene, renderer) {
         concreteCapMat
       );
       roofCap.position.set(b.center[0], b.max[1] + 0.11, b.center[2]);
-      roofCap.castShadow = true;
       roofCap.receiveShadow = true;
       arenaGroup.add(roofCap);
     } else if (b.style === 'wall') {
@@ -238,10 +232,10 @@ export function buildArenaScene(scene, renderer) {
 
   const rubbleGeom = new THREE.DodecahedronGeometry(0.18, 0);
   const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x5c5952, roughness: 0.94, metalness: 0.02 });
-  const rubbleCount = 110;
+  const rubbleCount = 90;
   const rubbleInst = new THREE.InstancedMesh(rubbleGeom, rubbleMat, rubbleCount);
   rubbleInst.receiveShadow = true;
-  rubbleInst.castShadow = true;
+  rubbleInst.castShadow = false;
   const dummy = new THREE.Object3D();
   for (let i = 0; i < rubbleCount; i++) {
     const angle = (i * 2.39996) % (Math.PI * 2);
@@ -410,6 +404,9 @@ export function buildArenaScene(scene, renderer) {
   }
 
   return {
+    setShadowEnabled(enabled) {
+      sun.castShadow = enabled;
+    },
     update(time, dt, pickupStates) {
       dustPoints.rotation.y = time * 0.006;
       for (let i = 0; i < padMeshes.length; i++) {
