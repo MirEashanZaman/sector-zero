@@ -33,6 +33,7 @@ import {
   requestMobileFullscreenLandscape,
   detectHardwareTier,
 } from './input-manager.js';
+import { TouchLayoutManager } from './touch-layout.js';
 
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -196,6 +197,7 @@ let fpsFrames = 0;
 let fpsAccum = 0;
 
 const inputManager = new InputManager();
+const touchLayout = new TouchLayoutManager();
 const initialTier = detectHardwareTier();
 if (hud.el.qualitySelect) hud.el.qualitySelect.value = initialTier;
 applyQualityPreset(initialTier);
@@ -286,6 +288,7 @@ function setupTouchControls() {
 
   if (joyZone && joyKnob) {
     joyZone.addEventListener('touchstart', (e) => {
+      if (touchLayout.editing) return;
       e.preventDefault();
       sound.unlock();
       if (joyTouchId !== null) return;
@@ -297,6 +300,7 @@ function setupTouchControls() {
     }, { passive: false });
 
     joyZone.addEventListener('touchmove', (e) => {
+      if (touchLayout.editing) return;
       e.preventDefault();
       for (const t of e.changedTouches) {
         if (t.identifier !== joyTouchId) continue;
@@ -330,7 +334,7 @@ function setupTouchControls() {
   let aimLastX = 0;
   let aimLastY = 0;
   canvas.addEventListener('touchstart', (e) => {
-    if (!matchActive || hud.currentScreen() !== 'playing') return;
+    if (touchLayout.editing || !matchActive || hud.currentScreen() !== 'playing') return;
     sound.unlock();
     for (const t of e.changedTouches) {
       if (aimTouchId === null && t.clientX >= window.innerWidth * 0.35) {
@@ -342,7 +346,7 @@ function setupTouchControls() {
   }, { passive: true });
 
   canvas.addEventListener('touchmove', (e) => {
-    if (!matchActive || !player.alive || hud.currentScreen() !== 'playing') return;
+    if (touchLayout.editing || !matchActive || !player.alive || hud.currentScreen() !== 'playing') return;
     for (const t of e.changedTouches) {
       if (t.identifier !== aimTouchId) continue;
       e.preventDefault();
@@ -373,6 +377,7 @@ function setupTouchControls() {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener('touchstart', (e) => {
+      if (touchLayout.editing) return;
       e.preventDefault();
       e.stopPropagation();
       sound.unlock();
@@ -380,15 +385,19 @@ function setupTouchControls() {
     }, { passive: false });
     if (onUp) {
       el.addEventListener('touchend', (e) => {
+        if (touchLayout.editing) return;
         e.preventDefault();
         e.stopPropagation();
         onUp();
       }, { passive: false });
-      el.addEventListener('touchcancel', () => onUp(), { passive: true });
+      el.addEventListener('touchcancel', () => {
+        if (!touchLayout.editing) onUp();
+      }, { passive: true });
     }
   };
 
   bindBtn('touch-fire', () => { mouseDown = true; }, () => { mouseDown = false; });
+  bindBtn('touch-fire-left', () => { mouseDown = true; }, () => { mouseDown = false; });
   bindBtn('touch-ads', () => {
     player.isAds = !player.isAds;
     hud.setScopeActive(player.isAds && player.weaponId === 'rail');
@@ -399,6 +408,7 @@ function setupTouchControls() {
   bindBtn('touch-reload', () => { startReload(); });
   bindBtn('touch-pause', () => {
     mouseDown = false;
+    sound.setMusicMode('paused');
     hud.pushScreen('pause');
   });
 
@@ -905,6 +915,7 @@ hud.el.btnPlay.addEventListener('click', () => {
   wsSend({ type: 'join', name, botCount, characterId: player.characterId });
   hud.setOperator(getCharacter(player.characterId));
   hud.setScreen('playing');
+  sound.setMusicMode('combat');
   document.body.classList.add('match-playing');
   if (isTouchDevice) requestMobileFullscreenLandscape();
   requestPlayLock();
@@ -913,9 +924,27 @@ hud.el.btnPlay.addEventListener('click', () => {
 hud.el.btnResume.addEventListener('click', () => {
   sound.playUiClick();
   hud.setScreen('playing');
+  sound.setMusicMode('combat');
   document.body.classList.add('match-playing');
   if (isTouchDevice) requestMobileFullscreenLandscape();
   requestPlayLock();
+});
+
+hud.el.btnHudPause?.addEventListener('click', () => {
+  if (touchLayout.editing) return;
+  sound.playUiClick();
+  mouseDown = false;
+  document.exitPointerLock?.();
+  sound.setMusicMode('paused');
+  hud.pushScreen('pause');
+});
+
+hud.el.btnCustomizeHud?.addEventListener('click', () => {
+  sound.playUiClick();
+  hud.setScreen('playing');
+  touchLayout.openEditor(() => {
+    hud.pushScreen('pause');
+  });
 });
 
 function triggerRestartMatch() {
@@ -934,6 +963,7 @@ function returnToLobby() {
   hud.setScopeActive(false);
   document.exitPointerLock?.();
   document.body.classList.remove('match-playing');
+  sound.setMusicMode('lobby');
   hud.setScreen('lobby');
 }
 
@@ -964,6 +994,12 @@ hud.el.volSlider.addEventListener('input', () => {
   const v = Number(hud.el.volSlider.value);
   sound.setVolume(v / 100);
   hud.el.volVal.textContent = `${v}%`;
+});
+
+hud.el.musicSlider?.addEventListener('input', () => {
+  const v = Number(hud.el.musicSlider.value);
+  sound.setMusicVolume(v / 100);
+  if (hud.el.musicVal) hud.el.musicVal.textContent = `${v}%`;
 });
 
 hud.el.btnTestSound?.addEventListener('click', () => {
@@ -1100,8 +1136,9 @@ renderer.setAnimationLoop(() => {
   }
 
   const controlsActive =
-    pointerLocked ||
-    ((isTouchDevice || pad.connected) && hud.currentScreen() === 'playing');
+    !touchLayout.editing &&
+    (pointerLocked ||
+      ((isTouchDevice || pad.connected) && hud.currentScreen() === 'playing'));
 
   if (matchActive && player.alive && controlsActive) {
     if (pad.connected) {
