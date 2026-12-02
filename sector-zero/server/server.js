@@ -36,7 +36,6 @@ const MIME = {
   '.png': 'image/png',
 };
 
-// ---------------- Static HTTP Server ----------------
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
   let filePath;
@@ -51,7 +50,6 @@ const server = http.createServer((req, res) => {
     filePath = path.join(ROOT, 'public', urlPath.slice(1));
   }
 
-  // Prevent directory traversal outside ROOT
   const resolved = path.resolve(filePath);
   if (!resolved.startsWith(ROOT)) {
     res.writeHead(403);
@@ -71,11 +69,10 @@ const server = http.createServer((req, res) => {
   });
 });
 
-// ---------------- Authoritative PvP Game State ----------------
 const MAX_KILLS = 15;
 const MATCH_DURATION_SEC = 300;
 const RESPAWN_TIME_SEC = 3.0;
-const MAX_UNLAG_MS = 1000; // Source sv_maxunlag cap
+const MAX_UNLAG_MS = 1000;
 
 const PLAYER_COLORS = [
   '#00f0ff', '#ff2a85', '#ffaa00', '#39ff14', '#a855f7', '#ff5722', '#38bdf8', '#facc15',
@@ -86,7 +83,7 @@ const BOT_NAMES = ['VEX-01', 'KRAKEN-9', 'NOVA-7', 'STRIKER-4'];
 let nextId = 1;
 let nextProjId = 1;
 
-const players = new Map(); // id -> player state
+const players = new Map();
 const projectiles = [];
 const pickups = PICKUP_SPAWNS.map((p) => ({
   ...p,
@@ -95,7 +92,7 @@ const pickups = PICKUP_SPAWNS.map((p) => ({
 }));
 
 let matchState = {
-  phase: 'playing', // 'playing' | 'ended'
+  phase: 'playing',
   timeLeft: MATCH_DURATION_SEC,
   winnerId: null,
   winnerName: null,
@@ -115,7 +112,7 @@ function pickSpawnPoint(excludeId) {
       const d = Math.hypot(dx, dz);
       if (d < minD) minD = d;
     }
-    // Slight randomness among far spawns
+
     const score = minD + Math.random() * 4;
     if (score > bestMinDist) {
       bestMinDist = score;
@@ -157,8 +154,8 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     streak: 0,
     grounded: true,
     crouching: false,
-    history: [], // { t, x, y, z, crouching } for lag compensation
-    // Bot AI state
+    history: [],
+
     ai: isBot
       ? {
           targetId: null,
@@ -279,7 +276,6 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
   victim.lastDamagedAt = Date.now();
   const hadShield = victim.shield > 0;
 
-  // Shield absorbs first
   if (victim.shield > 0) {
     const absorbed = Math.min(victim.shield, dmg);
     victim.shield -= absorbed;
@@ -304,7 +300,6 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
     }
   }
 
-  // Notify attacker of hit confirmation
   if (attacker && attacker.ws && attacker.id !== victim.id) {
     send(attacker.ws, {
       type: 'hit_confirm',
@@ -318,7 +313,6 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
     });
   }
 
-  // Notify victim of damage & directional indicator + knockback
   if (victim.ws) {
     send(victim.ws, {
       type: 'damaged',
@@ -404,7 +398,6 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   if (!shooter.alive || matchState.phase !== 'playing') return;
   const weapon = WEAPONS[weaponId] || WEAPONS.pulse;
 
-  // Normalize direction
   const len = Math.hypot(dir[0], dir[1], dir[2]);
   if (len < 1e-6) return;
   const dx = dir[0] / len;
@@ -437,7 +430,6 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     return;
   }
 
-  // Hitscan with lag compensation + thin-cover penetration + near-miss whiz
   const arenaHit = raycastArena(origin[0], origin[1], origin[2], dx, dy, dz, weapon.range);
   const maxDist = arenaHit ? arenaHit.distance : weapon.range;
 
@@ -460,7 +452,6 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   let bestHit = findBestPlayerHit(origin[0], origin[1], origin[2], maxDist);
   let penetrated = false;
 
-  // Thin tactical cover penetration (e.g. 'cover' style walls <= 1.25m thick)
   if (!bestHit && arenaHit && arenaHit.box?.style === 'cover' && weapon.penetrationMult > 0) {
     const stepPast = arenaHit.distance + 1.35;
     const remRange = weapon.range - stepPast;
@@ -504,7 +495,6 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     ];
   }
 
-  // Near-miss supersonic bullet whiz for players near the ray path
   const segLen = Math.hypot(endPoint[0] - origin[0], endPoint[1] - origin[1], endPoint[2] - origin[2]);
   for (const target of players.values()) {
     if (target.id === shooter.id || !target.alive || !target.ws || bestHit?.target.id === target.id) continue;
@@ -587,11 +577,9 @@ function explodeProjectile(proj, hitPos, directVictimId = null) {
   });
 }
 
-// ---------------- Bot AI Update (fps-shooter fair AI rules) ----------------
 function updateBot(bot, dt, now) {
   const ai = bot.ai;
 
-  // Find closest visible alive opponent
   let bestTarget = null;
   let bestDist = Infinity;
   let hasLOS = false;
@@ -623,7 +611,6 @@ function updateBot(bot, dt, now) {
     }
   }
 
-  // Track reaction delay when acquiring a new target (0.38s human-like reaction)
   if (bestTarget && hasLOS) {
     if (ai.targetId !== bestTarget.id) {
       ai.targetId = bestTarget.id;
@@ -634,13 +621,11 @@ function updateBot(bot, dt, now) {
     ai.targetId = null;
   }
 
-  // Movement intent (scaled by character class speed)
   let moveX = 0;
   let moveZ = 0;
   const char = getCharacter(bot.characterId);
   const botSpeed = char.moveSpeed * 0.76;
 
-  // Seek health pickup if low HP
   let seekPickup = null;
   if (bot.hp < 55) {
     let minPk = Infinity;
@@ -661,7 +646,7 @@ function updateBot(bot, dt, now) {
     moveX = (dx / d) * botSpeed;
     moveZ = (dz / d) * botSpeed;
   } else if (bestTarget && hasLOS) {
-    // Strafe and maintain ideal arena range (12–18m)
+
     if (now > ai.strafeFlipAt) {
       ai.strafeDir = -ai.strafeDir;
       ai.strafeFlipAt = now + 900 + Math.random() * 1100;
@@ -681,7 +666,7 @@ function updateBot(bot, dt, now) {
     moveX = (fwdX * fwdFactor + rightX * ai.strafeDir * 0.85) * botSpeed;
     moveZ = (fwdZ * fwdFactor + rightZ * ai.strafeDir * 0.85) * botSpeed;
   } else {
-    // Roam toward waypoints / arena center
+
     if (!ai.waypoint || Math.hypot(ai.waypoint.x - bot.x, ai.waypoint.z - bot.z) < 2.5) {
       const sp = SPAWN_POINTS[Math.floor(Math.random() * SPAWN_POINTS.length)];
       ai.waypoint = { x: sp.x * 0.65, z: sp.z * 0.65 };
@@ -693,19 +678,16 @@ function updateBot(bot, dt, now) {
     moveZ = (dz / d) * botSpeed;
   }
 
-  // Smooth horizontal velocity
   const accel = 1 - Math.exp(-8 * dt);
   bot.vx += (moveX - bot.vx) * accel;
   bot.vz += (moveZ - bot.vz) * accel;
 
-  // Occasional tactical jump
   if (bot.grounded && now > ai.jumpAt && Math.random() < 0.025) {
     bot.vy = 8.4;
     bot.grounded = false;
     ai.jumpAt = now + 1800;
   }
 
-  // Gravity & collision
   bot.vy -= 22.0 * dt;
   const nx = bot.x + bot.vx * dt;
   const ny = bot.y + bot.vy * dt;
@@ -717,7 +699,6 @@ function updateBot(bot, dt, now) {
   bot.vy = res.vy;
   bot.grounded = res.grounded;
 
-  // Jump pads
   for (const pad of JUMP_PADS) {
     if (Math.hypot(bot.x - pad.x, bot.z - pad.z) < pad.radius && bot.y < 1.2) {
       bot.vy = pad.boostY;
@@ -727,7 +708,6 @@ function updateBot(bot, dt, now) {
     }
   }
 
-  // Aiming & weapon selection
   if (bestTarget) {
     const dx = bestTarget.x - bot.x;
     const dy = bestTarget.y + 1.25 - (bot.y + PLAYER_EYE_HEIGHT);
@@ -736,22 +716,19 @@ function updateBot(bot, dt, now) {
     const targetYaw = Math.atan2(-dx, -dz);
     const targetPitch = Math.atan2(dy, horiz);
 
-    // Smooth turn
     let diff = targetYaw - bot.yaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     bot.yaw += diff * (1 - Math.exp(-9 * dt));
     bot.pitch += (targetPitch - bot.pitch) * (1 - Math.exp(-9 * dt));
 
-    // Pick weapon by distance
     if (bestDist > 26) bot.weapon = 'rail';
     else if (bestDist < 11) bot.weapon = 'plasma';
     else bot.weapon = 'pulse';
 
-    // Shoot after reaction delay (0.38s), with deliberate early misses
     if (hasLOS && now - ai.spottedAt > 380 && now >= ai.nextShotAt) {
       const w = WEAPONS[bot.weapon];
-      const intervalMs = (1000 / w.fireRate) * 1.45; // slightly slower than max human rof
+      const intervalMs = (1000 / w.fireRate) * 1.45;
       ai.nextShotAt = now + intervalMs;
 
       const earlyMiss = ai.shotsFiredAtTarget < 2 ? 0.085 : 0.032;
@@ -767,7 +744,6 @@ function updateBot(bot, dt, now) {
   }
 }
 
-// ---------------- Simulation Loop (20 Hz authoritative tick) ----------------
 const TICK_MS = 50;
 let lastTick = Date.now();
 
@@ -793,7 +769,6 @@ setInterval(() => {
     return;
   }
 
-  // Update players & bots
   for (const p of players.values()) {
     if (!p.alive) {
       if (now >= p.respawnAt) respawnPlayer(p);
@@ -804,7 +779,6 @@ setInterval(() => {
       updateBot(p, dt, now);
     }
 
-    // Chrono passive out-of-combat shield regeneration
     const char = getCharacter(p.characterId);
     if (
       char.shieldRegenRate > 0 &&
@@ -818,13 +792,11 @@ setInterval(() => {
       }
     }
 
-    // Record lag-compensation history (keep last 1.2s)
     p.history.push({ t: now, x: p.x, y: p.y, z: p.z, crouching: !!p.crouching });
     while (p.history.length > 0 && now - p.history[0].t > 1200) {
       p.history.shift();
     }
 
-    // Check pickups
     for (const pk of pickups) {
       if (!pk.active) continue;
       const d = Math.hypot(p.x - pk.x, p.y + 0.9 - pk.y, p.z - pk.z);
@@ -854,14 +826,12 @@ setInterval(() => {
     }
   }
 
-  // Respawn pickups
   for (const pk of pickups) {
     if (!pk.active && now >= pk.respawnAt) {
       pk.active = true;
     }
   }
 
-  // Update plasma projectiles
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const pr = projectiles[i];
     if (now - pr.bornAt > 5000) {
@@ -884,7 +854,6 @@ setInterval(() => {
     const dy = segY / segLen;
     const dz = segZ / segLen;
 
-    // Check player hit
     let hitTarget = null;
     let bestT = segLen;
     for (const p of players.values()) {
@@ -896,7 +865,6 @@ setInterval(() => {
       }
     }
 
-    // Check arena hit
     const wallHit = raycastArena(prevX, prevY, prevZ, dx, dy, dz, bestT);
     if (wallHit) {
       explodeProjectile(pr, wallHit.point, null);
@@ -912,7 +880,6 @@ setInterval(() => {
     }
   }
 
-  // Broadcast snapshot
   const snapshot = {
     type: 'state',
     t: now,
@@ -951,7 +918,6 @@ setInterval(() => {
   broadcast(snapshot);
 }, TICK_MS);
 
-// ---------------- WebSocket Connections ----------------
 const wss = new WebSocketServer({ server });
 
 wss.on('connection', (ws) => {
@@ -995,7 +961,7 @@ wss.on('connection', (ws) => {
     } else if (msg.type === 'set_bots' && typeof msg.botCount === 'number') {
       syncBotCount(msg.botCount);
     } else if (msg.type === 'move' && player.alive) {
-      // Clamp to arena bounds
+
       const limit = ARENA_HALF - PLAYER_RADIUS;
       player.x = Math.max(-limit, Math.min(limit, Number(msg.x) || 0));
       player.y = Math.max(0, Math.min(25, Number(msg.y) || 0));
