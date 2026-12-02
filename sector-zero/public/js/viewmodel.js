@@ -1,8 +1,5 @@
 import * as THREE from 'three';
 
-// First-person 3D tactical weapon viewmodels with gloved hand, ejection port,
-// mouse-turn inertia sway, strafe tilt, slide canting, landing dip, recoil kick, and ADS centering.
-
 export function createViewmodelRig(camera) {
   const pivot = new THREE.Group();
   camera.add(pivot);
@@ -32,7 +29,6 @@ export function createViewmodelRig(camera) {
     return new THREE.MeshBasicMaterial({ color: hex });
   }
 
-  // Tactical gloved right forearm + grip hand
   const handGroup = new THREE.Group();
   const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.36), gloveMat);
   forearm.position.set(0.03, -0.1, 0.22);
@@ -42,7 +38,6 @@ export function createViewmodelRig(camera) {
   handGroup.add(forearm, hand);
   pivot.add(handGroup);
 
-  // 1. Pulse Rifle (carbine with rail, suppressor, holographic sight)
   const pulse = new THREE.Group();
   const pUpper = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.11, 0.56), darkMetal);
   const pShroud = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.07, 0.32), polymerMat);
@@ -62,7 +57,6 @@ export function createViewmodelRig(camera) {
   pMag.rotation.x = 0.22;
   pulse.add(pUpper, pShroud, pBarrel, pMuzzleBrake, pRail, pHoloFrame, pMag);
 
-  // 2. Rail Lance (precision electromagnetic sniper rifle)
   const rail = new THREE.Group();
   const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.68), darkMetal);
   const rProngL = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.032, 0.56), gunMetal);
@@ -78,7 +72,6 @@ export function createViewmodelRig(camera) {
   rLens.position.set(0, 0.105, 0.111);
   rail.add(rBody, rProngL, rProngR, rCore, rScopeTube, rLens);
 
-  // 3. Plasma Launcher (heavy twin-ring rotary cannon)
   const plasma = new THREE.Group();
   const plTube = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.082, 0.64, 16), darkMetal);
   plTube.rotation.x = Math.PI / 2;
@@ -99,7 +92,6 @@ export function createViewmodelRig(camera) {
   }
   pulse.visible = true;
 
-  // Muzzle flash & ejection port markers
   const flashMat = new THREE.MeshBasicMaterial({
     color: 0x00f0ff,
     transparent: true,
@@ -180,7 +172,6 @@ export function createViewmodelRig(camera) {
       const bobX = Math.cos(bobPhase) * 0.011 * bobAmp;
       const bobY = Math.abs(Math.sin(bobPhase)) * 0.014 * bobAmp;
 
-      // Hip -> ADS center
       const baseX = 0.23 * (1 - adsBlend) - 0.05 * slideBlend;
       const baseY = -0.21 + 0.072 * adsBlend + dipY - 0.04 * slideBlend;
       const baseZ = -0.44 + 0.08 * adsBlend;
