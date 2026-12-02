@@ -1,9 +1,3 @@
-// Realistic War Combat Spatial Web Audio Engine (audio-design + game-feel + fps-shooter):
-// - Bus hierarchy: Master (-1 dB limiter) <- SFX / Reverb (concrete canyon IR) / Ambience / UI
-// - Multi-layered ballistic firearms: bolt snap + sub-bass chest thump + muzzle blast + reverb tail
-// - Distant warzone ambience (subtle far artillery & skirmish bursts)
-// - HRTF 3D PannerNode + wall-occlusion lowpass filtering + surface-aware combat boot footsteps
-
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -35,7 +29,7 @@ class SoundEngine {
       for (let i = 0; i < len; i++) {
         const t = i / len;
         const env = Math.pow(1 - t, decay);
-        // Subtle early reflections off concrete walls + smooth tail
+
         const white = Math.random() * 2 - 1;
         lp = lp * 0.65 + white * 0.35;
         data[i] = lp * env;
@@ -50,7 +44,6 @@ class SoundEngine {
       if (!AC) return false;
       this.ctx = new AC();
 
-      // -1 dBTP safety limiter on Master (prevents clipping during heavy firefights)
       this.limiter = this.ctx.createDynamicsCompressor();
       this.limiter.threshold.value = -1.5;
       this.limiter.knee.value = 4;
@@ -67,7 +60,6 @@ class SoundEngine {
       this.sfxBus.gain.value = 1.15;
       this.sfxBus.connect(this.masterGain);
 
-      // Concrete battlefield reverb bus (lowpass-filtered so tail sounds warm & distant)
       this.reverbNode = this.ctx.createConvolver();
       this.reverbNode.buffer = this._buildUrbanReverbIR(1.35, 3.4);
       const revFilter = this.ctx.createBiquadFilter();
@@ -112,7 +104,6 @@ class SoundEngine {
     if (this._ambienceStarted || !this.ctx) return;
     this._ambienceStarted = true;
 
-    // 1. Warzone wind & distant rubble rumble bed
     const len = this.ctx.sampleRate * 3;
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = buf.getChannelData(0);
@@ -137,7 +128,6 @@ class SoundEngine {
     g.connect(this.ambienceBus);
     src.start();
 
-    // 2. Subtle distant artillery & far skirmish bursts (never masks local footsteps)
     const scheduleDistantWar = () => {
       const delayMs = 3600 + Math.random() * 5200;
       this._warTimer = setTimeout(() => {
@@ -160,11 +150,11 @@ class SoundEngine {
     }
 
     if (Math.random() < 0.55) {
-      // Distant muffled artillery boom
+
       this._tone(dest, 'sine', 68, 22, 0.9, 0.22);
       this._noiseBurst(dest, 0.95, 240, 0.24, 0.6, 'lowpass');
     } else {
-      // Far-off suppressed 4-round rifle burst
+
       const rounds = 3 + Math.floor(Math.random() * 3);
       for (let i = 0; i < rounds; i++) {
         this._noiseBurst(dest, 0.06, 620 + Math.random() * 180, 0.11, 0.8, 'lowpass', i * 0.11);
@@ -288,7 +278,6 @@ class SoundEngine {
     osc.stop(now + duration + 0.02);
   }
 
-  // Send dry local SFX + battlefield echo copy to reverbBus
   _sendReverb(gainAmt = 0.35) {
     const g = this.ctx.createGain();
     g.gain.value = gainAmt;
@@ -303,37 +292,36 @@ class SoundEngine {
     };
   }
 
-  // Real War Multi-Layered Firearms
   playShot(weaponId, isLocal = true, posArr = null, occluded = false) {
     if (!this._ready()) return;
     const v = this._vary();
 
     if (weaponId === 'pulse') {
-      // 5.56mm Tactical Assault Carbine: bolt snap + chest punch + muzzle blast + concrete echo
+
       const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, 0.45);
       const scale = isLocal ? 1.0 : 0.9;
-      // 1. Firing pin / bolt metallic snap
+
       this._tone(dest, 'square', 2400 * v.pitch, 900, 0.018, 0.2 * scale);
-      // 2. Muzzle low-end punch
+
       this._tone(dest, 'triangle', 195 * v.pitch, 52, 0.075, 0.48 * scale * v.gain);
-      // 3. Supersonic propellant blast (lowpass + punch)
+
       this._noiseBurst(dest, 0.095, 2200 * v.pitch, 0.56 * scale * v.gain, 0.65, 'lowpass');
       this._noiseBurst(dest, 0.045, 3400 * v.pitch, 0.34 * scale * v.gain, 0.8, 'bandpass');
-      // 4. Battlefield echo tail
+
       if (isLocal && this.reverbBus) {
         this._noiseBurst(this._sendReverb(0.45), 0.11, 1400 * v.pitch, 0.4, 0.7, 'lowpass');
       }
     } else if (weaponId === 'rail') {
-      // .50 BMG Anti-Materiel Sniper Cannon: thunderous crack + sub shockwave + bolt cycle + canyon echo
+
       const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, 0.75);
       const scale = isLocal ? 1.0 : 0.92;
-      // 1. Sub-bass chest shockwave
+
       this._tone(dest, 'sine', 150 * v.pitch, 32, 0.28, 0.62 * scale * v.gain);
       this._tone(dest, 'sawtooth', 320 * v.pitch, 60, 0.18, 0.42 * scale * v.gain);
-      // 2. Massive supersonic muzzle crack
+
       this._noiseBurst(dest, 0.24, 2400 * v.pitch, 0.68 * scale * v.gain, 0.55, 'lowpass');
       this._noiseBurst(dest, 0.12, 3800 * v.pitch, 0.44 * scale * v.gain, 0.85, 'bandpass');
-      // 3. Heavy steel bolt-action cycle (delayed)
+
       if (isLocal) {
         this._tone(dest, 'square', 1100, 740, 0.035, 0.14, 0.34);
         this._tone(dest, 'square', 820, 1280, 0.045, 0.16, 0.44);
@@ -342,7 +330,7 @@ class SoundEngine {
         }
       }
     } else if (weaponId === 'plasma') {
-      // Heavy RPG / Grenade Launcher: hollow tube thump + rocket ignition whoosh
+
       const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, 0.55);
       const scale = isLocal ? 1.0 : 0.9;
       this._tone(dest, 'triangle', 175 * v.pitch, 44, 0.22, 0.58 * scale * v.gain);
@@ -369,12 +357,12 @@ class SoundEngine {
       return;
     }
     if (surface === 'metal') {
-      // Heavy combat boots on steel catwalk
+
       this._tone(this.sfxBus, 'triangle', 295 * v.pitch, 115, 0.085, 0.24 * v.gain);
       this._tone(this.sfxBus, 'sine', 580 * v.pitch, 390, 0.065, 0.14 * v.gain);
       this._noiseBurst(this.sfxBus, 0.045, 1900 * v.pitch, 0.16 * v.gain, 1.3);
     } else {
-      // Combat boot + tactical gear rustle on concrete
+
       this._tone(this.sfxBus, 'sine', 135 * v.pitch, 48, 0.075, 0.28 * v.gain);
       this._noiseBurst(this.sfxBus, 0.055, 760 * v.pitch, 0.2 * v.gain, 0.85, 'lowpass');
     }
@@ -396,7 +384,7 @@ class SoundEngine {
   playCasingClink() {
     if (!this._ready()) return;
     const v = this._vary();
-    // Brass shell bounce ping
+
     this._tone(this.sfxBus, 'sine', 4200 * v.pitch, 3600 * v.pitch, 0.045, 0.11 * v.gain);
     this._tone(this.sfxBus, 'sine', 5400 * v.pitch, 4900 * v.pitch, 0.03, 0.07 * v.gain, 0.055);
   }
@@ -405,7 +393,7 @@ class SoundEngine {
     if (!this._ready()) return;
     const dest = this._createTargetBus(posArr, false, 0.25);
     const v = this._vary();
-    // Supersonic ballistic whip-crack + Doppler air zip
+
     this._noiseBurst(dest, 0.025, 4200 * v.pitch, 0.55, 0.9, 'bandpass');
     this._tone(dest, 'sawtooth', 1900 * v.pitch, 320, 0.08, 0.28, 0.01);
     this._noiseBurst(dest, 0.1, 1600 * v.pitch, 0.34, 0.9, 'bandpass', 0.015);
@@ -415,7 +403,7 @@ class SoundEngine {
     if (!this._ready()) return;
     const dest = this._createTargetBus(posArr, occluded, 0.3);
     const v = this._vary();
-    // Jagged steel ricochet ZING
+
     this._tone(dest, 'sine', 3100 * v.pitch, 980 * v.pitch, 0.18, 0.3);
     this._tone(dest, 'triangle', 4200 * v.pitch, 1600 * v.pitch, 0.12, 0.18, 0.01);
   }
@@ -423,17 +411,17 @@ class SoundEngine {
   playHit(headshot = false, killed = false) {
     if (!this._ready()) return;
     if (headshot) {
-      // Tactical helmet metallic dink!
+
       this._tone(this.uiBus, 'triangle', 1650, 2250, 0.08, 0.44);
       this._tone(this.uiBus, 'sine', 2600, 3100, 0.12, 0.34, 0.025);
       this._noiseBurst(this.uiBus, 0.04, 2400, 0.26, 1.0);
     } else {
-      // Kevlar armor impact thump
+
       this._tone(this.uiBus, 'sine', 210, 85, 0.055, 0.3);
       this._tone(this.uiBus, 'triangle', 880, 480, 0.05, 0.28);
     }
     if (killed) {
-      // Tactical military radio squelch confirm
+
       this._playRadioChirp(0.05);
     }
   }
@@ -443,16 +431,15 @@ class SoundEngine {
     this._noiseBurst(this.uiBus, 0.055, 2200, 0.14, 1.4, 'bandpass', delay + 0.04);
   }
 
-  // Devastating Artillery / Warhead Detonation
   playExplosion(posArr = null, occluded = false) {
     if (!this._ready()) return;
     const dest = posArr ? this._createTargetBus(posArr, occluded, 0.85) : this.sfxBus;
-    // 1. Instant shockwave pressure crack
+
     this._noiseBurst(dest, 0.055, 2200, 0.65, 0.5, 'lowpass');
-    // 2. Massive sub-bass blast
+
     this._tone(dest, 'sine', 120, 22, 0.65, 0.72);
     this._tone(dest, 'triangle', 190, 34, 0.44, 0.48);
-    // 3. Rolling dirt, debris & shrapnel rumble
+
     this._noiseBurst(dest, 0.72, 680, 0.68, 0.5, 'lowpass');
     this._noiseBurst(dest, 0.38, 1900, 0.28, 0.9, 'bandpass', 0.08);
     if (!posArr && this.reverbBus) {
@@ -486,23 +473,22 @@ class SoundEngine {
     this._tone(this.uiBus, 'sine', base * 1.5, base * 2, 0.2, 0.28, 0.07);
   }
 
-  // 3-Stage Mechanical Rifle Reload: mag release -> mag slam -> steel bolt rack
   playReload() {
     if (!this._ready()) return;
-    // Mag release click
+
     this._tone(this.sfxBus, 'square', 680, 320, 0.04, 0.24);
     this._noiseBurst(this.sfxBus, 0.04, 2400, 0.22, 1.2);
-    // Mag slam into receiver
+
     this._tone(this.sfxBus, 'triangle', 260, 110, 0.065, 0.34, 0.28);
     this._noiseBurst(this.sfxBus, 0.055, 1400, 0.26, 0.9, 'bandpass', 0.28);
-    // Steel charging handle rack (cha-ching)
+
     this._tone(this.sfxBus, 'square', 920, 1340, 0.05, 0.26, 0.54);
     this._noiseBurst(this.sfxBus, 0.065, 2900, 0.28, 1.3, 'bandpass', 0.54);
   }
 
   playDamaged() {
     if (!this._ready()) return;
-    // Heavy body impact thud + ear ring
+
     this._tone(this.sfxBus, 'sine', 150, 48, 0.18, 0.48);
     this._noiseBurst(this.sfxBus, 0.12, 620, 0.36, 0.8, 'lowpass');
   }
