@@ -407,9 +407,7 @@ function setupTouchControls() {
   bindBtn('touch-dash', () => { tryDash(); });
   bindBtn('touch-reload', () => { startReload(); });
   bindBtn('touch-pause', () => {
-    mouseDown = false;
-    sound.setMusicMode('paused');
-    hud.pushScreen('pause');
+    pauseGame();
   });
 
   document.querySelectorAll('.weapon-slot').forEach((slot) => {
@@ -430,15 +428,38 @@ canvas.addEventListener('click', () => {
   }
 });
 
+function pauseGame() {
+  if (!matchActive || touchLayout.editing) return;
+  mouseDown = false;
+  player.isAds = false;
+  hud.setScopeActive(false);
+  keys.clear();
+  touchMoveX = 0;
+  touchMoveY = 0;
+  sound.setMusicMode('paused');
+  wsSend({ type: 'set_paused', paused: true });
+  document.exitPointerLock?.();
+  hud.pushScreen('pause');
+}
+
+function resumeGame() {
+  if (!matchActive) return;
+  hud.setScreen('playing');
+  sound.setMusicMode('combat');
+  wsSend({ type: 'set_paused', paused: false });
+  document.body.classList.add('match-playing');
+  if (isTouchDevice) requestMobileFullscreenLandscape();
+  requestPlayLock();
+}
+
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === canvas;
-  if (!pointerLocked && matchActive && hud.currentScreen() === 'playing') {
-    mouseDown = false;
-    player.isAds = false;
-    hud.setScopeActive(false);
-    hud.pushScreen('pause');
-  } else if (pointerLocked && hud.currentScreen() !== 'match_end') {
+  if (!pointerLocked && matchActive && hud.currentScreen() === 'playing' && !touchLayout.editing) {
+    pauseGame();
+  } else if (pointerLocked && hud.currentScreen() !== 'match_end' && !touchLayout.editing) {
     hud.setScreen('playing');
+    sound.setMusicMode('combat');
+    wsSend({ type: 'set_paused', paused: false });
   }
 });
 
@@ -483,6 +504,16 @@ window.addEventListener('wheel', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat && matchActive && !touchLayout.editing) {
+    if (hud.currentScreen() === 'playing') {
+      pauseGame();
+      return;
+    }
+    if (hud.currentScreen() === 'pause') {
+      resumeGame();
+      return;
+    }
+  }
   if (e.code === 'Tab' && matchActive) {
     e.preventDefault();
     hud.setScoreboardVisible(true);
@@ -923,24 +954,18 @@ hud.el.btnPlay.addEventListener('click', () => {
 
 hud.el.btnResume.addEventListener('click', () => {
   sound.playUiClick();
-  hud.setScreen('playing');
-  sound.setMusicMode('combat');
-  document.body.classList.add('match-playing');
-  if (isTouchDevice) requestMobileFullscreenLandscape();
-  requestPlayLock();
+  resumeGame();
 });
 
 hud.el.btnHudPause?.addEventListener('click', () => {
   if (touchLayout.editing) return;
   sound.playUiClick();
-  mouseDown = false;
-  document.exitPointerLock?.();
-  sound.setMusicMode('paused');
-  hud.pushScreen('pause');
+  pauseGame();
 });
 
 hud.el.btnCustomizeHud?.addEventListener('click', () => {
   sound.playUiClick();
+  wsSend({ type: 'set_paused', paused: true });
   hud.setScreen('playing');
   touchLayout.openEditor(() => {
     hud.pushScreen('pause');
@@ -951,6 +976,7 @@ function triggerRestartMatch() {
   sound.unlock();
   sound.playUiClick();
   matchActive = true;
+  wsSend({ type: 'set_paused', paused: false });
   wsSend({ type: 'restart_match' });
 }
 
@@ -961,6 +987,7 @@ function returnToLobby() {
   mouseDown = false;
   player.isAds = false;
   hud.setScopeActive(false);
+  wsSend({ type: 'set_paused', paused: true });
   document.exitPointerLock?.();
   document.body.classList.remove('match-playing');
   sound.setMusicMode('lobby');
@@ -1102,7 +1129,7 @@ function fireCurrentWeapon(shotIndex) {
 renderer.setAnimationLoop(() => {
   timer.update();
   const dt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
-  elapsed += dt;
+  const isPausedScreen = hud.currentScreen() === 'pause' || touchLayout.editing;
 
   let strafeInput = 0;
   const activeWeaponDef = WEAPONS[player.weaponId];
@@ -1120,10 +1147,9 @@ renderer.setAnimationLoop(() => {
     const scr = hud.currentScreen();
     if (pad.pausePressed) {
       if (scr === 'playing') {
-        mouseDown = false;
-        hud.pushScreen('pause');
+        pauseGame();
       } else if (scr === 'pause') {
-        hud.setScreen('playing');
+        resumeGame();
       }
     }
     if (scr === 'lobby' && pad.confirmPressed) {
@@ -1134,6 +1160,17 @@ renderer.setAnimationLoop(() => {
       hud.el.btnRestartEnd?.click();
     }
   }
+
+  if (isPausedScreen) {
+    if (settings.bloomEnabled) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
+    return;
+  }
+
+  elapsed += dt;
 
   const controlsActive =
     !touchLayout.editing &&
