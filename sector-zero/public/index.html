@@ -51,6 +51,7 @@
       <div class="hud-right-meta">
         <span class="hud-pill" id="cam-mode-badge">CAM: 1ST PERSON [V]</span>
         <span class="hud-pill" id="ping-badge">-- ms</span>
+        <button id="btn-hud-pause" class="hud-pill hud-pause-btn" type="button">PAUSE</button>
       </div>
     </div>
 
@@ -117,17 +118,36 @@
     </div>
 
     <div id="touch-controls">
-      <div id="touch-joystick">
+      <div id="touch-joystick" class="touch-draggable">
         <div id="touch-joystick-knob"></div>
       </div>
-      <div class="touch-actions">
-        <button id="touch-pause" class="touch-btn touch-btn-sm" type="button">MENU</button>
-        <button id="touch-ads" class="touch-btn" type="button">ADS</button>
-        <button id="touch-reload" class="touch-btn" type="button">RLD</button>
-        <button id="touch-jump" class="touch-btn" type="button">JMP</button>
-        <button id="touch-crouch" class="touch-btn" type="button">CRC</button>
-        <button id="touch-dash" class="touch-btn" type="button">DSH</button>
-        <button id="touch-fire" class="touch-btn touch-btn-fire" type="button">FIRE</button>
+      <button id="touch-fire" class="touch-btn touch-btn-fire touch-draggable" type="button">FIRE</button>
+      <button id="touch-fire-left" class="touch-btn touch-btn-fire-sm touch-draggable" type="button">FIRE</button>
+      <button id="touch-ads" class="touch-btn touch-draggable" type="button">ADS</button>
+      <button id="touch-jump" class="touch-btn touch-draggable" type="button">JMP</button>
+      <button id="touch-crouch" class="touch-btn touch-draggable" type="button">CRC</button>
+      <button id="touch-dash" class="touch-btn touch-draggable" type="button">DSH</button>
+      <button id="touch-reload" class="touch-btn touch-draggable" type="button">RLD</button>
+      <button id="touch-pause" class="touch-btn touch-btn-sm touch-draggable" type="button">II</button>
+    </div>
+
+    <div id="hud-editor-bar" class="hidden">
+      <div class="hud-ed-title">CUSTOMIZE HUD: <strong id="hud-ed-selected">FIRE</strong></div>
+      <div class="hud-ed-controls">
+        <label>Preset
+          <select id="hud-ed-preset">
+            <option value="twoFinger">2-FINGER</option>
+            <option value="fourFingerClaw">4-FINGER CLAW</option>
+          </select>
+        </label>
+        <label>Size <span id="hud-ed-size-val">100%</span>
+          <input id="hud-ed-size" type="range" min="60" max="170" step="5" value="100" />
+        </label>
+        <label>Opacity <span id="hud-ed-opacity-val">85%</span>
+          <input id="hud-ed-opacity" type="range" min="25" max="100" step="5" value="85" />
+        </label>
+        <button id="hud-ed-reset" class="btn-secondary hud-ed-btn" type="button">RESET</button>
+        <button id="hud-ed-save" class="btn-primary hud-ed-btn" type="button">SAVE &amp; EXIT</button>
       </div>
     </div>
 
@@ -203,6 +223,10 @@
         </div>
       </div>
       <div class="setting-row">
+        <label for="opt-music">Combat Music (<span id="opt-music-val">55%</span>)</label>
+        <input id="opt-music" type="range" min="0" max="100" step="5" value="55" />
+      </div>
+      <div class="setting-row">
         <label for="pause-bot-count">AI Bots (<span id="pause-bot-val">2</span>)</label>
         <input id="pause-bot-count" type="range" min="0" max="4" step="1" value="2" />
       </div>
@@ -223,6 +247,7 @@
         <label for="opt-bloom">Post-Processing Bloom</label>
       </div>
       <button id="btn-resume" class="btn-primary">RESUME MATCH</button>
+      <button id="btn-customize-hud" class="btn-secondary" type="button" style="margin-top:8px">CUSTOMIZE TOUCH HUD</button>
       <div class="modal-actions">
         <button id="btn-restart-pause" class="btn-secondary">RESTART MATCH</button>
         <button id="btn-lobby-pause" class="btn-secondary">CHANGE OPERATOR</button>
