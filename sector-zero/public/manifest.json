@@ -1,0 +1,10 @@
+{
+  "name": "SECTOR ZERO",
+  "short_name": "SECTOR ZERO",
+  "description": "Cross-Platform 3D Tactical PvP Shooter",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#141618",
+  "theme_color": "#141618"
+}
