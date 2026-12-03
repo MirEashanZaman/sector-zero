@@ -7,11 +7,14 @@ import { WebSocketServer } from 'ws';
 import {
   WEAPONS,
   WEAPON_ORDER,
+  EQUIPMENT,
+  applyAttachments,
   computeDamageWithFalloff,
   sampleDiscSpread,
 } from '../shared/weapons.js';
 import {
   ARENA_HALF,
+  DOMINATION_ZONES,
   PLAYER_EYE_HEIGHT,
   PLAYER_RADIUS,
   JUMP_PADS,
@@ -92,20 +95,64 @@ let nextProjId = 1;
 
 const players = new Map();
 const projectiles = [];
+const grenades = [];
+const smokeClouds = [];
+const radarPings = [];
+let nextGrenadeId = 1;
 const pickups = PICKUP_SPAWNS.map((p) => ({
   ...p,
   active: true,
   respawnAt: 0,
 }));
 
+const domZones = DOMINATION_ZONES.map((z) => ({
+  ...z,
+  owner: null,
+  progress: 0,
+  capturingTeam: null,
+}));
+
 let matchState = {
   phase: 'playing',
+  mode: 'tdm',
   timeLeft: MATCH_DURATION_SEC,
   winnerId: null,
   winnerName: null,
   resetAt: 0,
-  botCount: 2,
+  botCount: 4,
+  teamScores: { alpha: 0, bravo: 0 },
 };
+
+function isTeamMode() {
+  return matchState.mode === 'tdm' || matchState.mode === 'domination';
+}
+
+function isSameTeam(a, b) {
+  return isTeamMode() && a && b && a.team && b.team && a.team === b.team;
+}
+
+function pickBalancedTeam() {
+  let alpha = 0;
+  let bravo = 0;
+  for (const p of players.values()) {
+    if (p.team === 'alpha') alpha += 1;
+    else if (p.team === 'bravo') bravo += 1;
+  }
+  return alpha <= bravo ? 'alpha' : 'bravo';
+}
+
+function isBlockedBySmoke(ax, az, bx, bz) {
+  for (const sm of smokeClouds) {
+    const abx = bx - ax;
+    const abz = bz - az;
+    const lenSq = abx * abx + abz * abz || 1e-6;
+    const t = Math.max(0, Math.min(1, ((sm.x - ax) * abx + (sm.z - az) * abz) / lenSq));
+    const cx = ax + abx * t;
+    const cz = az + abz * t;
+    if (Math.hypot(cx - sm.x, cz - sm.z) < sm.radius * 0.85) return true;
+  }
+  return false;
+}
 
 function pickSpawnPoint(excludeId) {
   let best = SPAWN_POINTS[0];
@@ -154,6 +201,10 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     maxShield: char.maxShield,
     alive: true,
     paused: !isBot,
+    team: pickBalancedTeam(),
+    stance: 'stand',
+    lean: 0,
+    attachments: {},
     respawnAt: 0,
     lastDamagedAt: 0,
     weapon: char.defaultWeapon || 'pulse',
@@ -303,8 +354,12 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
     victim.respawnAt = Date.now() + RESPAWN_TIME_SEC * 1000;
 
     if (attacker && attacker.id !== victim.id) {
+      if (isSameTeam(attacker, victim)) return;
       attacker.kills += 1;
       attacker.streak += 1;
+      if (matchState.mode === 'tdm' && attacker.team) {
+        matchState.teamScores[attacker.team] = (matchState.teamScores[attacker.team] || 0) + 1;
+      }
     }
   }
 
@@ -350,7 +405,10 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
       position: [victim.x, victim.y + 1.0, victim.z],
     });
 
-    if (attacker && attacker.kills >= MAX_KILLS) {
+    if (matchState.mode === 'tdm') {
+      if (matchState.teamScores.alpha >= 30) endMatch({ id: 'alpha', name: 'ALPHA SQUAD' });
+      else if (matchState.teamScores.bravo >= 30) endMatch({ id: 'bravo', name: 'BRAVO SQUAD' });
+    } else if (matchState.mode === 'ffa' && attacker && attacker.kills >= MAX_KILLS) {
       endMatch(attacker);
     }
   }
@@ -374,7 +432,16 @@ function resetMatch() {
   matchState.timeLeft = MATCH_DURATION_SEC;
   matchState.winnerId = null;
   matchState.winnerName = null;
+  matchState.teamScores = { alpha: 0, bravo: 0 };
   projectiles.length = 0;
+  grenades.length = 0;
+  smokeClouds.length = 0;
+  radarPings.length = 0;
+  for (const z of domZones) {
+    z.owner = null;
+    z.progress = 0;
+    z.capturingTeam = null;
+  }
   for (const pk of pickups) {
     pk.active = true;
     pk.respawnAt = 0;
@@ -404,7 +471,18 @@ function buildScoreboard() {
 
 function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   if (!shooter.alive || matchState.phase !== 'playing') return;
-  const weapon = WEAPONS[weaponId] || WEAPONS.pulse;
+  const baseWeapon = WEAPONS[weaponId] || WEAPONS.pulse;
+  const weapon = applyAttachments(baseWeapon, shooter.attachments || {});
+
+  if (!weapon.suppressed) {
+    radarPings.push({
+      id: shooter.id,
+      x: +shooter.x.toFixed(1),
+      z: +shooter.z.toFixed(1),
+      team: shooter.team,
+      expiresAt: Date.now() + 2200,
+    });
+  }
 
   const len = Math.hypot(dir[0], dir[1], dir[2]);
   if (len < 1e-6) return;
@@ -593,7 +671,8 @@ function updateBot(bot, dt, now) {
   let hasLOS = false;
 
   for (const other of players.values()) {
-    if (other.id === bot.id || !other.alive || other.paused) continue;
+    if (other.id === bot.id || !other.alive || other.paused || isSameTeam(bot, other)) continue;
+    if (isBlockedBySmoke(bot.x, bot.z, other.x, other.z)) continue;
     const dx = other.x - bot.x;
     const dy = other.y + 1.2 - (bot.y + PLAYER_EYE_HEIGHT);
     const dz = other.z - bot.z;
@@ -788,6 +867,12 @@ setInterval(() => {
     for (const pr of projectiles) {
       pr.bornAt += dtMs;
     }
+    for (const gr of grenades) {
+      gr.detonateAt += dtMs;
+    }
+    for (const sm of smokeClouds) {
+      sm.expiresAt += dtMs;
+    }
     return;
   }
 
@@ -910,9 +995,149 @@ setInterval(() => {
     }
   }
 
+  for (let i = radarPings.length - 1; i >= 0; i--) {
+    if (now >= radarPings[i].expiresAt) radarPings.splice(i, 1);
+  }
+  for (let i = smokeClouds.length - 1; i >= 0; i--) {
+    if (now >= smokeClouds[i].expiresAt) smokeClouds.splice(i, 1);
+  }
+
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const gr = grenades[i];
+    gr.vy -= gr.gravity * dt;
+    let nx = gr.x + gr.vx * dt;
+    let ny = gr.y + gr.vy * dt;
+    let nz = gr.z + gr.vz * dt;
+    if (ny <= 0.14) {
+      ny = 0.14;
+      gr.vy = -gr.vy * 0.42;
+      gr.vx *= 0.68;
+      gr.vz *= 0.68;
+    }
+    const wall = raycastArena(gr.x, gr.y, gr.z, gr.vx, gr.vy, gr.vz, Math.hypot(gr.vx, gr.vy, gr.vz) * dt + 0.2);
+    if (wall && wall.normal) {
+      const dot = gr.vx * wall.normal[0] + gr.vy * wall.normal[1] + gr.vz * wall.normal[2];
+      gr.vx = (gr.vx - 2 * dot * wall.normal[0]) * 0.55;
+      gr.vy = (gr.vy - 2 * dot * wall.normal[1]) * 0.55;
+      gr.vz = (gr.vz - 2 * dot * wall.normal[2]) * 0.55;
+    } else {
+      gr.x = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, nx));
+      gr.y = ny;
+      gr.z = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, nz));
+    }
+
+    if (now >= gr.detonateAt) {
+      const owner = players.get(gr.ownerId) || null;
+      const pos = [gr.x, gr.y, gr.z];
+      if (gr.kind === 'frag') {
+        const cfg = EQUIPMENT.frag;
+        broadcast({ type: 'explosion', position: pos, radius: cfg.splashRadius, ownerId: gr.ownerId, kind: 'frag' });
+        for (const p of players.values()) {
+          if (!p.alive || (owner && p.id !== owner.id && isSameTeam(owner, p))) continue;
+          const d = Math.hypot(p.x - gr.x, p.y + 0.9 - gr.y, p.z - gr.z);
+          if (d <= cfg.splashRadius) {
+            const falloff = 1 - (d / cfg.splashRadius) * 0.72;
+            const dmg = cfg.splashDamage * falloff * (p.id === gr.ownerId ? 0.5 : 1.0);
+            const inv = 1 / Math.max(0.25, d);
+            applyDamage(p, owner, dmg, 'body', 'frag', [
+              (p.x - gr.x) * inv * cfg.knockback * falloff,
+              3.5 * falloff,
+              (p.z - gr.z) * inv * cfg.knockback * falloff,
+            ], pos);
+          }
+        }
+      } else if (gr.kind === 'smoke') {
+        const cfg = EQUIPMENT.smoke;
+        smokeClouds.push({
+          id: gr.id,
+          x: gr.x,
+          y: gr.y,
+          z: gr.z,
+          radius: cfg.radius,
+          expiresAt: now + cfg.durationSec * 1000,
+        });
+        broadcast({ type: 'smoke_deploy', position: pos, duration: cfg.durationSec, radius: cfg.radius });
+      } else if (gr.kind === 'flash') {
+        const cfg = EQUIPMENT.flash;
+        broadcast({ type: 'flash_burst', position: pos, radius: cfg.radius });
+        for (const p of players.values()) {
+          if (!p.alive || !p.ws || (owner && p.id !== owner.id && isSameTeam(owner, p))) continue;
+          const d = Math.hypot(p.x - gr.x, p.y + 1.2 - gr.y, p.z - gr.z);
+          if (d <= cfg.radius) {
+            const intensity = Math.max(0.25, 1 - d / cfg.radius);
+            send(p.ws, { type: 'flashed', intensity, duration: cfg.blindDurationSec * intensity });
+          }
+        }
+      }
+      grenades.splice(i, 1);
+    }
+  }
+
+  if (matchState.mode === 'domination') {
+    for (const z of domZones) {
+      let aCount = 0;
+      let bCount = 0;
+      for (const p of players.values()) {
+        if (!p.alive || p.paused) continue;
+        if (Math.hypot(p.x - z.x, p.z - z.z) <= z.radius) {
+          if (p.team === 'alpha') aCount += 1;
+          else if (p.team === 'bravo') bCount += 1;
+        }
+      }
+      if (aCount > 0 && bCount === 0) {
+        if (z.owner !== 'alpha') {
+          z.capturingTeam = 'alpha';
+          z.progress = Math.min(1, z.progress + dt * 0.35 * aCount);
+          if (z.progress >= 1) {
+            z.owner = 'alpha';
+            z.progress = 0;
+            z.capturingTeam = null;
+          }
+        }
+      } else if (bCount > 0 && aCount === 0) {
+        if (z.owner !== 'bravo') {
+          z.capturingTeam = 'bravo';
+          z.progress = Math.min(1, z.progress + dt * 0.35 * bCount);
+          if (z.progress >= 1) {
+            z.owner = 'bravo';
+            z.progress = 0;
+            z.capturingTeam = null;
+          }
+        }
+      } else {
+        z.capturingTeam = null;
+      }
+      if (z.owner) {
+        matchState.teamScores[z.owner] = Math.min(100, matchState.teamScores[z.owner] + dt * 1.15);
+      }
+    }
+    if (matchState.teamScores.alpha >= 100) {
+      endMatch({ id: 'alpha', name: 'ALPHA SQUAD' });
+      return;
+    }
+    if (matchState.teamScores.bravo >= 100) {
+      endMatch({ id: 'bravo', name: 'BRAVO SQUAD' });
+      return;
+    }
+  }
+
   const snapshot = {
     type: 'state',
     t: now,
+    mode: matchState.mode,
+    teamScores: {
+      alpha: Math.floor(matchState.teamScores.alpha),
+      bravo: Math.floor(matchState.teamScores.bravo),
+    },
+    domZones: domZones.map((z) => ({
+      id: z.id,
+      x: z.x,
+      z: z.z,
+      owner: z.owner,
+      progress: +z.progress.toFixed(2),
+    })),
+    radarPings: radarPings.map((rp) => ({ id: rp.id, x: rp.x, z: rp.z, team: rp.team })),
+    grenades: grenades.map((gr) => ({ id: gr.id, kind: gr.kind, x: +gr.x.toFixed(2), y: +gr.y.toFixed(2), z: +gr.z.toFixed(2) })),
     timeLeft: Math.ceil(matchState.timeLeft),
     botCount: matchState.botCount,
     players: [...players.values()].map((p) => ({
@@ -920,6 +1145,7 @@ setInterval(() => {
       name: p.name,
       color: p.color,
       characterId: p.characterId,
+      team: p.team,
       isBot: p.isBot,
       x: +p.x.toFixed(3),
       y: +p.y.toFixed(3),
@@ -932,6 +1158,8 @@ setInterval(() => {
       maxShield: p.maxShield,
       alive: p.alive,
       crouching: !!p.crouching,
+      stance: p.stance || 'stand',
+      lean: p.lean || 0,
       grounded: !!p.grounded,
       weapon: p.weapon,
       kills: p.kills,
@@ -977,6 +1205,15 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'join') {
       player.paused = false;
+      if (typeof msg.mode === 'string' && ['tdm', 'ffa', 'domination'].includes(msg.mode)) {
+        if (matchState.mode !== msg.mode) {
+          matchState.mode = msg.mode;
+          resetMatch();
+        }
+      }
+      if (msg.attachments && typeof msg.attachments === 'object') {
+        player.attachments = msg.attachments;
+      }
       if (typeof msg.name === 'string' && msg.name.trim()) {
         player.name = msg.name.trim().slice(0, 16);
       }
@@ -989,6 +1226,25 @@ wss.on('connection', (ws) => {
       }
     } else if (msg.type === 'set_paused') {
       player.paused = !!msg.paused;
+    } else if (msg.type === 'throw_grenade' && player.alive && matchState.phase === 'playing') {
+      const cfg = EQUIPMENT[msg.kind];
+      if (cfg && Array.isArray(msg.origin) && Array.isArray(msg.dir)) {
+        const dlen = Math.hypot(msg.dir[0], msg.dir[1], msg.dir[2]) || 1;
+        const cooked = Math.max(0, Math.min(cfg.fuseSec - 0.15, Number(msg.cookedSec) || 0));
+        grenades.push({
+          id: `g_${nextGrenadeId++}`,
+          kind: cfg.id,
+          ownerId: player.id,
+          x: Number(msg.origin[0]) || player.x,
+          y: Number(msg.origin[1]) || player.y + 1.4,
+          z: Number(msg.origin[2]) || player.z,
+          vx: (msg.dir[0] / dlen) * cfg.throwSpeed,
+          vy: (msg.dir[1] / dlen) * cfg.throwSpeed + 3.8,
+          vz: (msg.dir[2] / dlen) * cfg.throwSpeed,
+          gravity: cfg.gravity,
+          detonateAt: Date.now() + (cfg.fuseSec - cooked) * 1000,
+        });
+      }
     } else if (msg.type === 'restart_match') {
       player.paused = false;
       resetMatch();
@@ -1003,6 +1259,8 @@ wss.on('connection', (ws) => {
       player.yaw = Number(msg.yaw) || 0;
       player.pitch = Math.max(-1.56, Math.min(1.56, Number(msg.pitch) || 0));
       player.crouching = !!msg.crouching;
+      if (typeof msg.stance === 'string') player.stance = msg.stance;
+      if (typeof msg.lean === 'number') player.lean = Math.max(-1, Math.min(1, msg.lean));
       if (typeof msg.grounded === 'boolean') player.grounded = msg.grounded;
       if (WEAPON_ORDER.includes(msg.weapon)) {
         player.weapon = msg.weapon;
