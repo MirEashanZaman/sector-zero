@@ -342,9 +342,9 @@ export class HUDController {
     const slots = this.el.weaponSlots;
     if (!slots || slots.length < 2) return;
     slots[0].setAttribute('data-weapon', primaryId);
-    slots[0].innerHTML = `<span>1</span> ${namesMap[primaryId] || primaryId.toUpperCase()}`;
+    slots[0].innerHTML = `<span>1</span> ${escapeHtml(namesMap[primaryId] || primaryId.toUpperCase())}`;
     slots[1].setAttribute('data-weapon', secondaryId);
-    slots[1].innerHTML = `<span>2</span> ${namesMap[secondaryId] || secondaryId.toUpperCase()}`;
+    slots[1].innerHTML = `<span>2</span> ${escapeHtml(namesMap[secondaryId] || secondaryId.toUpperCase())}`;
   }
 
   updateTacticalStatus(stance, equip) {
@@ -370,7 +370,7 @@ export class HUDController {
     const item = document.createElement('div');
     item.className = 'kf-item';
     const badge = headshot ? '<span class="kf-hs">HEADSHOT</span>' : '';
-    item.innerHTML = `<span class="kf-killer">${escapeHtml(killerName)}</span> <span class="kf-wpn">[${weaponId.toUpperCase()}]</span> ${badge} <span class="kf-victim">${escapeHtml(victimName)}</span>`;
+    item.innerHTML = `<span class="kf-killer">${escapeHtml(killerName)}</span> <span class="kf-wpn">[${escapeHtml(String(weaponId || '').toUpperCase())}]</span> ${badge} <span class="kf-victim">${escapeHtml(victimName)}</span>`;
     this.el.killfeed.prepend(item);
     while (this.el.killfeed.children.length > 5) {
       this.el.killfeed.lastChild.remove();
