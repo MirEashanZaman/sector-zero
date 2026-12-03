@@ -37,6 +37,12 @@ export class HUDController {
       flashOverlay: document.getElementById('flashbang-overlay'),
       minimapCanvas: document.getElementById('minimap-canvas'),
       modeSelect: document.getElementById('game-mode'),
+      loadoutPrimary: document.getElementById('loadout-primary'),
+      loadoutSecondary: document.getElementById('loadout-secondary'),
+      bombBanner: document.getElementById('bomb-banner'),
+      bombBannerText: document.getElementById('bomb-banner-text'),
+      bombProgressWrap: document.getElementById('bomb-progress-wrap'),
+      bombProgressBar: document.getElementById('bomb-progress-bar'),
       attOptic: document.getElementById('att-optic'),
       attMuzzle: document.getElementById('att-muzzle'),
       attUnderbarrel: document.getElementById('att-underbarrel'),
@@ -299,13 +305,36 @@ export class HUDController {
 
   updateTeamScore(mode, teamScores) {
     if (!this.el.teamScoreBadge) return;
-    if (mode === 'tdm' || mode === 'domination') {
-      const target = mode === 'tdm' ? 30 : 100;
+    if (mode === 'tdm' || mode === 'domination' || mode === 'snd') {
+      const target = mode === 'tdm' ? 30 : mode === 'snd' ? 4 : 100;
       this.el.teamScoreBadge.classList.remove('hidden');
       this.el.teamScoreBadge.textContent = `ALPHA ${teamScores?.alpha ?? 0} — ${teamScores?.bravo ?? 0} BRAVO (${target})`;
     } else {
       this.el.teamScoreBadge.classList.add('hidden');
     }
+  }
+
+  updateBombHud(text, progress = 0) {
+    if (!this.el.bombBanner) return;
+    if (!text) {
+      this.el.bombBanner.classList.add('hidden');
+      return;
+    }
+    this.el.bombBanner.classList.remove('hidden');
+    if (this.el.bombBannerText) this.el.bombBannerText.textContent = text;
+    if (this.el.bombProgressWrap && this.el.bombProgressBar) {
+      this.el.bombProgressWrap.classList.toggle('hidden', progress <= 0);
+      this.el.bombProgressBar.style.width = `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
+    }
+  }
+
+  updateWeaponSlotLabels(primaryId, secondaryId, namesMap) {
+    const slots = this.el.weaponSlots;
+    if (!slots || slots.length < 2) return;
+    slots[0].setAttribute('data-weapon', primaryId);
+    slots[0].innerHTML = `<span>1</span> ${namesMap[primaryId] || primaryId.toUpperCase()}`;
+    slots[1].setAttribute('data-weapon', secondaryId);
+    slots[1].innerHTML = `<span>2</span> ${namesMap[secondaryId] || secondaryId.toUpperCase()}`;
   }
 
   updateTacticalStatus(stance, equip) {
