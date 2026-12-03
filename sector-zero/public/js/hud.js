@@ -55,6 +55,10 @@ export class HUDController {
       matchEndBody: document.getElementById('match-end-body'),
 
       nameInput: document.getElementById('player-name'),
+      profileStatsBar: document.getElementById('profile-stats-bar'),
+      roomCodeInput: document.getElementById('room-code-input'),
+      btnNewRoom: document.getElementById('btn-new-room'),
+      btnCopyInvite: document.getElementById('btn-copy-invite'),
       characterGrid: document.getElementById('character-grid'),
       botSlider: document.getElementById('bot-count'),
       botCountVal: document.getElementById('bot-count-val'),
@@ -326,6 +330,12 @@ export class HUDController {
       this.el.bombProgressWrap.classList.toggle('hidden', progress <= 0);
       this.el.bombProgressBar.style.width = `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
     }
+  }
+
+  updateProfileStats(profile) {
+    if (!this.el.profileStatsBar || !profile) return;
+    this.el.profileStatsBar.textContent =
+      `RANK ${profile.level} ${profile.rankTitle} • ${profile.xp} XP • K/D ${Number(profile.kd || 0).toFixed(2)}`;
   }
 
   updateWeaponSlotLabels(primaryId, secondaryId, namesMap) {
