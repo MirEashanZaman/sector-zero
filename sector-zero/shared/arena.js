@@ -16,6 +16,11 @@ export const DOMINATION_ZONES = [
   { id: 'C', label: 'C', x: 16, y: 0, z: 12, radius: 4.0 },
 ];
 
+export const BOMB_SITES = [
+  { id: 'A', label: 'SITE A', x: -16, y: 0, z: -12, radius: 3.6 },
+  { id: 'B', label: 'SITE B', x: 16, y: 0, z: 12, radius: 3.6 },
+];
+
 function box(id, cx, cy, cz, sx, sy, sz, style = 'cover') {
   return {
     id,
