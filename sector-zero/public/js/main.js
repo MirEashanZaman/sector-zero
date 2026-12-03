@@ -15,6 +15,7 @@ import {
   computeAdsSensitivityScale,
 } from '/shared/weapons.js';
 import {
+  BOMB_SITES,
   PLAYER_EYE_HEIGHT,
   PLAYER_EYE_CROUCH,
   PLAYER_EYE_PRONE,
@@ -277,6 +278,7 @@ const player = {
   team: 'alpha',
   mode: 'tdm',
   attachments: { optic: 'reddot', muzzle: 'none', underbarrel: 'grip', mag: 'standard' },
+  loadout: { primary: 'pulse', secondary: 'pistol' },
   equip: { frag: 2, smoke: 1, flash: 1 },
   eyeHeight: PLAYER_EYE_HEIGHT,
   landDip: 0,
@@ -292,6 +294,7 @@ const player = {
     pulse: WEAPONS.pulse.magSize,
     rail: WEAPONS.rail.magSize,
     plasma: WEAPONS.plasma.magSize,
+    pistol: WEAPONS.pistol.magSize,
   },
   reloading: false,
   reloadTimer: 0,
@@ -655,14 +658,16 @@ window.addEventListener('keydown', (e) => {
     throwGrenade('smoke', 0);
   } else if (e.code === 'KeyF' && !e.repeat) {
     throwGrenade('flash', 0);
+  } else if (e.code === 'KeyB' && !e.repeat) {
+    wsSend({ type: 'bomb_interact', holding: true });
   } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
     tryDash();
   } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
     tryTriggerSlide();
   } else if (e.code === 'Digit1') {
-    switchWeapon('pulse');
+    switchWeapon(player.loadout.primary);
   } else if (e.code === 'Digit2') {
-    switchWeapon('rail');
+    switchWeapon(player.loadout.secondary);
   } else if (e.code === 'Digit3') {
     switchWeapon('plasma');
   } else if (e.code === 'KeyR') {
@@ -678,6 +683,9 @@ window.addEventListener('keyup', (e) => {
     const cooked = (performance.now() - fragCookStart) / 1000;
     fragCookStart = 0;
     throwGrenade('frag', cooked);
+  }
+  if (e.code === 'KeyB') {
+    wsSend({ type: 'bomb_interact', holding: false });
   }
   if (e.code === 'Tab') {
     e.preventDefault();
@@ -928,6 +936,9 @@ function connectWS() {
       sound.playSmokeHiss(msg.position);
     } else if (msg.type === 'flash_burst') {
       vfx.spawnFlashBurst(msg.position);
+    } else if (msg.type === 'bomb_event') {
+      if (msg.event === 'planted') sound.playBombPlanted();
+      else if (msg.event === 'defused') sound.playBombDefused();
     } else if (msg.type === 'flashed') {
       hud.triggerFlashblind(msg.intensity || 0.9, msg.duration || 2.4);
       sound.playFlashbang(msg.intensity || 0.9);
@@ -962,6 +973,7 @@ function connectWS() {
       player.ammo.pulse = getActiveWeapon('pulse').magSize;
       player.ammo.rail = getActiveWeapon('rail').magSize;
       player.ammo.plasma = getActiveWeapon('plasma').magSize;
+      player.ammo.pistol = getActiveWeapon('pistol').magSize;
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
       hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
       hud.updateTacticalStatus('stand', player.equip);
@@ -1129,12 +1141,19 @@ hud.el.btnPlay.addEventListener('click', () => {
     underbarrel: hud.el.attUnderbarrel?.value || 'grip',
     mag: hud.el.attMag?.value || 'standard',
   };
+  player.loadout = {
+    primary: hud.el.loadoutPrimary?.value || 'pulse',
+    secondary: hud.el.loadoutSecondary?.value || 'pistol',
+  };
+  const shortNames = { pulse: 'M4A1', rail: 'M24', plasma: 'M32', pistol: 'M19' };
+  hud.updateWeaponSlotLabels(player.loadout.primary, player.loadout.secondary, shortNames);
   player.ammo.pulse = getActiveWeapon('pulse').magSize;
   player.ammo.rail = getActiveWeapon('rail').magSize;
   player.ammo.plasma = getActiveWeapon('plasma').magSize;
+  player.ammo.pistol = getActiveWeapon('pistol').magSize;
   player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
   wsSend({ type: 'join', name, botCount, characterId: player.characterId, mode, attachments: player.attachments });
-  hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
+  switchWeapon(player.loadout.primary);
   hud.updateTacticalStatus('stand', player.equip);
   hud.setOperator(getCharacter(player.characterId));
   hud.setScreen('playing');
@@ -1240,6 +1259,17 @@ hud.el.qualitySelect?.addEventListener('change', () => {
   autoLevel = 0; // a manual pick wins; auto starts again from their preset
   qualityCooldown = 3;
   applyQualityPreset(hud.el.qualitySelect.value);
+});
+
+hud.el.bombBanner?.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  wsSend({ type: 'bomb_interact', holding: true });
+});
+hud.el.bombBanner?.addEventListener('pointerup', () => {
+  wsSend({ type: 'bomb_interact', holding: false });
+});
+hud.el.bombBanner?.addEventListener('pointercancel', () => {
+  wsSend({ type: 'bomb_interact', holding: false });
 });
 
 connectWS();
@@ -1706,8 +1736,35 @@ renderer.setAnimationLoop(() => {
       players: latestStateMsg.players || [],
       radarPings: latestStateMsg.radarPings || [],
       domZones: latestStateMsg.domZones || [],
+      snd: latestStateMsg.snd || null,
       mode: player.mode,
     });
+    if (player.mode === 'snd' && latestStateMsg.snd) {
+      const snd = latestStateMsg.snd;
+      const bomb = snd.bomb;
+      let bannerText = '';
+      let progress = 0;
+      if (snd.banner) {
+        bannerText = snd.banner;
+      } else if (bomb.state === 'planted') {
+        const nearBomb = player.alive && player.team === 'bravo' && Math.hypot(player.x - bomb.x, player.z - bomb.z) <= 3.4;
+        bannerText = nearBomb
+          ? `HOLD [B] TO DEFUSE (${bomb.fuseLeft}s)`
+          : `BOMB PLANTED AT ${bomb.siteId || 'SITE'} — ${bomb.fuseLeft}s`;
+        progress = bomb.progress || 0;
+      } else if (bomb.state === 'idle' && player.alive && player.team === 'alpha') {
+        for (const s of BOMB_SITES) {
+          if (Math.hypot(player.x - s.x, player.z - s.z) <= s.radius) {
+            bannerText = `HOLD [B] TO PLANT AT ${s.label}`;
+            progress = bomb.progress || 0;
+            break;
+          }
+        }
+      }
+      hud.updateBombHud(bannerText, progress);
+    } else {
+      hud.updateBombHud('', 0);
+    }
   }
 
   netAccum += dt;
