@@ -14,6 +14,7 @@ import {
 } from '../shared/weapons.js';
 import {
   ARENA_HALF,
+  BOMB_SITES,
   DOMINATION_ZONES,
   PLAYER_EYE_HEIGHT,
   PLAYER_RADIUS,
@@ -123,8 +124,56 @@ let matchState = {
   teamScores: { alpha: 0, bravo: 0 },
 };
 
+let sndState = {
+  round: 1,
+  roundResetAt: 0,
+  banner: '',
+  bomb: {
+    state: 'idle',
+    siteId: null,
+    x: 0,
+    z: 0,
+    fuseLeft: 35,
+    progress: 0,
+  },
+};
+
+function resetSndRound(incrementRound = false) {
+  if (incrementRound) sndState.round += 1;
+  sndState.roundResetAt = 0;
+  sndState.banner = '';
+  sndState.bomb = {
+    state: 'idle',
+    siteId: null,
+    x: 0,
+    z: 0,
+    fuseLeft: 35,
+    progress: 0,
+  };
+  matchState.timeLeft = 90;
+  projectiles.length = 0;
+  grenades.length = 0;
+  smokeClouds.length = 0;
+  for (const p of players.values()) {
+    p.bombHolding = false;
+    respawnPlayer(p);
+  }
+}
+
+function awardSndRound(team, reason) {
+  if (sndState.roundResetAt > 0 || matchState.phase !== 'playing') return;
+  matchState.teamScores[team] = (matchState.teamScores[team] || 0) + 1;
+  sndState.banner = `${team.toUpperCase()} WINS ROUND (${reason})`;
+  broadcast({ type: 'bomb_event', event: 'round_win', team, reason, scores: matchState.teamScores });
+  if (matchState.teamScores[team] >= 4) {
+    endMatch({ id: team, name: `${team.toUpperCase()} SQUAD` });
+  } else {
+    sndState.roundResetAt = Date.now() + 3500;
+  }
+}
+
 function isTeamMode() {
-  return matchState.mode === 'tdm' || matchState.mode === 'domination';
+  return matchState.mode === 'tdm' || matchState.mode === 'domination' || matchState.mode === 'snd';
 }
 
 function isSameTeam(a, b) {
@@ -205,6 +254,7 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     stance: 'stand',
     lean: 0,
     attachments: {},
+    bombHolding: false,
     respawnAt: 0,
     lastDamagedAt: 0,
     weapon: char.defaultWeapon || 'pulse',
@@ -429,10 +479,14 @@ function endMatch(winner) {
 
 function resetMatch() {
   matchState.phase = 'playing';
-  matchState.timeLeft = MATCH_DURATION_SEC;
+  matchState.timeLeft = matchState.mode === 'snd' ? 90 : MATCH_DURATION_SEC;
   matchState.winnerId = null;
   matchState.winnerName = null;
   matchState.teamScores = { alpha: 0, bravo: 0 };
+  sndState.round = 1;
+  sndState.roundResetAt = 0;
+  sndState.banner = '';
+  sndState.bomb = { state: 'idle', siteId: null, x: 0, z: 0, fuseLeft: 35, progress: 0 };
   projectiles.length = 0;
   grenades.length = 0;
   smokeClouds.length = 0;
@@ -878,15 +932,21 @@ setInterval(() => {
 
   matchState.timeLeft = Math.max(0, matchState.timeLeft - dt);
   if (matchState.timeLeft <= 0) {
-    const sb = buildScoreboard();
-    const top = sb[0] ? players.get(sb[0].id) : null;
-    endMatch(top);
-    return;
+    if (matchState.mode === 'snd') {
+      if (sndState.bomb.state === 'idle' && sndState.roundResetAt === 0) {
+        awardSndRound('bravo', 'TIME EXPIRED');
+      }
+    } else {
+      const sb = buildScoreboard();
+      const top = sb[0] ? players.get(sb[0].id) : null;
+      endMatch(top);
+      return;
+    }
   }
 
   for (const p of players.values()) {
     if (!p.alive) {
-      if (now >= p.respawnAt) respawnPlayer(p);
+      if (matchState.mode !== 'snd' && now >= p.respawnAt) respawnPlayer(p);
       continue;
     }
 
@@ -1121,10 +1181,109 @@ setInterval(() => {
     }
   }
 
+  if (matchState.mode === 'snd') {
+    if (sndState.roundResetAt > 0) {
+      if (now >= sndState.roundResetAt) {
+        resetSndRound(true);
+      }
+    } else {
+      const bomb = sndState.bomb;
+      if (bomb.state === 'idle') {
+        let planter = null;
+        let site = null;
+        for (const p of players.values()) {
+          if (!p.alive || p.paused || p.team !== 'alpha' || !p.bombHolding) continue;
+          for (const s of BOMB_SITES) {
+            if (Math.hypot(p.x - s.x, p.z - s.z) <= s.radius) {
+              planter = p;
+              site = s;
+              break;
+            }
+          }
+          if (planter) break;
+        }
+        if (planter && site) {
+          bomb.siteId = site.id;
+          bomb.progress = Math.min(1, bomb.progress + dt / 3.0);
+          if (bomb.progress >= 1) {
+            bomb.state = 'planted';
+            bomb.x = planter.x;
+            bomb.z = planter.z;
+            bomb.fuseLeft = 35;
+            bomb.progress = 0;
+            broadcast({ type: 'bomb_event', event: 'planted', siteId: site.id, position: [bomb.x, 0.2, bomb.z] });
+          }
+        } else {
+          bomb.progress = 0;
+        }
+      } else if (bomb.state === 'planted') {
+        bomb.fuseLeft = Math.max(0, bomb.fuseLeft - dt);
+        let defuser = null;
+        for (const p of players.values()) {
+          if (!p.alive || p.paused || p.team !== 'bravo' || !p.bombHolding) continue;
+          if (Math.hypot(p.x - bomb.x, p.z - bomb.z) <= 3.4) {
+            defuser = p;
+            break;
+          }
+        }
+        if (defuser) {
+          bomb.progress = Math.min(1, bomb.progress + dt / 4.0);
+          if (bomb.progress >= 1) {
+            bomb.state = 'defused';
+            bomb.progress = 0;
+            broadcast({ type: 'bomb_event', event: 'defused', siteId: bomb.siteId });
+            awardSndRound('bravo', 'BOMB DEFUSED');
+          }
+        } else {
+          bomb.progress = 0;
+        }
+        if (bomb.state === 'planted' && bomb.fuseLeft <= 0) {
+          bomb.state = 'exploded';
+          broadcast({ type: 'explosion', position: [bomb.x, 0.6, bomb.z], radius: 12, ownerId: null, kind: 'bomb' });
+          broadcast({ type: 'bomb_event', event: 'exploded', siteId: bomb.siteId });
+          awardSndRound('alpha', 'TARGET DESTROYED');
+        }
+      }
+
+      if (sndState.roundResetAt === 0 && matchState.phase === 'playing') {
+        let alphaTotal = 0;
+        let alphaAlive = 0;
+        let bravoTotal = 0;
+        let bravoAlive = 0;
+        for (const p of players.values()) {
+          if (p.team === 'alpha') {
+            alphaTotal += 1;
+            if (p.alive) alphaAlive += 1;
+          } else if (p.team === 'bravo') {
+            bravoTotal += 1;
+            if (p.alive) bravoAlive += 1;
+          }
+        }
+        if (bravoTotal > 0 && bravoAlive === 0) {
+          awardSndRound('alpha', 'DEFENDERS ELIMINATED');
+        } else if (alphaTotal > 0 && alphaAlive === 0 && bomb.state === 'idle') {
+          awardSndRound('bravo', 'ATTACKERS ELIMINATED');
+        }
+      }
+    }
+  }
+
   const snapshot = {
     type: 'state',
     t: now,
     mode: matchState.mode,
+    snd: {
+      round: sndState.round,
+      banner: sndState.banner,
+      bomb: {
+        state: sndState.bomb.state,
+        siteId: sndState.bomb.siteId,
+        x: +sndState.bomb.x.toFixed(1),
+        z: +sndState.bomb.z.toFixed(1),
+        fuseLeft: Math.ceil(sndState.bomb.fuseLeft),
+        progress: +sndState.bomb.progress.toFixed(2),
+      },
+    },
     teamScores: {
       alpha: Math.floor(matchState.teamScores.alpha),
       bravo: Math.floor(matchState.teamScores.bravo),
@@ -1205,7 +1364,7 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'join') {
       player.paused = false;
-      if (typeof msg.mode === 'string' && ['tdm', 'ffa', 'domination'].includes(msg.mode)) {
+      if (typeof msg.mode === 'string' && ['tdm', 'ffa', 'domination', 'snd'].includes(msg.mode)) {
         if (matchState.mode !== msg.mode) {
           matchState.mode = msg.mode;
           resetMatch();
@@ -1226,6 +1385,8 @@ wss.on('connection', (ws) => {
       }
     } else if (msg.type === 'set_paused') {
       player.paused = !!msg.paused;
+    } else if (msg.type === 'bomb_interact') {
+      player.bombHolding = !!msg.holding;
     } else if (msg.type === 'throw_grenade' && player.alive && matchState.phase === 'playing') {
       const cfg = EQUIPMENT[msg.kind];
       if (cfg && Array.isArray(msg.origin) && Array.isArray(msg.dir)) {
