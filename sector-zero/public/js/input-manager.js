@@ -40,8 +40,6 @@ export class ActionBuffer {
 
 export class InputManager {
   constructor({ onDeviceChange = null } = {}) {
-    // Primary pointer type, not touch hardware: a laptop with a touchscreen still
-    // plays with mouse + keyboard until it actually gets a touch.
     this.isTouchCapable =
       window.matchMedia?.('(pointer: coarse)').matches ?? navigator.maxTouchPoints > 0;
     this.activeDevice = this.isTouchCapable ? 'touch' : 'keyboard';
@@ -176,16 +174,45 @@ export async function requestMobileFullscreenLandscape() {
   } catch {}
 }
 
-export function detectHardwareTier() {
+export function detectHardwareTier(gl = null) {
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
   const ua = navigator.userAgent || '';
   const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
-  if (cores <= 4 && mem <= 4 && !isMobile) {
+
+  let gpu = '';
+  let maxTex = 4096;
+  if (gl) {
+    try {
+      maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = String(
+        ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || ''
+      ).toLowerCase();
+    } catch {}
+  }
+
+  if (/swiftshader|llvmpipe|software|basic render|angle.*warp/.test(gpu) || maxTex < 4096) {
+    return 'low';
+  }
+  if (/intel.*(hd graphics|uhd graphics [0-5]|iris 5)|mali-t|mali-g5|adreno.*(3\d\d|4\d\d|5\d\d|61\d)|powervr/.test(gpu)) {
     return 'low';
   }
   if (isMobile) {
-    return mem >= 6 && cores >= 8 ? 'medium' : 'low';
+    if (/adreno.*(65\d|66\d|7\d\d)|apple gpu|xclipse|immortalis|mali-g7[789]|mali-g71/.test(gpu) && cores >= 6) {
+      return mem >= 8 ? 'high' : 'medium';
+    }
+    if (mem >= 6 && cores >= 8) return 'medium';
+    return 'low';
+  }
+  if (/rtx|gtx 1[06]|radeon rx|apple m[1-9]|arc a/.test(gpu) && cores >= 6) {
+    return 'high';
+  }
+  if (cores <= 4 && mem <= 4) {
+    return 'low';
+  }
+  if (cores >= 12 && mem >= 8) {
+    return 'high';
   }
   return 'medium';
 }
