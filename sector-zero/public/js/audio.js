@@ -31,6 +31,7 @@ class SoundEngine {
       shot_pulse: '/assets/audio/shot_pulse.ogg',
       shot_rail: '/assets/audio/shot_rail.ogg',
       shot_plasma: '/assets/audio/shot_plasma.ogg',
+      shot_pistol: '/assets/audio/shot_pistol.ogg',
       footstep_concrete: '/assets/audio/footstep_concrete.ogg',
       footstep_metal: '/assets/audio/footstep_metal.ogg',
       footstep_dirt: '/assets/audio/footstep_dirt.ogg',
@@ -505,6 +506,14 @@ class SoundEngine {
       if (isLocal && this.reverbBus) {
         this._noiseBurst(this._sendReverb(0.5), 0.22, 900, 0.4, 0.6, 'lowpass');
       }
+    } else if (weaponId === 'pistol') {
+      const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, 0.35);
+      const scale = isLocal ? 0.9 : 0.8;
+      this._tone(dest, 'triangle', 260 * v.pitch, 72, 0.055, 0.38 * scale * v.gain);
+      this._noiseBurst(dest, 0.068, 2800 * v.pitch, 0.46 * scale * v.gain, 0.75, 'bandpass');
+      if (isLocal && this.reverbBus) {
+        this._noiseBurst(this._sendReverb(0.32), 0.08, 1700 * v.pitch, 0.28, 0.7, 'lowpass');
+      }
     }
   }
 
@@ -742,6 +751,23 @@ class SoundEngine {
     const v = this._vary();
     this._tone(this.sfxBus, 'sine', 120 * v.pitch, 58, 0.11, 0.25);
     this._noiseBurst(this.sfxBus, 0.12, 900 * v.pitch, 0.22, 0.8, 'bandpass');
+  }
+
+  playBombBeep(urgent = false) {
+    if (!this._ready()) return;
+    this._tone(this.uiBus, 'sine', urgent ? 1850 : 1420, urgent ? 1850 : 1420, 0.065, 0.22);
+  }
+
+  playBombPlanted() {
+    if (!this._ready()) return;
+    this._tone(this.uiBus, 'square', 880, 1180, 0.09, 0.2, 0);
+    this._tone(this.uiBus, 'square', 1180, 1480, 0.12, 0.22, 0.11);
+  }
+
+  playBombDefused() {
+    if (!this._ready()) return;
+    this._tone(this.uiBus, 'triangle', 660, 880, 0.1, 0.22, 0);
+    this._tone(this.uiBus, 'triangle', 880, 1320, 0.18, 0.24, 0.12);
   }
 
   setLowHpHeartbeat(active) {
