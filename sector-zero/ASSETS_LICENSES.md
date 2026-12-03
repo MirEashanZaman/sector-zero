@@ -1,25 +1,34 @@
 # Sector Zero — Asset Drop-In Paths & License Tracker
 
-Drop your downloaded assets into the exact paths below. The engine automatically detects and loads them with zero code changes, falling back to procedural art when a file is absent.
+Drop downloaded assets into the paths below. Rows marked **Ready** have a loader already wired in the engine. Rows marked **Needs code** need prop-placement hookup first. Where a file is missing, the game falls back to procedural art or synthesized sound.
 
 ## Drop-In Paths
 
-| Category | Drop-In Path | Recommended Source | License |
-|---|---|---|---|
-| HDR Sky | `public/assets/env/sky.hdr` | Poly Haven (2K `.hdr`) | CC0 |
-| Ground 2K PBR | `public/assets/textures/ground/{color,normal,roughness,ao}.jpg` | Poly Haven / AmbientCG | CC0 |
-| Wall 2K PBR | `public/assets/textures/wall/{color,normal,roughness,ao}.jpg` | Poly Haven / AmbientCG | CC0 |
-| Rigged Soldier | `public/assets/models/soldier.glb` (or `soldier_{vanguard,spectre,titan,chrono}.glb`) | Mixamo (Draco/Meshopt `.glb`, 15k-30k tris) | Check Adobe Mixamo Terms |
-| Weapons (1P) | `public/assets/models/weapons/{pulse,rail,plasma,pistol}.glb` | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY |
-| Environment Props | `public/assets/models/props/{barrier,container,crate,sandbags}.glb` | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY |
-| Weapon Audio | `public/assets/audio/shot_{pulse,rail,plasma,pistol}.ogg` | Freesound / Sonniss | CC0 / Royalty-Free |
-| Footstep Audio | `public/assets/audio/footstep_{concrete,metal,dirt,grass,wood}.ogg` | Freesound / Sonniss | CC0 / Royalty-Free |
-| Tactical Audio | `public/assets/audio/{reload,bullet_crack,heartbeat,frag_explode,flashbang,smoke_hiss}.ogg` | Freesound / Sonniss | CC0 / Royalty-Free |
+| Category | Drop-In Path | Recommended Source | License | Status | Max size |
+|---|---|---|---|---|---|
+| HDR Sky | `public/assets/env/sky.hdr` | Poly Haven (2K `.hdr`) | CC0 | Ready | 6 MB |
+| Ground 2K PBR | `public/assets/textures/ground/{color,normal,roughness,ao}.jpg` | Poly Haven / AmbientCG | CC0 | Ready | 1.5 MB each |
+| Wall 2K PBR | `public/assets/textures/wall/{color,normal,roughness,ao}.jpg` | Poly Haven / AmbientCG | CC0 | Ready | 1.5 MB each |
+| Rigged Soldier | `public/assets/models/soldier.glb` (or `soldier_{vanguard,spectre,titan,chrono}.glb`) | Mixamo (FBX, convert to `.glb` in Blender, then Draco/Meshopt; 15k–30k tris) | Adobe Mixamo Terms (see note) | Ready | 3 MB |
+| Weapons (1P) | `public/assets/models/weapons/{pulse,rail,plasma,pistol}.glb` (M4A1, M24, M32, M19) | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY | Ready | 2 MB each |
+| Environment Props | `public/assets/models/props/{barrier,container,crate,sandbags}.glb` | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY | Needs code | 1 MB each |
+| Weapon Audio | `public/assets/audio/shot_{pulse,rail,plasma,pistol}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 300 KB each |
+| Footstep Audio | `public/assets/audio/footstep_{concrete,metal,dirt,grass,wood}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 100 KB each |
+| Tactical Audio | `public/assets/audio/{reload,bullet_crack,heartbeat}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 200 KB each |
+| Equipment Audio | `public/assets/audio/{frag_explode,flashbang,smoke_hiss}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 300 KB each |
+
+## Notes
+
+- **Mixamo:** exports FBX, so convert to `.glb` in Blender and compress with Draco/Meshopt. Players can download `.glb` files from a browser game, so check Adobe's current Mixamo terms before launch.
+- **Poly Haven textures:** rename `diff` to `color`, `nor_gl` to `normal`, `rough` to `roughness`, and `ao` to `ao`. Use the OpenGL (`nor_gl`) normal map, not DirectX (`nor_dx`).
+- **Weapon IDs:** `pulse` = M4A1 Carbine, `rail` = M24 Marksman, `plasma` = M32 Launcher, `pistol` = M19 Sidearm.
+- **Freesound:** skip anything marked `CC-BY-NC` (non-commercial).
+- **Audio:** test `.ogg` files on iPhone Safari (if needed, add `.mp3`/`.m4a` fallback).
 
 ## Attribution Log
 
-Add every third-party CC-BY or royalty-free asset below as you drop files in:
+Add every CC-BY or royalty-free asset as you drop files in:
 
-| File | Author / Pack | Source URL | License |
-|---|---|---|---|
-| *(none added yet)* | | | |
+| File | Author / Pack | Source URL | License | Date added |
+|---|---|---|---|---|
+| *(none added yet)* | | | | |
