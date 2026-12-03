@@ -20,6 +20,8 @@ class SoundEngine {
     this._warTimer = null;
     this.sampleBuffers = new Map();
     this._samplesRequested = false;
+    this._heartbeatTimer = null;
+    this._heartbeatActive = false;
   }
 
   _preloadOptionalSamples() {
@@ -29,6 +31,17 @@ class SoundEngine {
       shot_pulse: '/assets/audio/shot_pulse.ogg',
       shot_rail: '/assets/audio/shot_rail.ogg',
       shot_plasma: '/assets/audio/shot_plasma.ogg',
+      footstep_concrete: '/assets/audio/footstep_concrete.ogg',
+      footstep_metal: '/assets/audio/footstep_metal.ogg',
+      footstep_dirt: '/assets/audio/footstep_dirt.ogg',
+      footstep_grass: '/assets/audio/footstep_grass.ogg',
+      footstep_wood: '/assets/audio/footstep_wood.ogg',
+      reload: '/assets/audio/reload.ogg',
+      bullet_crack: '/assets/audio/bullet_crack.ogg',
+      heartbeat: '/assets/audio/heartbeat.ogg',
+      frag_explode: '/assets/audio/frag_explode.ogg',
+      flashbang: '/assets/audio/flashbang.ogg',
+      smoke_hiss: '/assets/audio/smoke_hiss.ogg',
     };
     for (const [key, url] of Object.entries(files)) {
       fetch(url)
@@ -430,13 +443,22 @@ class SoundEngine {
     };
   }
 
-  playShot(weaponId, isLocal = true, posArr = null, occluded = false) {
+  playShot(weaponId, isLocal = true, posArr = null, occluded = false, suppressed = false) {
     if (!this._ready()) return;
     const v = this._vary();
     const sampleKey = `shot_${weaponId}`;
     if (this.sampleBuffers.has(sampleKey)) {
-      const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, 0.5);
-      this._playSampleBuffer(sampleKey, dest, (isLocal ? 0.92 : 0.82) * v.gain, v.pitch);
+      const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, suppressed ? 0.12 : 0.5);
+      const gainScale = (isLocal ? 0.92 : 0.82) * (suppressed ? 0.42 : 1.0);
+      this._playSampleBuffer(sampleKey, dest, gainScale * v.gain, v.pitch * (suppressed ? 1.15 : 1.0));
+      return;
+    }
+
+    if (suppressed && weaponId !== 'plasma') {
+      const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, 0.12);
+      const scale = isLocal ? 0.6 : 0.45;
+      this._tone(dest, 'triangle', 320 * v.pitch, 95, 0.045, 0.24 * scale * v.gain);
+      this._noiseBurst(dest, 0.055, 1600 * v.pitch, 0.32 * scale * v.gain, 1.1, 'bandpass');
       return;
     }
 
@@ -489,6 +511,13 @@ class SoundEngine {
   playFootstep(surface = 'concrete', isSlide = false) {
     if (!this._ready()) return;
     const v = this._vary();
+    if (!isSlide) {
+      const key = `footstep_${surface}`;
+      if (this.sampleBuffers.has(key)) {
+        this._playSampleBuffer(key, this.sfxBus, 0.55 * v.gain, v.pitch);
+        return;
+      }
+    }
     if (isSlide) {
       this._noiseBurst(
         this.sfxBus,
@@ -687,6 +716,55 @@ class SoundEngine {
       this._tone(this.uiBus, 'sawtooth', 311.13, 277.18, 0.24, 0.3, 0.08);
       this._tone(this.uiBus, 'sawtooth', 233.08, 174.61, 0.4, 0.3, 0.28);
     }
+  }
+  playFlashbang(intensity = 1.0) {
+    if (!this._ready()) return;
+    if (this.sampleBuffers.has('flashbang')) {
+      this._playSampleBuffer('flashbang', this.sfxBus, 0.9 * intensity, 1.0);
+      return;
+    }
+    this._noiseBurst(this.sfxBus, 0.16, 2600, 0.72 * intensity, 0.5, 'lowpass');
+    this._tone(this.sfxBus, 'sine', 4200, 3950, 1.8 * intensity, 0.22 * intensity);
+  }
+
+  playSmokeHiss(posArr = null) {
+    if (!this._ready()) return;
+    const dest = posArr ? this._createTargetBus(posArr, false, 0.25) : this.sfxBus;
+    if (this.sampleBuffers.has('smoke_hiss')) {
+      this._playSampleBuffer('smoke_hiss', dest, 0.65, 1.0);
+      return;
+    }
+    this._noiseBurst(dest, 1.35, 1800, 0.28, 0.65, 'highpass');
+  }
+
+  playVault() {
+    if (!this._ready()) return;
+    const v = this._vary();
+    this._tone(this.sfxBus, 'sine', 120 * v.pitch, 58, 0.11, 0.25);
+    this._noiseBurst(this.sfxBus, 0.12, 900 * v.pitch, 0.22, 0.8, 'bandpass');
+  }
+
+  setLowHpHeartbeat(active) {
+    this._heartbeatActive = !!active;
+    if (!active) {
+      if (this._heartbeatTimer) {
+        clearInterval(this._heartbeatTimer);
+        this._heartbeatTimer = null;
+      }
+      return;
+    }
+    if (this._heartbeatTimer) return;
+    const beat = () => {
+      if (!this._heartbeatActive || !this._ready()) return;
+      if (this.sampleBuffers.has('heartbeat')) {
+        this._playSampleBuffer('heartbeat', this.sfxBus, 0.55, 1.0);
+        return;
+      }
+      this._tone(this.sfxBus, 'sine', 68, 38, 0.11, 0.34, 0);
+      this._tone(this.sfxBus, 'sine', 62, 34, 0.1, 0.24, 0.18);
+    };
+    beat();
+    this._heartbeatTimer = setInterval(beat, 820);
   }
 }
 
