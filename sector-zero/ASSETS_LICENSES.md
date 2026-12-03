@@ -11,7 +11,7 @@ Drop downloaded assets into the paths below. Rows marked **Ready** have a loader
 | Wall 2K PBR | `public/assets/textures/wall/{color,normal,roughness,ao}.jpg` | Poly Haven / AmbientCG | CC0 | Ready | 1.5 MB each |
 | Rigged Soldier | `public/assets/models/soldier.glb` (or `soldier_{vanguard,spectre,titan,chrono}.glb`) | Mixamo (FBX, convert to `.glb` in Blender, then Draco/Meshopt; 15k–30k tris) | Adobe Mixamo Terms (see note) | Ready | 3 MB |
 | Weapons (1P) | `public/assets/models/weapons/{pulse,rail,plasma,pistol}.glb` (M4A1, M24, M32, M19) | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY | Ready | 2 MB each |
-| Environment Props | `public/assets/models/props/{barrier,container,crate,sandbags}.glb` | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY | Needs code | 1 MB each |
+| Environment Props | `public/assets/models/props/{barrier,container,crate,sandbags}.glb` | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY | Ready | 1 MB each |
 | Weapon Audio | `public/assets/audio/shot_{pulse,rail,plasma,pistol}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 300 KB each |
 | Footstep Audio | `public/assets/audio/footstep_{concrete,metal,dirt,grass,wood}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 100 KB each |
 | Tactical Audio | `public/assets/audio/{reload,bullet_crack,heartbeat}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 200 KB each |
