@@ -181,7 +181,22 @@ export function createViewmodelRig(camera) {
   plGrip.position.set(0, -0.065, -0.3);
   plasma.add(plBarrel, plShroud, plDrum, plFrame, plSight, plGrip);
 
-  const models = { pulse, rail, plasma };
+  const pistol = new THREE.Group();
+  const piSlide = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.038, 0.24), barrelMat);
+  piSlide.position.set(0, 0.034, -0.14);
+  const piFrame = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.026, 0.22), polymerMat);
+  piFrame.position.set(0, 0.008, -0.13);
+  const piGrip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.11, 0.052), polymerMat);
+  piGrip.position.set(0, -0.055, -0.055);
+  piGrip.rotation.x = -0.26;
+  const piBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.06, 10), receiverMat);
+  piBarrel.rotation.x = Math.PI / 2;
+  piBarrel.position.set(0, 0.032, -0.27);
+  const piSightF = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.008, 0.008), redDotMat);
+  piSightF.position.set(0, 0.057, -0.25);
+  pistol.add(piSlide, piFrame, piGrip, piBarrel, piSightF);
+
+  const models = { pulse, rail, plasma, pistol };
   for (const m of Object.values(models)) {
     m.visible = false;
     pivot.add(m);
@@ -231,7 +246,8 @@ export function createViewmodelRig(camera) {
         m.visible = k === id;
       }
       kickPitch = -0.3;
-      flashSprite.position.z = id === 'rail' ? -0.88 : id === 'plasma' ? -0.66 : -0.76;
+      flashSprite.position.z =
+        id === 'rail' ? -0.88 : id === 'plasma' ? -0.66 : id === 'pistol' ? -0.34 : -0.76;
       muzzleLight.position.z = flashSprite.position.z;
     },
     setVisible(vis) {
@@ -270,6 +286,7 @@ export function createViewmodelRig(camera) {
       kickPitch += (0 - kickPitch) * decay;
       boltKick += (0 - boltKick) * (1 - Math.exp(-26 * dt));
       pBolt.position.z = -0.04 + boltKick;
+      piSlide.position.z = -0.14 + boltKick * 0.75;
       dipY += (0 - dipY) * (1 - Math.exp(-11 * dt));
 
       const swayDecay = 1 - Math.exp(-11 * dt);
