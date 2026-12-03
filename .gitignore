@@ -3,3 +3,5 @@ node_modules/
 .agents/skills/
 
 skills-lock.json
+
+sector-zero/data/
