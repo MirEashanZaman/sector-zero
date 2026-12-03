@@ -1,0 +1,190 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader, DRACO_GLTF_CONFIG } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+let sharedLoader = null;
+const gltfCache = new Map();
+const pendingCache = new Map();
+
+export function getAssetGltfLoader(renderer = null) {
+  if (!sharedLoader) {
+    sharedLoader = new GLTFLoader()
+      .setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG))
+      .setMeshoptDecoder(MeshoptDecoder);
+    if (renderer) {
+      sharedLoader.setKTX2Loader(new KTX2Loader().detectSupport(renderer));
+    }
+  }
+  return sharedLoader;
+}
+
+export async function loadOptionalGltf(url, renderer = null) {
+  if (gltfCache.has(url)) return gltfCache.get(url);
+  if (pendingCache.has(url)) return pendingCache.get(url);
+
+  const p = fetch(url, { method: 'HEAD' })
+    .then((res) => {
+      if (!res.ok) return null;
+      return getAssetGltfLoader(renderer).loadAsync(url);
+    })
+    .then((gltf) => {
+      gltfCache.set(url, gltf || null);
+      pendingCache.delete(url);
+      return gltf || null;
+    })
+    .catch(() => {
+      gltfCache.set(url, null);
+      pendingCache.delete(url);
+      return null;
+    });
+
+  pendingCache.set(url, p);
+  return p;
+}
+
+function findMatchingClip(clips, patterns) {
+  for (const pat of patterns) {
+    const re = new RegExp(pat, 'i');
+    const found = clips.find((c) => re.test(c.name));
+    if (found) return found;
+  }
+  return null;
+}
+
+export function mapMocapClips(clips) {
+  if (!clips || clips.length === 0) return {};
+  return {
+    Idle: findMatchingClip(clips, ['idle', 'stand', 'rifle_idle']) || clips[0],
+    Run: findMatchingClip(clips, ['run', 'sprint', 'jog', 'walk']) || clips[0],
+    Crouch: findMatchingClip(clips, ['crouch']) || null,
+    Prone: findMatchingClip(clips, ['prone', 'crawl']) || null,
+    Jump: findMatchingClip(clips, ['jump', 'air', 'fall']) || null,
+    Fire: findMatchingClip(clips, ['fire', 'shoot']) || null,
+    Reload: findMatchingClip(clips, ['reload']) || null,
+    Death: findMatchingClip(clips, ['death', 'die', 'dying']) || null,
+  };
+}
+
+export function findRigBones(root) {
+  let spine = null;
+  let head = null;
+  let rightHand = null;
+  root.traverse((o) => {
+    if (!o.isBone) return;
+    const n = o.name.toLowerCase();
+    if (!spine && (n.includes('spine2') || n.includes('spine1') || n === 'spine')) {
+      spine = o;
+    }
+    if (!head && n.includes('head') && !n.includes('end')) {
+      head = o;
+    }
+    if (!rightHand && (n.includes('righthand') || n.includes('hand_r') || n.includes('r_hand'))) {
+      rightHand = o;
+    }
+  });
+  return { spine, head, rightHand };
+}
+
+export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
+  const root = SkeletonUtils.clone(gltf.scene);
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  if (size.y > 0.01) {
+    const scale = targetHeight / size.y;
+    root.scale.multiplyScalar(scale);
+  }
+  const boxAfter = new THREE.Box3().setFromObject(root);
+  root.position.y -= boxAfter.min.y;
+
+  const mixer = new THREE.AnimationMixer(root);
+  const clipMap = mapMocapClips(gltf.animations || []);
+  const actions = {};
+  for (const [key, clip] of Object.entries(clipMap)) {
+    if (!clip) continue;
+    const act = mixer.clipAction(clip);
+    if (key === 'Death') {
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = true;
+    }
+    actions[key] = act;
+  }
+  const bones = findRigBones(root);
+  return { root, mixer, actions, bones };
+}
+
+export async function preloadSoldierTemplates(renderer = null) {
+  const urls = [
+    '/assets/models/soldier.glb',
+    '/assets/models/soldier_vanguard.glb',
+    '/assets/models/soldier_spectre.glb',
+    '/assets/models/soldier_titan.glb',
+    '/assets/models/soldier_chrono.glb',
+  ];
+  await Promise.all(urls.map((u) => loadOptionalGltf(u, renderer)));
+}
+
+export function getCachedSoldierGltf(characterId) {
+  return (
+    gltfCache.get(`/assets/models/soldier_${characterId}.glb`) ||
+    gltfCache.get('/assets/models/soldier.glb') ||
+    null
+  );
+}
+
+export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
+  const gltf = await loadOptionalGltf(`/assets/models/weapons/${weaponId}.glb`, renderer);
+  if (!gltf) return null;
+  const root = SkeletonUtils.clone(gltf.scene);
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = false;
+      o.receiveShadow = true;
+    }
+  });
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const desired = weaponId === 'pistol' ? 0.28 : weaponId === 'rail' ? 0.85 : 0.68;
+  if (maxDim > 0.01) {
+    root.scale.multiplyScalar(desired / maxDim);
+  }
+  const mixer = new THREE.AnimationMixer(root);
+  const clipMap = mapMocapClips(gltf.animations || []);
+  return { root, mixer, clips: clipMap };
+}
+
+export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY = 1, maxAniso = 4) {
+  const texLoader = new THREE.TextureLoader();
+  const tryLoad = (file, isColor, onLoaded) => {
+    const url = `${folderUrl}/${file}`;
+    fetch(url, { method: 'HEAD' })
+      .then((res) => {
+        if (!res.ok) return;
+        texLoader.load(url, (tex) => {
+          if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+          tex.repeat.set(repeatX, repeatY);
+          tex.anisotropy = maxAniso;
+          onLoaded(tex);
+          material.needsUpdate = true;
+        });
+      })
+      .catch(() => {});
+  };
+
+  tryLoad('color.jpg', true, (t) => { material.map = t; });
+  tryLoad('normal.jpg', false, (t) => { material.normalMap = t; });
+  tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
+  tryLoad('ao.jpg', false, (t) => { material.aoMap = t; });
+}
