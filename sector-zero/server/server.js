@@ -26,6 +26,41 @@ import {
   resolvePlayerCollisions,
 } from '../shared/arena.js';
 import { CHARACTER_ORDER, getCharacter } from '../shared/characters.js';
+import { ProfileStore } from './profiles.js';
+
+const profileStore = new ProfileStore();
+
+function readJsonBody(req) {
+  return new Promise((resolve) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 65536) raw = raw.slice(0, 65536);
+    });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(raw || '{}'));
+      } catch {
+        resolve({});
+      }
+    });
+    req.on('error', () => resolve({}));
+  });
+}
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(obj));
+}
+
+function sanitizeRoomCode(code) {
+  const clean = String(code || 'PUBLIC')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 10);
+  return clean || 'PUBLIC';
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -47,8 +82,28 @@ const MIME = {
   '.mp3': 'audio/mpeg',
 };
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
+
+  if (urlPath === '/api/profile/login' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const result = profileStore.loginOrCreate(body.callsign, body.pin || '');
+    sendJson(res, result.ok ? 200 : 401, result);
+    return;
+  }
+  if (urlPath === '/api/profile/hud' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const profile = profileStore.saveHudLayout(body.callsign, body.hudLayout);
+    sendJson(res, profile ? 200 : 400, { ok: !!profile, profile });
+    return;
+  }
+  if (urlPath.startsWith('/api/profile/') && req.method === 'GET') {
+    const callsign = decodeURIComponent(urlPath.slice('/api/profile/'.length));
+    const profile = profileStore.getPublic(callsign);
+    sendJson(res, profile ? 200 : 404, { ok: !!profile, profile });
+    return;
+  }
+
   let filePath;
 
   if (urlPath === '/' || urlPath === '/index.html') {
@@ -180,6 +235,11 @@ function isSameTeam(a, b) {
   return isTeamMode() && a && b && a.team && b.team && a.team === b.team;
 }
 
+function isSameRoom(a, b) {
+  if (!a || !b) return true;
+  return (a.roomCode || 'PUBLIC') === (b.roomCode || 'PUBLIC');
+}
+
 function pickBalancedTeam() {
   let alpha = 0;
   let bravo = 0;
@@ -250,11 +310,15 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     maxShield: char.maxShield,
     alive: true,
     paused: !isBot,
+    roomCode: 'PUBLIC',
     team: pickBalancedTeam(),
     stance: 'stand',
     lean: 0,
     attachments: {},
     bombHolding: false,
+    lastMoveAt: Date.now(),
+    lastShotAt: 0,
+    cheatStrikes: 0,
     respawnAt: 0,
     lastDamagedAt: 0,
     weapon: char.defaultWeapon || 'pulse',
@@ -404,12 +468,21 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
     victim.respawnAt = Date.now() + RESPAWN_TIME_SEC * 1000;
 
     if (attacker && attacker.id !== victim.id) {
-      if (isSameTeam(attacker, victim)) return;
+      if (!isSameRoom(attacker, victim) || isSameTeam(attacker, victim)) return;
       attacker.kills += 1;
       attacker.streak += 1;
       if (matchState.mode === 'tdm' && attacker.team) {
         matchState.teamScores[attacker.team] = (matchState.teamScores[attacker.team] || 0) + 1;
       }
+      if (!attacker.isBot) {
+        const xpGain = 100 + (zone === 'head' ? 50 : 0);
+        const prof = profileStore.recordEvent(attacker.name, { xp: xpGain, kills: 1 });
+        if (attacker.ws && prof) send(attacker.ws, { type: 'profile_update', profile: prof });
+      }
+    }
+    if (!victim.isBot) {
+      const prof = profileStore.recordEvent(victim.name, { deaths: 1 });
+      if (victim.ws && prof) send(victim.ws, { type: 'profile_update', profile: prof });
     }
   }
 
@@ -527,6 +600,26 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   if (!shooter.alive || matchState.phase !== 'playing') return;
   const baseWeapon = WEAPONS[weaponId] || WEAPONS.pulse;
   const weapon = applyAttachments(baseWeapon, shooter.attachments || {});
+
+  if (!shooter.isBot) {
+    const nowMs = Date.now();
+    const minIntervalMs = (1000 / weapon.fireRate) * 0.72;
+    if (nowMs - (shooter.lastShotAt || 0) < minIntervalMs) {
+      shooter.cheatStrikes = (shooter.cheatStrikes || 0) + 1;
+      return;
+    }
+    shooter.lastShotAt = nowMs;
+
+    const originDist = Math.hypot(
+      (origin[0] || 0) - shooter.x,
+      (origin[1] || 0) - (shooter.y + 1.2),
+      (origin[2] || 0) - shooter.z
+    );
+    if (originDist > 2.6) {
+      shooter.cheatStrikes = (shooter.cheatStrikes || 0) + 1;
+      return;
+    }
+  }
 
   if (!weapon.suppressed) {
     radarPings.push({
@@ -725,7 +818,7 @@ function updateBot(bot, dt, now) {
   let hasLOS = false;
 
   for (const other of players.values()) {
-    if (other.id === bot.id || !other.alive || other.paused || isSameTeam(bot, other)) continue;
+    if (other.id === bot.id || !other.alive || other.paused || !isSameRoom(bot, other) || isSameTeam(bot, other)) continue;
     if (isBlockedBySmoke(bot.x, bot.z, other.x, other.z)) continue;
     const dx = other.x - bot.x;
     const dy = other.y + 1.2 - (bot.y + PLAYER_EYE_HEIGHT);
@@ -1373,8 +1466,18 @@ wss.on('connection', (ws) => {
       if (msg.attachments && typeof msg.attachments === 'object') {
         player.attachments = msg.attachments;
       }
+      if (typeof msg.roomCode === 'string') {
+        player.roomCode = sanitizeRoomCode(msg.roomCode);
+        for (const p of players.values()) {
+          if (p.isBot) p.roomCode = player.roomCode;
+        }
+      }
       if (typeof msg.name === 'string' && msg.name.trim()) {
         player.name = msg.name.trim().slice(0, 16);
+        const loginRes = profileStore.loginOrCreate(player.name);
+        if (loginRes.ok && player.ws) {
+          send(player.ws, { type: 'profile_update', profile: loginRes.profile });
+        }
       }
       if (typeof msg.characterId === 'string') {
         applyCharacterToPlayer(player, msg.characterId);
@@ -1412,11 +1515,26 @@ wss.on('connection', (ws) => {
     } else if (msg.type === 'set_bots' && typeof msg.botCount === 'number') {
       syncBotCount(msg.botCount);
     } else if (msg.type === 'move' && player.alive) {
-
       const limit = ARENA_HALF - PLAYER_RADIUS;
-      player.x = Math.max(-limit, Math.min(limit, Number(msg.x) || 0));
-      player.y = Math.max(0, Math.min(25, Number(msg.y) || 0));
-      player.z = Math.max(-limit, Math.min(limit, Number(msg.z) || 0));
+      const nx = Math.max(-limit, Math.min(limit, Number(msg.x) || 0));
+      const ny = Math.max(0, Math.min(25, Number(msg.y) || 0));
+      const nz = Math.max(-limit, Math.min(limit, Number(msg.z) || 0));
+
+      const nowMs = Date.now();
+      const moveDt = Math.max(0.02, Math.min(0.6, (nowMs - (player.lastMoveAt || nowMs)) / 1000));
+      const char = getCharacter(player.characterId);
+      const maxAllowedDist = (char.moveSpeed * 2.2 + 16) * moveDt + 2.5;
+      const movedDist = Math.hypot(nx - player.x, ny - player.y, nz - player.z);
+      player.lastMoveAt = nowMs;
+
+      if (movedDist > maxAllowedDist) {
+        player.cheatStrikes = (player.cheatStrikes || 0) + 1;
+        send(ws, { type: 'reconcile', x: player.x, y: player.y, z: player.z });
+      } else {
+        player.x = nx;
+        player.y = ny;
+        player.z = nz;
+      }
       player.yaw = Number(msg.yaw) || 0;
       player.pitch = Math.max(-1.56, Math.min(1.56, Number(msg.pitch) || 0));
       player.crouching = !!msg.crouching;
