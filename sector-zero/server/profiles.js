@@ -38,6 +38,44 @@ function hashPin(pin, salt) {
   return crypto.scryptSync(String(pin || ''), salt, 32).toString('hex');
 }
 
+function safeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+const ALLOWED_HUD_IDS = new Set([
+  'touch-joystick',
+  'touch-fire',
+  'touch-fire-left',
+  'touch-ads',
+  'touch-jump',
+  'touch-crouch',
+  'touch-dash',
+  'touch-reload',
+  'touch-pause',
+]);
+
+function sanitizeHudLayout(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const clean = {};
+  let count = 0;
+  for (const [id, cfg] of Object.entries(raw)) {
+    if (!ALLOWED_HUD_IDS.has(id) || !cfg || typeof cfg !== 'object') continue;
+    clean[id] = {
+      x: Math.max(4, Math.min(96, Number(cfg.x) || 50)),
+      y: Math.max(6, Math.min(94, Number(cfg.y) || 50)),
+      scale: Math.max(0.6, Math.min(1.7, Number(cfg.scale) || 1)),
+      opacity: Math.max(0.25, Math.min(1, Number(cfg.opacity) || 0.85)),
+    };
+    count += 1;
+  }
+  return count > 0 ? clean : null;
+}
+
 function normalizeKey(callsign) {
   return String(callsign || 'PILOT')
     .trim()
@@ -128,7 +166,7 @@ export class ProfileStore {
       return { ok: true, profile: this._publicView(rec) };
     }
     if (rec.pinHash && pin) {
-      if (hashPin(pin, rec.salt) !== rec.pinHash) {
+      if (!safeEqualHex(hashPin(pin, rec.salt), rec.pinHash)) {
         return { ok: false, error: 'Invalid PIN for this callsign' };
       }
     }
@@ -164,8 +202,9 @@ export class ProfileStore {
       this.loginOrCreate(key);
       rec = this.profiles.get(key);
     }
-    if (!rec || !hudLayout || typeof hudLayout !== 'object') return null;
-    rec.hudLayout = hudLayout;
+    const clean = sanitizeHudLayout(hudLayout);
+    if (!rec || !clean) return null;
+    rec.hudLayout = clean;
     this._save();
     return this._publicView(rec);
   }
