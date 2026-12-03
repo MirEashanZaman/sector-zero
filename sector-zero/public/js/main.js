@@ -8,6 +8,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   WEAPONS,
   WEAPON_ORDER,
+  EQUIPMENT,
+  applyAttachments,
   FireClock,
   sampleDiscSpread,
   computeAdsSensitivityScale,
@@ -15,9 +17,12 @@ import {
 import {
   PLAYER_EYE_HEIGHT,
   PLAYER_EYE_CROUCH,
+  PLAYER_EYE_PRONE,
   PLAYER_HEIGHT,
   PLAYER_HEIGHT_CROUCH,
+  PLAYER_HEIGHT_PRONE,
   JUMP_PADS,
+  canVaultCover,
   getSurfaceMaterialAt,
   raycastArena,
   resolvePlayerCollisions,
@@ -34,6 +39,7 @@ import {
   detectHardwareTier,
 } from './input-manager.js';
 import { TouchLayoutManager } from './touch-layout.js';
+import { MinimapRadar } from './minimap.js';
 
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -241,6 +247,7 @@ window.__szQuality = () => ({ displayHz, autoLevel, dynScale, fps: Math.round(la
 
 const inputManager = new InputManager();
 const touchLayout = new TouchLayoutManager();
+const minimap = new MinimapRadar(hud.el.minimapCanvas);
 const initialTier = detectHardwareTier();
 if (hud.el.qualitySelect) hud.el.qualitySelect.value = initialTier;
 applyQualityPreset(initialTier);
@@ -265,6 +272,12 @@ const player = {
   alive: true,
   grounded: false,
   crouching: false,
+  prone: false,
+  lean: 0,
+  team: 'alpha',
+  mode: 'tdm',
+  attachments: { optic: 'reddot', muzzle: 'none', underbarrel: 'grip', mag: 'standard' },
+  equip: { frag: 2, smoke: 1, flash: 1 },
   eyeHeight: PLAYER_EYE_HEIGHT,
   landDip: 0,
   slideTimer: 0,
@@ -293,7 +306,25 @@ const player = {
 let selfAvatar = null;
 const remoteAvatars = new Map();
 const projectileMeshes = new Map();
+const grenadeMeshes = new Map();
 let latestPickupStates = null;
+let latestStateMsg = null;
+let fragCookStart = 0;
+
+function getActiveWeapon(id = player.weaponId) {
+  return applyAttachments(WEAPONS[id] || WEAPONS.pulse, player.attachments);
+}
+
+function throwGrenade(kind, cookedSec = 0) {
+  if (!matchActive || !player.alive) return;
+  if (!player.equip[kind] || player.equip[kind] <= 0) return;
+  player.equip[kind] -= 1;
+  const origin = [player.x, player.y + player.eyeHeight - 0.1, player.z];
+  const cp = Math.cos(player.pitch);
+  const dir = [-Math.sin(player.yaw) * cp, Math.sin(player.pitch) + 0.14, -Math.cos(player.yaw) * cp];
+  wsSend({ type: 'throw_grenade', kind, origin, dir, cookedSec });
+  hud.updateTacticalStatus(player.prone ? 'prone' : player.crouching ? 'crouch' : 'stand', player.equip);
+}
 
 const keys = new Set();
 let mouseDown = false;
@@ -599,8 +630,31 @@ window.addEventListener('keydown', (e) => {
 
   if (!pointerLocked) return;
   if (e.code === 'Space') {
+    if (player.prone) {
+      player.prone = false;
+      return;
+    }
+    const vault = canVaultCover(player.x, player.y, player.z, -Math.sin(player.yaw), -Math.cos(player.yaw));
+    if (vault && player.grounded) {
+      player.x = vault.targetX;
+      player.y = vault.targetY;
+      player.z = vault.targetZ;
+      player.vy = 2.4;
+      player.grounded = false;
+      sound.playVault();
+      return;
+    }
     player.jumpBuffer = 0.14;
     player.slideTimer = 0;
+  } else if (e.code === 'KeyZ' && !e.repeat) {
+    player.prone = !player.prone;
+    if (player.prone) player.slideTimer = 0;
+  } else if (e.code === 'KeyG' && !e.repeat) {
+    if (player.equip.frag > 0) fragCookStart = performance.now();
+  } else if (e.code === 'KeyT' && !e.repeat) {
+    throwGrenade('smoke', 0);
+  } else if (e.code === 'KeyF' && !e.repeat) {
+    throwGrenade('flash', 0);
   } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
     tryDash();
   } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
@@ -620,6 +674,11 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
+  if (e.code === 'KeyG' && fragCookStart > 0) {
+    const cooked = (performance.now() - fragCookStart) / 1000;
+    fragCookStart = 0;
+    throwGrenade('frag', cooked);
+  }
   if (e.code === 'Tab') {
     e.preventDefault();
     hud.setScoreboardVisible(false);
@@ -864,6 +923,15 @@ function connectWS() {
         hud.setRespawning(true);
         shake.add(0.8);
       }
+    } else if (msg.type === 'smoke_deploy') {
+      vfx.spawnSmokeCloud(msg.position, msg.duration || 10.5, msg.radius || 5.0);
+      sound.playSmokeHiss(msg.position);
+    } else if (msg.type === 'flash_burst') {
+      vfx.spawnFlashBurst(msg.position);
+    } else if (msg.type === 'flashed') {
+      hud.triggerFlashblind(msg.intensity || 0.9, msg.duration || 2.4);
+      sound.playFlashbang(msg.intensity || 0.9);
+      shake.add(0.45);
     } else if (msg.type === 'respawn') {
       if (msg.characterId && msg.characterId !== player.characterId) {
         player.characterId = msg.characterId;
@@ -887,12 +955,17 @@ function connectWS() {
       player.shield = msg.shield;
       player.alive = true;
       player.crouching = false;
+      player.prone = false;
+      player.lean = 0;
       player.reloading = false;
-      player.ammo.pulse = WEAPONS.pulse.magSize;
-      player.ammo.rail = WEAPONS.rail.magSize;
-      player.ammo.plasma = WEAPONS.plasma.magSize;
+      player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
+      player.ammo.pulse = getActiveWeapon('pulse').magSize;
+      player.ammo.rail = getActiveWeapon('rail').magSize;
+      player.ammo.plasma = getActiveWeapon('plasma').magSize;
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
-      hud.setWeapon(WEAPONS[player.weaponId], player.ammo[player.weaponId]);
+      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
+      hud.updateTacticalStatus('stand', player.equip);
+      sound.setLowHpHeartbeat(false);
       hud.setReload(false);
       hud.setRespawning(false);
     } else if (msg.type === 'match_end') {
@@ -922,6 +995,7 @@ function handleStateSnapshot(msg) {
   for (const p of msg.players) {
     seenIds.add(p.id);
     if (p.id === player.id) {
+      player.team = p.team || player.team;
       player.kills = p.kills;
       player.deaths = p.deaths;
       hud.setSelfScore(p.kills, p.deaths, player.maxKills);
@@ -966,7 +1040,35 @@ function handleStateSnapshot(msg) {
     }
   }
 
+  latestStateMsg = msg;
+  if (msg.mode) player.mode = msg.mode;
+  hud.updateTeamScore(msg.mode, msg.teamScores);
   hud.updateScoreboard(msg.players, player.id);
+
+  const activeGrenades = new Set();
+  for (const gr of msg.grenades || []) {
+    activeGrenades.add(gr.id);
+    let gm = grenadeMeshes.get(gr.id);
+    if (!gm) {
+      const col = gr.kind === 'smoke' ? 0x6b7268 : gr.kind === 'flash' ? 0xb8b8be : 0x3b4534;
+      gm = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.055, 0.14, 8),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.55, metalness: 0.4 })
+      );
+      scene.add(gm);
+      grenadeMeshes.set(gr.id, gm);
+    }
+    gm.position.set(gr.x, gr.y, gr.z);
+    gm.rotation.x += 0.25;
+  }
+  for (const [id, gm] of grenadeMeshes.entries()) {
+    if (!activeGrenades.has(id)) {
+      scene.remove(gm);
+      gm.geometry.dispose();
+      gm.material.dispose();
+      grenadeMeshes.delete(id);
+    }
+  }
 
   const activeProj = new Set();
   for (const pr of msg.projectiles) {
@@ -1019,7 +1121,21 @@ hud.el.btnPlay.addEventListener('click', () => {
   const botCount = Number(hud.el.botSlider.value);
   player.name = name;
   matchActive = true;
-  wsSend({ type: 'join', name, botCount, characterId: player.characterId });
+  const mode = hud.el.modeSelect?.value || 'tdm';
+  player.mode = mode;
+  player.attachments = {
+    optic: hud.el.attOptic?.value || 'reddot',
+    muzzle: hud.el.attMuzzle?.value || 'none',
+    underbarrel: hud.el.attUnderbarrel?.value || 'grip',
+    mag: hud.el.attMag?.value || 'standard',
+  };
+  player.ammo.pulse = getActiveWeapon('pulse').magSize;
+  player.ammo.rail = getActiveWeapon('rail').magSize;
+  player.ammo.plasma = getActiveWeapon('plasma').magSize;
+  player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
+  wsSend({ type: 'join', name, botCount, characterId: player.characterId, mode, attachments: player.attachments });
+  hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
+  hud.updateTacticalStatus('stand', player.equip);
   hud.setOperator(getCharacter(player.characterId));
   hud.setScreen('playing');
   sound.setMusicMode('combat');
@@ -1204,7 +1320,7 @@ function fireCurrentWeapon(shotIndex) {
     viewmodel.getMuzzleWorldPos(_muzzlePos);
     vfx.spawnSmokePuff([_muzzlePos.x, _muzzlePos.y, _muzzlePos.z], 1, 0.22, 0xb8b2a6);
   }
-  sound.playShot(w.id, true);
+  sound.playShot(w.id, true, null, false, !!getActiveWeapon(w.id).suppressed);
 }
 
 renderer.setAnimationLoop(() => {
@@ -1395,9 +1511,18 @@ renderer.setAnimationLoop(() => {
       }
     }
 
-    const targetEye = player.crouching ? PLAYER_EYE_CROUCH : PLAYER_EYE_HEIGHT;
+    const targetLean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+    player.lean += (targetLean - player.lean) * (1 - Math.exp(-14 * dt));
+
+    const targetEye = player.prone
+      ? PLAYER_EYE_PRONE
+      : player.crouching
+        ? PLAYER_EYE_CROUCH
+        : PLAYER_EYE_HEIGHT;
     player.eyeHeight += (targetEye - player.eyeHeight) * (1 - Math.exp(-14 * dt));
     player.landDip += (0 - player.landDip) * (1 - Math.exp(-12 * dt));
+    sound.setLowHpHeartbeat(player.alive && player.hp <= 30);
+    hud.updateTacticalStatus(player.prone ? 'prone' : player.crouching ? 'crouch' : 'stand', player.equip);
 
     for (const pad of JUMP_PADS) {
       if (Math.hypot(player.x - pad.x, player.z - pad.z) < pad.radius && player.y < 1.2) {
@@ -1415,7 +1540,7 @@ renderer.setAnimationLoop(() => {
     }
     hud.setDash(player.dashCharge);
 
-    const w = WEAPONS[player.weaponId];
+    const w = getActiveWeapon(player.weaponId);
     if (player.reloading) {
       player.reloadTimer -= dt;
       const progress = 1 - Math.max(0, player.reloadTimer / player.reloadDuration);
@@ -1437,11 +1562,11 @@ renderer.setAnimationLoop(() => {
       }
     }
 
-    const spreadPx = 6 + (horizSpeed / 10) * 10 + recoil.pitch * 180 - (player.crouching ? 2 : 0);
+    const spreadPx = 6 + (horizSpeed / 10) * 10 + recoil.pitch * 180 - (player.prone ? 4 : player.crouching ? 2 : 0);
     hud.setCrosshairSpread(Math.max(3, player.isAds ? spreadPx * 0.45 : spreadPx), player.isAds);
   }
 
-  const curW = WEAPONS[player.weaponId];
+  const curW = getActiveWeapon(player.weaponId);
   recoil.update(dt, curW.recoilDecayRate);
   player.dashFovBoost *= Math.exp(-7 * dt);
   const sh = shake.step(dt);
@@ -1449,11 +1574,11 @@ renderer.setAnimationLoop(() => {
   const scopeActive =
     matchActive &&
     player.alive &&
-    pointerLocked &&
+    (pointerLocked || isTouchDevice) &&
     !player.thirdPerson &&
     player.isAds &&
     !player.reloading &&
-    player.weaponId === 'rail';
+    curW.hasScopeOverlay;
   hud.setScopeActive(scopeActive);
 
   const breathX = scopeActive ? Math.sin(elapsed * 1.9) * 0.0022 : 0;
@@ -1467,6 +1592,10 @@ renderer.setAnimationLoop(() => {
   camera.updateProjectionMatrix();
 
   const slideRoll = player.slideTimer > 0 ? -0.095 : 0;
+  const leanRoll = -player.lean * 0.14;
+  const leanOffset = player.lean * 0.42;
+  const leanX = Math.cos(player.yaw) * leanOffset;
+  const leanZ = -Math.sin(player.yaw) * leanOffset;
 
   if (!matchActive) {
     const orbitAngle = elapsed * 0.22;
@@ -1475,14 +1604,14 @@ renderer.setAnimationLoop(() => {
     viewmodel.setVisible(false);
   } else if (!player.thirdPerson) {
     camera.position.set(
-      player.x + sh.px,
+      player.x + leanX + sh.px,
       player.y + player.eyeHeight + player.landDip + sh.py,
-      player.z
+      player.z + leanZ
     );
     camera.rotation.set(
       player.pitch + recoil.pitch + sh.rx + breathY,
       player.yaw + recoil.yaw + sh.ry + breathX,
-      sh.rz + slideRoll
+      sh.rz + slideRoll + leanRoll
     );
     viewmodel.setVisible(player.alive && !scopeActive);
     if (selfAvatar) selfAvatar.root.visible = false;
@@ -1571,6 +1700,15 @@ renderer.setAnimationLoop(() => {
 
   arenaView.update(elapsed, dt, latestPickupStates);
   vfx.update(dt);
+  if (matchActive && latestStateMsg) {
+    minimap.render({
+      player,
+      players: latestStateMsg.players || [],
+      radarPings: latestStateMsg.radarPings || [],
+      domZones: latestStateMsg.domZones || [],
+      mode: player.mode,
+    });
+  }
 
   netAccum += dt;
   if (matchActive && netAccum >= 0.05) {
@@ -1582,7 +1720,9 @@ renderer.setAnimationLoop(() => {
       z: player.z,
       yaw: player.yaw,
       pitch: player.pitch,
-      crouching: player.crouching,
+      crouching: player.crouching || player.prone,
+      stance: player.prone ? 'prone' : player.crouching ? 'crouch' : 'stand',
+      lean: +player.lean.toFixed(2),
       grounded: player.grounded,
       weapon: player.weaponId,
     });
