@@ -165,8 +165,8 @@ export class ProfileStore {
       this._save();
       return { ok: true, profile: this._publicView(rec) };
     }
-    if (rec.pinHash && pin) {
-      if (!safeEqualHex(hashPin(pin, rec.salt), rec.pinHash)) {
+    if (rec.pinHash) {
+      if (!pin || !safeEqualHex(hashPin(pin, rec.salt), rec.pinHash)) {
         return { ok: false, error: 'Invalid PIN for this callsign' };
       }
     }
@@ -195,17 +195,23 @@ export class ProfileStore {
     return this._publicView(rec);
   }
 
-  saveHudLayout(callsign, hudLayout) {
+  saveHudLayout(callsign, hudLayout, pin = '') {
     const key = normalizeKey(callsign);
     let rec = this.profiles.get(key);
     if (!rec) {
-      this.loginOrCreate(key);
+      this.loginOrCreate(key, pin);
       rec = this.profiles.get(key);
     }
+    if (!rec) return { ok: false, status: 400, profile: null };
+    if (rec.pinHash) {
+      if (!pin || !safeEqualHex(hashPin(pin, rec.salt), rec.pinHash)) {
+        return { ok: false, status: 401, error: 'Invalid PIN for this callsign', profile: null };
+      }
+    }
     const clean = sanitizeHudLayout(hudLayout);
-    if (!rec || !clean) return null;
+    if (!clean) return { ok: false, status: 400, profile: null };
     rec.hudLayout = clean;
     this._save();
-    return this._publicView(rec);
+    return { ok: true, status: 200, profile: this._publicView(rec) };
   }
 }
