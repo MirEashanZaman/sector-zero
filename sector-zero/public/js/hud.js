@@ -77,6 +77,9 @@ export class HUDController {
       deaths: -1,
       ping: -1,
       dashReady: null,
+      dashPct: -1,
+      spread: -1,
+      ads: null,
     };
 
     this._hitTimer = null;
@@ -198,6 +201,8 @@ export class HUDController {
 
   setDash(chargeRatio) {
     const pct = Math.round(Math.max(0, Math.min(1, chargeRatio)) * 100);
+    if (pct === this._last.dashPct) return; // skip the style write every frame
+    this._last.dashPct = pct;
     this.el.dashBar.style.width = `${pct}%`;
     const ready = pct >= 100;
     if (ready !== this._last.dashReady) {
@@ -207,8 +212,13 @@ export class HUDController {
   }
 
   setCrosshairSpread(px, isAds) {
-    this.el.crosshair.style.setProperty('--spread', `${px.toFixed(1)}px`);
-    this.el.crosshair.classList.toggle('ads', !!isAds);
+    const spread = Math.round(px * 2) / 2;
+    const ads = !!isAds;
+    if (spread === this._last.spread && ads === this._last.ads) return;
+    this._last.spread = spread;
+    this._last.ads = ads;
+    this.el.crosshair.style.setProperty('--spread', `${spread.toFixed(1)}px`);
+    this.el.crosshair.classList.toggle('ads', ads);
   }
 
   flashHitmarker(headshot, killed) {
