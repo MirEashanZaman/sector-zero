@@ -188,3 +188,24 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
   tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
   tryLoad('ao.jpg', false, (t) => { material.aoMap = t; });
 }
+
+export async function loadOptionalPropGltf(propName, targetSize, renderer = null) {
+  const gltf = await loadOptionalGltf(`/assets/models/props/${propName}.glb`, renderer);
+  if (!gltf) return null;
+  const root = gltf.scene.clone(true);
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  if (size.x > 0.01 && size.y > 0.01 && size.z > 0.01) {
+    root.scale.set(targetSize[0] / size.x, targetSize[1] / size.y, targetSize[2] / size.z);
+  }
+  const boxAfter = new THREE.Box3().setFromObject(root);
+  const center = boxAfter.getCenter(new THREE.Vector3());
+  root.position.set(-center.x, -boxAfter.min.y, -center.z);
+  return root;
+}
