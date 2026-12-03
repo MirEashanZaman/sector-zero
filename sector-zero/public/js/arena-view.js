@@ -480,6 +480,17 @@ export function buildArenaScene(scene, renderer) {
     setShadowEnabled(enabled) {
       sun.castShadow = enabled;
     },
+    setShadowMapSize(size) {
+      if (sun.shadow.mapSize.width === size && sun.shadow.mapSize.height === size) return;
+      sun.shadow.mapSize.set(size, size);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
+    },
+    setDustVisible(visible) {
+      dustPoints.visible = !!visible;
+    },
     setIblEnabled(enabled) {
       if (!enabled && scene.environment) {
         savedEnv = scene.environment;
