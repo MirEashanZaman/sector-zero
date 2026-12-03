@@ -1127,3 +1127,28 @@ body.hud-editing .touch-draggable {
   background: var(--amber);
   transition: width 0.06s linear;
 }
+
+.profile-stats-bar {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+}
+
+.room-row {
+  display: flex;
+  gap: 8px;
+}
+
+.room-row input {
+  flex: 1;
+  text-transform: uppercase;
+}
+
+.room-btn {
+  width: auto !important;
+  padding: 8px 12px !important;
+  font-size: 11px !important;
+  margin: 0 !important;
+}
