@@ -57,12 +57,12 @@ function findMatchingClip(clips, patterns) {
 export function mapMocapClips(clips) {
   if (!clips || clips.length === 0) return {};
   return {
-    Idle: findMatchingClip(clips, ['idle', 'stand', 'rifle_idle']) || clips[0],
-    Run: findMatchingClip(clips, ['run', 'sprint', 'jog', 'walk']) || clips[0],
+    Idle: findMatchingClip(clips, ['idle_gun_pointing', 'idle_gun', 'rifle_idle', 'idle', 'stand']) || clips[0],
+    Run: findMatchingClip(clips, ['run_shoot', 'run', 'sprint', 'jog', 'walk']) || clips[0],
     Crouch: findMatchingClip(clips, ['crouch']) || null,
     Prone: findMatchingClip(clips, ['prone', 'crawl']) || null,
-    Jump: findMatchingClip(clips, ['jump', 'air', 'fall']) || null,
-    Fire: findMatchingClip(clips, ['fire', 'shoot']) || null,
+    Jump: findMatchingClip(clips, ['jump', 'roll', 'air', 'fall']) || null,
+    Fire: findMatchingClip(clips, ['gun_shoot', 'fire', 'shoot']) || null,
     Reload: findMatchingClip(clips, ['reload']) || null,
     Death: findMatchingClip(clips, ['death', 'die', 'dying']) || null,
   };
@@ -75,13 +75,13 @@ export function findRigBones(root) {
   root.traverse((o) => {
     if (!o.isBone) return;
     const n = o.name.toLowerCase();
-    if (!spine && (n.includes('spine2') || n.includes('spine1') || n === 'spine')) {
+    if (!spine && (n.includes('spine2') || n.includes('spine1') || n === 'spine' || n === 'chest' || n === 'torso')) {
       spine = o;
     }
     if (!head && n.includes('head') && !n.includes('end')) {
       head = o;
     }
-    if (!rightHand && (n.includes('righthand') || n.includes('hand_r') || n.includes('r_hand'))) {
+    if (!rightHand && (n.includes('righthand') || n.includes('hand_r') || n.includes('r_hand') || n === 'wristr' || n === 'handr')) {
       rightHand = o;
     }
   });
@@ -103,6 +103,7 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
     const scale = targetHeight / size.y;
     root.scale.multiplyScalar(scale);
   }
+  root.rotation.y = Math.PI;
   const boxAfter = new THREE.Box3().setFromObject(root);
   root.position.y -= boxAfter.min.y;
 
@@ -139,6 +140,12 @@ export function getCachedSoldierGltf(characterId) {
     gltfCache.get('/assets/models/soldier.glb') ||
     null
   );
+}
+
+export async function loadSoldierGltf(characterId, renderer = null) {
+  const specific = await loadOptionalGltf(`/assets/models/soldier_${characterId}.glb`, renderer);
+  if (specific) return specific;
+  return loadOptionalGltf('/assets/models/soldier.glb', renderer);
 }
 
 export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
