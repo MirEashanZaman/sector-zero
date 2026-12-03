@@ -29,6 +29,18 @@ export class HUDController {
       timer: document.getElementById('match-timer'),
       operatorBadge: document.getElementById('operator-badge'),
       scoreSelf: document.getElementById('score-self'),
+      teamScoreBadge: document.getElementById('team-score-badge'),
+      stanceBadge: document.getElementById('stance-badge'),
+      equipFrag: document.getElementById('equip-frag'),
+      equipSmoke: document.getElementById('equip-smoke'),
+      equipFlash: document.getElementById('equip-flash'),
+      flashOverlay: document.getElementById('flashbang-overlay'),
+      minimapCanvas: document.getElementById('minimap-canvas'),
+      modeSelect: document.getElementById('game-mode'),
+      attOptic: document.getElementById('att-optic'),
+      attMuzzle: document.getElementById('att-muzzle'),
+      attUnderbarrel: document.getElementById('att-underbarrel'),
+      attMag: document.getElementById('att-mag'),
       ping: document.getElementById('ping-badge'),
       camMode: document.getElementById('cam-mode-badge'),
       scoreboard: document.getElementById('scoreboard-overlay'),
@@ -283,6 +295,36 @@ export class HUDController {
 
   setCameraMode(isThirdPerson) {
     this.el.camMode.textContent = isThirdPerson ? 'CAM: 3RD PERSON [V]' : 'CAM: 1ST PERSON [V]';
+  }
+
+  updateTeamScore(mode, teamScores) {
+    if (!this.el.teamScoreBadge) return;
+    if (mode === 'tdm' || mode === 'domination') {
+      const target = mode === 'tdm' ? 30 : 100;
+      this.el.teamScoreBadge.classList.remove('hidden');
+      this.el.teamScoreBadge.textContent = `ALPHA ${teamScores?.alpha ?? 0} — ${teamScores?.bravo ?? 0} BRAVO (${target})`;
+    } else {
+      this.el.teamScoreBadge.classList.add('hidden');
+    }
+  }
+
+  updateTacticalStatus(stance, equip) {
+    if (this.el.stanceBadge) {
+      this.el.stanceBadge.textContent = stance.toUpperCase();
+    }
+    if (this.el.equipFrag) this.el.equipFrag.textContent = `[G] FRAG ${equip.frag}`;
+    if (this.el.equipSmoke) this.el.equipSmoke.textContent = `[T] SMK ${equip.smoke}`;
+    if (this.el.equipFlash) this.el.equipFlash.textContent = `[F] FLS ${equip.flash}`;
+  }
+
+  triggerFlashblind(intensity = 1.0, durationSec = 2.4) {
+    if (!this.el.flashOverlay) return;
+    this.el.flashOverlay.style.transition = 'none';
+    this.el.flashOverlay.style.opacity = String(Math.min(0.96, intensity));
+    requestAnimationFrame(() => {
+      this.el.flashOverlay.style.transition = `opacity ${durationSec.toFixed(2)}s ease-out`;
+      this.el.flashOverlay.style.opacity = '0';
+    });
   }
 
   addKillFeed(killerName, victimName, weaponId, headshot) {
