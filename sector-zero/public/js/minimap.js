@@ -1,4 +1,4 @@
-import { ARENA_HALF, ARENA_BOXES } from '/shared/arena.js';
+import { ARENA_HALF, ARENA_BOXES, BOMB_SITES } from '/shared/arena.js';
 
 export class MinimapRadar {
   constructor(canvas) {
@@ -6,7 +6,7 @@ export class MinimapRadar {
     this.ctx = canvas ? canvas.getContext('2d') : null;
   }
 
-  render({ player, players = [], radarPings = [], domZones = [], mode = 'tdm' }) {
+  render({ player, players = [], radarPings = [], domZones = [], snd = null, mode = 'tdm' }) {
     if (!this.ctx || !this.canvas) return;
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -61,9 +61,25 @@ export class MinimapRadar {
       }
     }
 
+    if (mode === 'snd') {
+      for (const s of BOMB_SITES) {
+        const [sx, sy] = toMap(s.x, s.z);
+        const plantedHere = snd?.bomb?.state === 'planted' && snd.bomb.siteId === s.id;
+        ctx.beginPath();
+        ctx.arc(sx, sy, plantedHere ? 9 : 7, 0, Math.PI * 2);
+        ctx.fillStyle = plantedHere ? 'rgba(217, 76, 68, 0.88)' : 'rgba(201, 151, 72, 0.65)';
+        ctx.fill();
+        ctx.fillStyle = '#f2efe6';
+        ctx.font = 'bold 9px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(s.id, sx, sy);
+      }
+    }
+
     for (const p of players) {
       if (!p.alive || p.id === player.id) continue;
-      if ((mode === 'tdm' || mode === 'domination') && player.team && p.team === player.team) {
+      if ((mode === 'tdm' || mode === 'domination' || mode === 'snd') && player.team && p.team === player.team) {
         const [tx, ty] = toMap(p.x, p.z);
         ctx.beginPath();
         ctx.arc(tx, ty, 3.6, 0, Math.PI * 2);
@@ -74,7 +90,7 @@ export class MinimapRadar {
 
     for (const rp of radarPings) {
       if (rp.id === player.id) continue;
-      if ((mode === 'tdm' || mode === 'domination') && player.team && rp.team === player.team) continue;
+      if ((mode === 'tdm' || mode === 'domination' || mode === 'snd') && player.team && rp.team === player.team) continue;
       const [rx, ry] = toMap(rp.x, rp.z);
       ctx.beginPath();
       ctx.arc(rx, ry, 4.2, 0, Math.PI * 2);
