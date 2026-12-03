@@ -19,6 +19,7 @@ import {
   getCachedSoldierGltf,
   cloneNormalizedSoldier,
   applyExternalPbrMaps,
+  loadOptionalPropGltf,
 } from './asset-pipeline.js';
 
 let sharedGltfLoader = null;
@@ -360,6 +361,20 @@ export function buildArenaScene(scene, renderer) {
 
   mergeStaticGroupByMaterial(arenaGroup);
   scene.add(arenaGroup);
+
+  const propGroup = new THREE.Group();
+  scene.add(propGroup);
+  for (const b of ARENA_BOXES) {
+    if (b.style !== 'cover') continue;
+    const propName = b.size[0] >= 3.5 ? 'container' : b.size[1] <= 1.2 ? 'barrier' : 'crate';
+    loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
+      if (!propRoot) return;
+      const holder = new THREE.Group();
+      holder.position.set(b.center[0], b.min[1], b.center[2]);
+      holder.add(propRoot);
+      propGroup.add(holder);
+    });
+  }
 
   const dustCount = 180;
   const dustPos = new Float32Array(dustCount * 3);
