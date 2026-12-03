@@ -37,3 +37,4 @@ Add every CC-BY or royalty-free asset as you drop files in:
 | `public/assets/audio/{shot_pulse,shot_rail,shot_pistol,reload,frag_explode,footstep_concrete}.ogg` | Freesound (CC0 field recordings) | https://freesound.org | CC0 | 2026-12-04 |
 | `public/assets/models/weapons/{pulse,rail,plasma,pistol}.glb` | Quaternius (`Ultimate Guns Pack`, converted from OBJ+MTL) | https://quaternius.com | CC0 | 2026-12-04 |
 | `public/assets/models/props/{barrier,container,crate}.glb` | Quaternius (`Downtown City MegaKit`, packed to GLB with 512px PBR textures) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/models/{soldier,soldier_spectre,soldier_titan,soldier_chrono}.glb` | Quaternius (`Ultimate Modular Men` & `Ultimate Modular Women`, rigged 62-bone GLB with 24 animations) | https://quaternius.com | CC0 | 2026-12-04 |
