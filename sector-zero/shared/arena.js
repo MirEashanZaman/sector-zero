@@ -4,9 +4,17 @@ export const WALL_HEIGHT = 7;
 export const PLAYER_RADIUS = 0.48;
 export const PLAYER_HEIGHT = 1.85;
 export const PLAYER_HEIGHT_CROUCH = 1.15;
+export const PLAYER_HEIGHT_PRONE = 0.72;
 export const PLAYER_EYE_HEIGHT = 1.62;
 export const PLAYER_EYE_CROUCH = 0.98;
+export const PLAYER_EYE_PRONE = 0.45;
 export const HEAD_RADIUS = 0.28;
+
+export const DOMINATION_ZONES = [
+  { id: 'A', label: 'A', x: -16, y: 0, z: -12, radius: 4.0 },
+  { id: 'B', label: 'B', x: 0, y: 3.4, z: 0, radius: 4.2 },
+  { id: 'C', label: 'C', x: 16, y: 0, z: 12, radius: 4.0 },
+];
 
 function box(id, cx, cy, cz, sx, sy, sz, style = 'cover') {
   return {
@@ -267,14 +275,36 @@ export function intersectRaySphere(ox, oy, oz, dx, dy, dz, sx, sy, sz, radius, m
   return null;
 }
 
+export function canVaultCover(x, y, z, fwdX, fwdZ) {
+  const probeX = x + fwdX * 1.05;
+  const probeZ = z + fwdZ * 1.05;
+  for (const b of ARENA_BOXES) {
+    if (b.style === 'wall') continue;
+    if (
+      probeX >= b.min[0] - 0.25 &&
+      probeX <= b.max[0] + 0.25 &&
+      probeZ >= b.min[2] - 0.25 &&
+      probeZ <= b.max[2] + 0.25
+    ) {
+      const topDelta = b.max[1] - y;
+      if (topDelta >= 0.55 && topDelta <= 1.8) {
+        return { targetY: b.max[1] + 0.05, targetX: x + fwdX * 1.35, targetZ: z + fwdZ * 1.35 };
+      }
+    }
+  }
+  return null;
+}
+
 export function raycastPlayerHitbox(ox, oy, oz, dx, dy, dz, targetPos, maxDist = 200, crouching = false) {
-  const height = crouching ? PLAYER_HEIGHT_CROUCH : PLAYER_HEIGHT;
-  const headY = targetPos.y + height - 0.22;
+  const isProne = crouching === 'prone';
+  const isCrouch = crouching === true || crouching === 'crouch';
+  const height = isProne ? PLAYER_HEIGHT_PRONE : isCrouch ? PLAYER_HEIGHT_CROUCH : PLAYER_HEIGHT;
+  const headY = targetPos.y + height - (isProne ? 0.16 : 0.22);
   const headT = intersectRaySphere(ox, oy, oz, dx, dy, dz, targetPos.x, headY, targetPos.z, HEAD_RADIUS + 0.06, maxDist);
 
   const bodyBox = {
     min: [targetPos.x - PLAYER_RADIUS * 0.95, targetPos.y + 0.05, targetPos.z - PLAYER_RADIUS * 0.95],
-    max: [targetPos.x + PLAYER_RADIUS * 0.95, targetPos.y + height - 0.35, targetPos.z + PLAYER_RADIUS * 0.95],
+    max: [targetPos.x + PLAYER_RADIUS * 0.95, targetPos.y + Math.max(0.25, height - 0.35), targetPos.z + PLAYER_RADIUS * 0.95],
   };
   const bodyT = intersectRayAABB(ox, oy, oz, dx, dy, dz, bodyBox, maxDist);
 
@@ -283,7 +313,7 @@ export function raycastPlayerHitbox(ox, oy, oz, dx, dy, dz, targetPos, maxDist =
   }
   if (bodyT !== null) {
     const hitY = oy + dy * bodyT;
-    const zone = hitY < targetPos.y + (crouching ? 0.42 : 0.68) ? 'limb' : 'body';
+    const zone = hitY < targetPos.y + (isProne ? 0.2 : isCrouch ? 0.42 : 0.68) ? 'limb' : 'body';
     return { distance: bodyT, zone };
   }
   return null;
