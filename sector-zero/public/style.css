@@ -1035,3 +1035,62 @@ body.hud-editing .touch-draggable {
   font-size: 11px !important;
   margin: 0 !important;
 }
+
+#flashbang-overlay {
+  position: fixed;
+  inset: 0;
+  background: #f8f6f0;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
+#minimap-canvas {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 44px);
+  left: max(16px, env(safe-area-inset-left));
+  width: 132px;
+  height: 132px;
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+.equip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+#stance-badge {
+  color: var(--cyan);
+}
+
+.lobby-select {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(12, 14, 16, 0.9);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gunsmith-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 920px), (max-height: 540px) {
+  #minimap-canvas {
+    width: 96px;
+    height: 96px;
+    top: calc(max(10px, env(safe-area-inset-top)) + 34px);
+  }
+}
