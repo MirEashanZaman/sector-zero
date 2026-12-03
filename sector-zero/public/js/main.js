@@ -345,6 +345,7 @@ hud.el.nameInput?.addEventListener('change', () => {
 syncPlayerProfile(hud.el.nameInput?.value || 'STRIKER');
 
 const minimap = new MinimapRadar(hud.el.minimapCanvas);
+let minimapAccum = 0;
 let savedQuality = 'auto';
 try {
   const stored = localStorage.getItem('sz_quality_v1');
@@ -352,6 +353,9 @@ try {
 } catch {}
 if (hud.el.qualitySelect) hud.el.qualitySelect.value = savedQuality;
 applyQualityPreset(savedQuality);
+try {
+  renderer.compile(scene, camera);
+} catch {}
 
 const player = {
   id: null,
@@ -1859,15 +1863,20 @@ renderer.setAnimationLoop(() => {
 
   arenaView.update(elapsed, dt, latestPickupStates);
   vfx.update(dt);
+  minimapAccum += dt;
+  const minimapInterval = settings.quality === 'high' ? 0.033 : 0.05;
   if (matchActive && latestStateMsg) {
-    minimap.render({
-      player,
-      players: latestStateMsg.players || [],
-      radarPings: latestStateMsg.radarPings || [],
-      domZones: latestStateMsg.domZones || [],
-      snd: latestStateMsg.snd || null,
-      mode: player.mode,
-    });
+    if (minimapAccum >= minimapInterval) {
+      minimapAccum = 0;
+      minimap.render({
+        player,
+        players: latestStateMsg.players || [],
+        radarPings: latestStateMsg.radarPings || [],
+        domZones: latestStateMsg.domZones || [],
+        snd: latestStateMsg.snd || null,
+        mode: player.mode,
+      });
+    }
     if (player.mode === 'snd' && latestStateMsg.snd) {
       const snd = latestStateMsg.snd;
       const bomb = snd.bomb;
