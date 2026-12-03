@@ -624,6 +624,7 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   if (!weapon.suppressed) {
     radarPings.push({
       id: shooter.id,
+      roomCode: shooter.roomCode || 'PUBLIC',
       x: +shooter.x.toFixed(1),
       z: +shooter.z.toFixed(1),
       team: shooter.team,
@@ -672,9 +673,10 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   function findBestPlayerHit(ox, oy, oz, distLimit) {
     let hitFound = null;
     for (const target of players.values()) {
-      if (target.id === shooter.id || !target.alive) continue;
+      if (target.id === shooter.id || !target.alive || !isSameRoom(shooter, target) || isSameTeam(shooter, target)) continue;
       const pos = target.isBot ? target : getRewoundPosition(target, rewindTime);
-      const hit = raycastPlayerHitbox(ox, oy, oz, dx, dy, dz, pos, distLimit, !!pos.crouching);
+      const stanceArg = target.stance === 'prone' ? 'prone' : !!pos.crouching;
+      const hit = raycastPlayerHitbox(ox, oy, oz, dx, dy, dz, pos, distLimit, stanceArg);
       if (hit && (!hitFound || hit.distance < hitFound.distance)) {
         hitFound = { target, distance: hit.distance, zone: hit.zone };
       }
@@ -1361,71 +1363,81 @@ setInterval(() => {
     }
   }
 
-  const snapshot = {
-    type: 'state',
-    t: now,
-    mode: matchState.mode,
-    snd: {
-      round: sndState.round,
-      banner: sndState.banner,
-      bomb: {
-        state: sndState.bomb.state,
-        siteId: sndState.bomb.siteId,
-        x: +sndState.bomb.x.toFixed(1),
-        z: +sndState.bomb.z.toFixed(1),
-        fuseLeft: Math.ceil(sndState.bomb.fuseLeft),
-        progress: +sndState.bomb.progress.toFixed(2),
+  const allPlayers = [...players.values()];
+  for (const recipient of allPlayers) {
+    if (!recipient.ws || recipient.ws.readyState !== 1) continue;
+    const rc = recipient.roomCode || 'PUBLIC';
+    send(recipient.ws, {
+      type: 'state',
+      t: now,
+      mode: matchState.mode,
+      snd: {
+        round: sndState.round,
+        banner: sndState.banner,
+        bomb: {
+          state: sndState.bomb.state,
+          siteId: sndState.bomb.siteId,
+          x: +sndState.bomb.x.toFixed(1),
+          z: +sndState.bomb.z.toFixed(1),
+          fuseLeft: Math.ceil(sndState.bomb.fuseLeft),
+          progress: +sndState.bomb.progress.toFixed(2),
+        },
       },
-    },
-    teamScores: {
-      alpha: Math.floor(matchState.teamScores.alpha),
-      bravo: Math.floor(matchState.teamScores.bravo),
-    },
-    domZones: domZones.map((z) => ({
-      id: z.id,
-      x: z.x,
-      z: z.z,
-      owner: z.owner,
-      progress: +z.progress.toFixed(2),
-    })),
-    radarPings: radarPings.map((rp) => ({ id: rp.id, x: rp.x, z: rp.z, team: rp.team })),
-    grenades: grenades.map((gr) => ({ id: gr.id, kind: gr.kind, x: +gr.x.toFixed(2), y: +gr.y.toFixed(2), z: +gr.z.toFixed(2) })),
-    timeLeft: Math.ceil(matchState.timeLeft),
-    botCount: matchState.botCount,
-    players: [...players.values()].map((p) => ({
-      id: p.id,
-      name: p.name,
-      color: p.color,
-      characterId: p.characterId,
-      team: p.team,
-      isBot: p.isBot,
-      x: +p.x.toFixed(3),
-      y: +p.y.toFixed(3),
-      z: +p.z.toFixed(3),
-      yaw: +p.yaw.toFixed(3),
-      pitch: +p.pitch.toFixed(3),
-      hp: Math.round(p.hp),
-      maxHp: p.maxHp,
-      shield: Math.round(p.shield),
-      maxShield: p.maxShield,
-      alive: p.alive,
-      crouching: !!p.crouching,
-      stance: p.stance || 'stand',
-      lean: p.lean || 0,
-      grounded: !!p.grounded,
-      weapon: p.weapon,
-      kills: p.kills,
-      deaths: p.deaths,
-    })),
-    projectiles: projectiles.map((pr) => ({
-      id: pr.id,
-      x: +pr.x.toFixed(2),
-      y: +pr.y.toFixed(2),
-      z: +pr.z.toFixed(2),
-    })),
-    pickups: pickups.map((pk) => ({ id: pk.id, active: pk.active })),
-  };
-  broadcast(snapshot);
+      teamScores: {
+        alpha: Math.floor(matchState.teamScores.alpha),
+        bravo: Math.floor(matchState.teamScores.bravo),
+      },
+      domZones: domZones.map((z) => ({
+        id: z.id,
+        x: z.x,
+        z: z.z,
+        owner: z.owner,
+        progress: +z.progress.toFixed(2),
+      })),
+      radarPings: radarPings
+        .filter((rp) => (rp.roomCode || 'PUBLIC') === rc)
+        .map((rp) => ({ id: rp.id, x: rp.x, z: rp.z, team: rp.team })),
+      grenades: grenades
+        .filter((gr) => (gr.roomCode || 'PUBLIC') === rc)
+        .map((gr) => ({ id: gr.id, kind: gr.kind, x: +gr.x.toFixed(2), y: +gr.y.toFixed(2), z: +gr.z.toFixed(2) })),
+      timeLeft: Math.ceil(matchState.timeLeft),
+      botCount: matchState.botCount,
+      players: allPlayers
+        .filter((p) => (p.roomCode || 'PUBLIC') === rc)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          color: p.color,
+          characterId: p.characterId,
+          team: p.team,
+          isBot: p.isBot,
+          x: +p.x.toFixed(3),
+          y: +p.y.toFixed(3),
+          z: +p.z.toFixed(3),
+          yaw: +p.yaw.toFixed(3),
+          pitch: +p.pitch.toFixed(3),
+          hp: Math.round(p.hp),
+          maxHp: p.maxHp,
+          shield: Math.round(p.shield),
+          maxShield: p.maxShield,
+          alive: p.alive,
+          crouching: !!p.crouching,
+          stance: p.stance || 'stand',
+          lean: p.lean || 0,
+          grounded: !!p.grounded,
+          weapon: p.weapon,
+          kills: p.kills,
+          deaths: p.deaths,
+        })),
+      projectiles: projectiles.map((pr) => ({
+        id: pr.id,
+        x: +pr.x.toFixed(2),
+        y: +pr.y.toFixed(2),
+        z: +pr.z.toFixed(2),
+      })),
+      pickups: pickups.map((pk) => ({ id: pk.id, active: pk.active })),
+    });
+  }
 }, TICK_MS);
 
 const wss = new WebSocketServer({ server });
@@ -1499,6 +1511,7 @@ wss.on('connection', (ws) => {
           id: `g_${nextGrenadeId++}`,
           kind: cfg.id,
           ownerId: player.id,
+          roomCode: player.roomCode || 'PUBLIC',
           x: Number(msg.origin[0]) || player.x,
           y: Number(msg.origin[1]) || player.y + 1.4,
           z: Number(msg.origin[2]) || player.z,
