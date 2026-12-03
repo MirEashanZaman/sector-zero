@@ -90,9 +90,40 @@ export const WEAPONS = {
     penetrationMult: 0,
     ejectsCasing: false,
   },
+  pistol: {
+    id: 'pistol',
+    slot: 4,
+    name: 'M19 SIDEARM',
+    type: 'hitscan',
+    damage: 28,
+    headMult: 2.1,
+    limbMult: 0.85,
+    falloffStart: 16,
+    falloffEnd: 38,
+    falloffFloor: 0.58,
+    fireRate: 6.5,
+    magSize: 15,
+    reloadTime: 1.15,
+    spreadBase: 0.0025,
+    spreadPerShot: 0.004,
+    spreadMax: 0.028,
+    spreadMoveBonus: 0.008,
+    recoilPitch: 0.016,
+    recoilYawPattern: [0.0, 0.002, -0.002, 0.003, -0.003],
+    recoilDecayRate: 11.0,
+    adsFovFactor: 0.86,
+    range: 95,
+    color: 0xffd599,
+    tracerSpeed: 220,
+    trauma: 0.11,
+    penetrationMult: 0.35,
+    ejectsCasing: true,
+  },
 };
 
-export const WEAPON_ORDER = ['pulse', 'rail', 'plasma'];
+export const WEAPON_ORDER = ['pulse', 'rail', 'plasma', 'pistol'];
+export const PRIMARY_WEAPONS = ['pulse', 'rail', 'plasma'];
+export const SECONDARY_WEAPONS = ['pistol', 'pulse', 'plasma'];
 
 export function computeDamageWithFalloff(weapon, distance, zone = 'body') {
   let mult = 1.0;
