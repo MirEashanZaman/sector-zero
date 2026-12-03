@@ -144,7 +144,18 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const ext = path.extname(resolved);
-    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    const isStaticAsset = urlPath.startsWith('/assets/') || urlPath.startsWith('/vendor/');
+    const cacheControl = isStaticAsset ? 'public, max-age=86400' : 'no-cache';
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': cacheControl,
+      'Content-Length': data.length,
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
     res.end(data);
   });
 });
@@ -1605,10 +1616,39 @@ wss.on('connection', (ws) => {
     }
   });
 
+  ws.isAlive = true;
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
   ws.on('close', () => {
     players.delete(player.id);
   });
 });
+
+const heartbeatTimer = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    try {
+      ws.ping();
+    } catch {}
+  }
+}, 30000);
+
+function shutdownGracefully() {
+  clearInterval(heartbeatTimer);
+  wss.close(() => {
+    server.close(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+
+process.on('SIGTERM', shutdownGracefully);
+process.on('SIGINT', shutdownGracefully);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`SECTOR ZERO PvP server running at http://localhost:${PORT}`);
