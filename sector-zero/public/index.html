@@ -79,6 +79,13 @@
       <div class="reload-track"><div id="reload-bar"></div></div>
     </div>
 
+    <div id="bomb-banner" class="hidden">
+      <div id="bomb-banner-text">HOLD [B] TO PLANT</div>
+      <div id="bomb-progress-wrap" class="hidden">
+        <div class="reload-track"><div id="bomb-progress-bar"></div></div>
+      </div>
+    </div>
+
     <div id="respawn-banner" class="hidden">
       <h2>ELIMINATED</h2>
       <p>Respawning in 3 seconds...</p>
@@ -191,9 +198,26 @@
         <label for="game-mode">GAME MODE</label>
         <select id="game-mode" class="lobby-select">
           <option value="tdm" selected>TEAM DEATHMATCH (ALPHA vs BRAVO)</option>
+          <option value="snd">SEARCH &amp; DESTROY (BOMB PLANT / DEFUSE)</option>
           <option value="domination">DOMINATION (CAPTURE A / B / C)</option>
           <option value="ffa">FREE-FOR-ALL</option>
         </select>
+      </div>
+
+      <div class="form-group">
+        <label>LOADOUT (PRIMARY / SECONDARY)</label>
+        <div class="gunsmith-grid">
+          <select id="loadout-primary" class="lobby-select">
+            <option value="pulse" selected>Primary: M4A1 Carbine</option>
+            <option value="rail">Primary: M24 Marksman</option>
+            <option value="plasma">Primary: M32 Launcher</option>
+          </select>
+          <select id="loadout-secondary" class="lobby-select">
+            <option value="pistol" selected>Secondary: M19 Sidearm</option>
+            <option value="plasma">Secondary: M32 Launcher</option>
+            <option value="pulse">Secondary: M4A1 Carbine</option>
+          </select>
+        </div>
       </div>
 
       <div class="form-group">
@@ -233,6 +257,7 @@
         <div><kbd>C / Z</kbd> Crouch / Prone</div>
         <div><kbd>Q / E</kbd> Lean Left / Right</div>
         <div><kbd>G / T / F</kbd> Frag / Smoke / Flash</div>
+        <div><kbd>B</kbd> Plant / Defuse (S&amp;D)</div>
         <div><kbd>LMB</kbd> Fire</div>
         <div><kbd>RMB</kbd> Zoom / ADS</div>
         <div><kbd>1 2 3</kbd> Weapons</div>
