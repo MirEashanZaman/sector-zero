@@ -616,6 +616,10 @@ class SoundEngine {
   playExplosion(posArr = null, occluded = false) {
     if (!this._ready()) return;
     const dest = posArr ? this._createTargetBus(posArr, occluded, 0.85) : this.sfxBus;
+    if (this.sampleBuffers.has('frag_explode')) {
+      this._playSampleBuffer('frag_explode', dest, 0.92, 0.95 + Math.random() * 0.1);
+      return;
+    }
 
     this._noiseBurst(dest, 0.055, 2200, 0.65, 0.5, 'lowpass');
 
@@ -657,6 +661,10 @@ class SoundEngine {
 
   playReload() {
     if (!this._ready()) return;
+    if (this.sampleBuffers.has('reload')) {
+      this._playSampleBuffer('reload', this.sfxBus, 0.78, 1.0);
+      return;
+    }
 
     this._tone(this.sfxBus, 'square', 680, 320, 0.04, 0.24);
     this._noiseBurst(this.sfxBus, 0.04, 2400, 0.22, 1.2);
