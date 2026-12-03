@@ -318,9 +318,6 @@ export class ArenaVFX {
     this.spawnImpactSparks(posArr, 0xffc168, 20);
   }
 
-  // Adding/removing a PointLight changes the scene's light count, which makes
-  // three.js recompile every material — a visible hitch on weaker GPUs (and it
-  // happened on every plasma hit). A small permanent pool removes that stall.
   _acquireLight() {
     if (this._lightPool.length === 0) {
       for (let i = 0; i < 2; i++) {
@@ -333,6 +330,50 @@ export class ArenaVFX {
     const light = this._lightPool[this._lightCursor % this._lightPool.length];
     this._lightCursor += 1;
     return light;
+  }
+
+  spawnSmokeCloud(posArr, duration = 10.5, radius = 5.0) {
+    const puffs = 14;
+    for (let i = 0; i < puffs; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this._smokeTex,
+        color: 0xc2beb6,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      });
+      mat.rotation = Math.random() * Math.PI * 2;
+      const sp = new THREE.Sprite(mat);
+      const a = (i / puffs) * Math.PI * 2 + Math.random() * 0.4;
+      const r = Math.random() * radius * 0.52;
+      sp.position.set(
+        posArr[0] + Math.cos(a) * r,
+        Math.max(0.8, posArr[1] + 0.6 + Math.random() * 2.1),
+        posArr[2] + Math.sin(a) * r
+      );
+      const s = 2.6 + Math.random() * 1.9;
+      sp.scale.set(s, s, 1);
+      this.scene.add(sp);
+      const life = duration * (0.85 + Math.random() * 0.2);
+      this.smokePuffs.push({
+        sprite: sp,
+        vx: (Math.random() - 0.5) * 0.14,
+        vy: 0.05 + Math.random() * 0.06,
+        vz: (Math.random() - 0.5) * 0.14,
+        grow: 0.22,
+        ttl: life,
+        maxTtl: life,
+      });
+    }
+  }
+
+  spawnFlashBurst(posArr) {
+    const flashLight = this._acquireLight();
+    flashLight.position.set(posArr[0], posArr[1] + 0.4, posArr[2]);
+    const peak = this.reduceFlashing ? 14 : 46;
+    flashLight.intensity = peak;
+    this.lights.push({ light: flashLight, ttl: 0.22, maxTtl: 0.22, peak });
+    this.spawnImpactSparks(posArr, 0xffffff, 12);
   }
 
   spawnDamageNumber(posArr, amount, isHeadshot) {
