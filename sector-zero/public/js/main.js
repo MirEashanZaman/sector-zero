@@ -34,6 +34,7 @@ import { createViewmodelRig } from './viewmodel.js';
 import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
 import { HUDController } from './hud.js';
 import { sound } from './audio.js';
+import { QUALITY_BUDGETS } from '/shared/device-tiers.js';
 import {
   InputManager,
   requestMobileFullscreenLandscape,
@@ -43,7 +44,14 @@ import { TouchLayoutManager } from './touch-layout.js';
 import { MinimapRadar } from './minimap.js';
 
 const canvas = document.getElementById('game-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const isLowEndMobile =
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') &&
+  ((navigator.deviceMemory || 4) <= 4 || (navigator.hardwareConcurrency || 4) <= 4);
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: !isLowEndMobile,
+  powerPreference: 'high-performance',
+});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
@@ -56,80 +64,120 @@ const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-const composer = new EffectComposer(renderer);
-const renderPass = new RenderPass(scene, camera);
-const gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
-gtaoPass.output = GTAOPass.OUTPUT.Default;
-gtaoPass.updateGtaoMaterial({
-  radius: 0.42,
-  distanceExponent: 1.4,
-  thickness: 1.0,
-  scale: 1.1,
-  samples: 8,
+let composer = null;
+let gtaoPass = null;
+let bloomPass = null;
+let filmicGradePass = null;
+let gtaoDesired = false;
+let contextLost = false;
+
+function ensurePostFx() {
+  if (composer) return;
+  composer = new EffectComposer(renderer);
+  const renderPass = new RenderPass(scene, camera);
+  gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+  gtaoPass.output = GTAOPass.OUTPUT.Default;
+  gtaoPass.updateGtaoMaterial({
+    radius: 0.42,
+    distanceExponent: 1.4,
+    thickness: 1.0,
+    scale: 1.1,
+    samples: 8,
+  });
+  gtaoPass.blendIntensity = 0.58;
+  gtaoPass.enabled = gtaoDesired;
+
+  bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
+    0.16,
+    0.34,
+    1.05
+  );
+
+  filmicGradePass = new ShaderPass({
+    uniforms: {
+      tDiffuse: { value: null },
+      uTime: { value: 0 },
+      uChromatic: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform float uTime;
+      uniform float uChromatic;
+      varying vec2 vUv;
+
+      float rand(vec2 co) {
+        return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+      }
+
+      void main() {
+        vec2 centered = vUv - 0.5;
+        float dist = length(centered);
+        vec2 offset = centered * (0.002 + uChromatic * 0.012);
+        float r = texture2D(tDiffuse, vUv + offset).r;
+        float g = texture2D(tDiffuse, vUv).g;
+        float b = texture2D(tDiffuse, vUv - offset).b;
+        vec3 col = vec3(r, g, b);
+
+        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(vec3(luma), col, 0.9);
+        col = col * vec3(1.01, 1.0, 0.98);
+
+        float vig = smoothstep(0.92, 0.34, dist);
+        col *= mix(0.76, 1.0, vig);
+
+        float grain = (rand(vUv * 512.0 + fract(uTime)) - 0.5) * 0.018;
+        col += grain;
+
+        gl_FragColor = vec4(max(col, 0.0), 1.0);
+      }
+    `,
+  });
+
+  const outputPass = new OutputPass();
+  composer.addPass(renderPass);
+  composer.addPass(gtaoPass);
+  composer.addPass(bloomPass);
+  composer.addPass(filmicGradePass);
+  composer.addPass(outputPass);
+  composer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function resizePostFx() {
+  if (!composer) return;
+  composer.setSize(window.innerWidth, window.innerHeight);
+  gtaoPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+  bloomPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+}
+
+function renderFrame() {
+  if (settings.bloomEnabled || gtaoDesired) {
+    ensurePostFx();
+    gtaoPass.enabled = gtaoDesired;
+    filmicGradePass.uniforms.uTime.value = elapsed;
+    filmicGradePass.uniforms.uChromatic.value = Math.min(1, shake.trauma * 1.1);
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
+}
+
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  contextLost = true;
 });
-gtaoPass.blendIntensity = 0.58;
-gtaoPass.enabled = false;
 
-const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-  0.16,
-  0.34,
-  1.05
-);
-
-const filmicGradePass = new ShaderPass({
-  uniforms: {
-    tDiffuse: { value: null },
-    uTime: { value: 0 },
-    uChromatic: { value: 0 },
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    uniform sampler2D tDiffuse;
-    uniform float uTime;
-    uniform float uChromatic;
-    varying vec2 vUv;
-
-    float rand(vec2 co) {
-      return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
-    }
-
-    void main() {
-      vec2 centered = vUv - 0.5;
-      float dist = length(centered);
-      vec2 offset = centered * (0.002 + uChromatic * 0.012);
-      float r = texture2D(tDiffuse, vUv + offset).r;
-      float g = texture2D(tDiffuse, vUv).g;
-      float b = texture2D(tDiffuse, vUv - offset).b;
-      vec3 col = vec3(r, g, b);
-
-      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(luma), col, 0.9);
-      col = col * vec3(1.01, 1.0, 0.98);
-
-      float vig = smoothstep(0.92, 0.34, dist);
-      col *= mix(0.76, 1.0, vig);
-
-      float grain = (rand(vUv * 512.0 + fract(uTime)) - 0.5) * 0.018;
-      col += grain;
-
-      gl_FragColor = vec4(max(col, 0.0), 1.0);
-    }
-  `,
+canvas.addEventListener('webglcontextrestored', () => {
+  contextLost = false;
+  applyQualityPreset(settings.quality);
 });
-
-const outputPass = new OutputPass();
-composer.addPass(renderPass);
-composer.addPass(gtaoPass);
-composer.addPass(bloomPass);
-composer.addPass(filmicGradePass);
-composer.addPass(outputPass);
 
 Object.assign(window, { renderer, scene, sound });
 
@@ -137,9 +185,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
-  gtaoPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
-  bloomPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+  resizePostFx();
 });
 
 const arenaView = buildArenaScene(scene, renderer);
@@ -164,52 +210,25 @@ const detectedTier = detectHardwareTier(renderer.getContext());
 function applyQualityPreset(level) {
   settings.quality = level;
   const effective = level === 'auto' ? detectedTier : level;
-  if (effective === 'low') {
-    dynScaleMax = 0.78;
-    dynScaleMin = 0.48;
-    dynScale = 0.65;
-    renderer.setPixelRatio(dynScale);
-    renderer.shadowMap.enabled = false;
-    arenaView.setShadowEnabled(false);
-    arenaView.setIblEnabled(false);
-    arenaView.setDustVisible(false);
-    gtaoPass.enabled = false;
-    settings.bloomEnabled = false;
-    camera.far = 135;
-    vfx.setQualityScale(0.4);
-  } else if (effective === 'high') {
-    dynScaleMax = Math.min(window.devicePixelRatio, 1.5);
-    dynScaleMin = 0.85;
-    dynScale = dynScaleMax;
-    renderer.setPixelRatio(dynScale);
-    renderer.shadowMap.enabled = true;
-    arenaView.setShadowMapSize(2048);
-    arenaView.setShadowEnabled(true);
-    arenaView.setIblEnabled(true);
-    arenaView.setDustVisible(true);
-    gtaoPass.enabled = true;
-    settings.bloomEnabled = true;
-    camera.far = 240;
-    vfx.setQualityScale(1.0);
-  } else {
-    dynScaleMax = Math.min(window.devicePixelRatio, 1.0);
-    dynScaleMin = 0.62;
-    dynScale = dynScaleMax;
-    renderer.setPixelRatio(dynScale);
-    renderer.shadowMap.enabled = true;
-    arenaView.setShadowMapSize(1024);
-    arenaView.setShadowEnabled(true);
-    arenaView.setIblEnabled(true);
-    arenaView.setDustVisible(true);
-    gtaoPass.enabled = false;
-    settings.bloomEnabled = false;
-    camera.far = 185;
-    vfx.setQualityScale(0.75);
-  }
+  const budget = QUALITY_BUDGETS[effective] || QUALITY_BUDGETS.medium;
+  dynScaleMax = Math.min(window.devicePixelRatio, budget.pixelRatioMax);
+  dynScaleMin = budget.pixelRatioMin;
+  dynScale = Math.min(window.devicePixelRatio, budget.pixelRatioDefault);
+  renderer.setPixelRatio(dynScale);
+  renderer.shadowMap.enabled = budget.shadows;
+  if (budget.shadows) arenaView.setShadowMapSize(budget.shadowMapSize);
+  arenaView.setShadowEnabled(budget.shadows);
+  arenaView.setIblEnabled(budget.ibl);
+  arenaView.setDustVisible(budget.dust);
+  gtaoDesired = budget.gtao;
+  if (gtaoPass) gtaoPass.enabled = gtaoDesired;
+  settings.bloomEnabled = budget.bloom;
+  camera.far = budget.cameraFar;
+  vfx.setQualityScale(budget.vfxScale);
   camera.updateProjectionMatrix();
   if (hud.el.bloomCheck) hud.el.bloomCheck.checked = settings.bloomEnabled;
   renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
+  resizePostFx();
 }
 
 let dynScaleMax = Math.min(window.devicePixelRatio, 1.0);
@@ -229,7 +248,8 @@ function applyAutoLevel(level) {
   qualityCooldown = 3;
   applyQualityPreset(settings.quality);
   if (level >= 1) {
-    gtaoPass.enabled = false;
+    gtaoDesired = false;
+    if (gtaoPass) gtaoPass.enabled = false;
     settings.bloomEnabled = false;
     vfx.setQualityScale(0.75);
     if (hud.el.bloomCheck) hud.el.bloomCheck.checked = false;
@@ -248,7 +268,7 @@ function applyAutoLevel(level) {
     dynScale = Math.max(0.48, +(dynScaleMin - 0.1).toFixed(2));
     renderer.setPixelRatio(dynScale);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    composer.setSize(window.innerWidth, window.innerHeight);
+    resizePostFx();
   }
 }
 
@@ -256,7 +276,7 @@ function setDynScale(next) {
   dynScale = next;
   renderer.setPixelRatio(dynScale);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  if (settings.bloomEnabled) composer.setSize(window.innerWidth, window.innerHeight);
+  resizePostFx();
 }
 
 window.__szQuality = () => ({
@@ -1455,6 +1475,7 @@ function fireCurrentWeapon(shotIndex) {
 }
 
 renderer.setAnimationLoop(() => {
+  if (document.hidden || contextLost) return;
   timer.update();
   const dt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
   const isPausedScreen = hud.currentScreen() === 'pause' || touchLayout.editing;
@@ -1490,11 +1511,7 @@ renderer.setAnimationLoop(() => {
   }
 
   if (isPausedScreen) {
-    if (settings.bloomEnabled) {
-      composer.render();
-    } else {
-      renderer.render(scene, camera);
-    }
+    renderFrame();
     return;
   }
 
@@ -1911,12 +1928,9 @@ renderer.setAnimationLoop(() => {
     lastFps = avgFps;
     fpsFrames = 0;
     fpsAccum = 0;
-    // A clean, fast window is our best evidence of the panel's real ceiling.
     if (samples >= 20 && avgFps < 480 && avgFps > displayHz) displayHz = avgFps;
 
     if (qualityCooldown <= 0) {
-      // Smooth means "no missed frames", not "literally the panel rate": allow
-      // ~1.5 ms of slack per frame. 60 Hz -> ~55 fps, 360 Hz -> ~234 fps.
       const smoothTarget = 1000 / (1000 / displayHz + 1.5);
       if (avgFps < smoothTarget) {
         goodWindows = 0;
@@ -1926,8 +1940,6 @@ renderer.setAnimationLoop(() => {
           setDynScale(Math.max(dynScaleMin, Number((dynScale - 0.08).toFixed(2))));
         }
       } else if (avgFps > displayHz * 0.98) {
-        // Several quiet windows in a row before giving quality back, so the
-        // scaler cannot flip-flop (each flip costs a shader recompile).
         goodWindows += 1;
         if (goodWindows >= 6) {
           goodWindows = 0;
@@ -1943,12 +1955,5 @@ renderer.setAnimationLoop(() => {
     }
   }
 
-  filmicGradePass.uniforms.uTime.value = elapsed;
-  filmicGradePass.uniforms.uChromatic.value = Math.min(1, shake.trauma * 1.1);
-
-  if (settings.bloomEnabled) {
-    composer.render();
-  } else {
-    renderer.render(scene, camera);
-  }
+  renderFrame();
 });
