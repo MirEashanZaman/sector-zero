@@ -17,6 +17,7 @@ import {
 import {
   preloadSoldierTemplates,
   getCachedSoldierGltf,
+  loadSoldierGltf,
   cloneNormalizedSoldier,
   applyExternalPbrMaps,
   loadOptionalPropGltf,
@@ -960,7 +961,19 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
     currentAction = next;
   }
 
-  return {
+  let activeRig = null;
+  let rigCurrentAction = null;
+
+  function transitionRigLive(clipName, duration = 0.16) {
+    if (!activeRig) return;
+    const next = activeRig.actions[clipName] || activeRig.actions.Idle;
+    if (!next || next === rigCurrentAction) return;
+    next.reset().play();
+    if (rigCurrentAction) rigCurrentAction.crossFadeTo(next, duration, false);
+    rigCurrentAction = next;
+  }
+
+  const avatarObj = {
     root,
     characterId,
     mixer,
@@ -974,6 +987,31 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
       hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
     },
     updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0 }) {
+      if (activeRig) {
+        if (!alive) transitionRigLive('Death', 0.12);
+        else if (!grounded) transitionRigLive('Jump', 0.12);
+        else if (stance === 'prone') transitionRigLive(activeRig.actions.Prone ? 'Prone' : 'Crouch', 0.18);
+        else if (crouching || stance === 'crouch') transitionRigLive('Crouch', 0.14);
+        else if (speed > 1.2) transitionRigLive('Run', 0.14);
+        else transitionRigLive('Idle', 0.2);
+
+        if (activeRig.actions.Run) {
+          activeRig.actions.Run.timeScale = Math.max(0.7, Math.min(1.5, speed / 7.5));
+        }
+        activeRig.mixer.update(dt);
+        if (alive) {
+          const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
+          if (activeRig.bones.spine) {
+            activeRig.bones.spine.rotation.x += clampedPitch * 0.45;
+            activeRig.bones.spine.rotation.z += -lean * 0.25;
+          }
+          if (activeRig.bones.head) {
+            activeRig.bones.head.rotation.x += clampedPitch * 0.55;
+          }
+        }
+        return;
+      }
+
       if (!alive) transitionTo('Death', 0.12);
       else if (!grounded) transitionTo('Jump', 0.12);
       else if (stance === 'prone') transitionTo('Prone', 0.18);
@@ -991,4 +1029,17 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
       hpFill.quaternion.copy(camera.quaternion);
     },
   };
+
+  loadSoldierGltf(characterId).then((gltf) => {
+    if (!gltf) return;
+    const rigged = cloneNormalizedSoldier(gltf, 1.85);
+    root.remove(pelvis);
+    root.add(rigged.root);
+    activeRig = rigged;
+    rigCurrentAction = rigged.actions.Idle || Object.values(rigged.actions)[0] || null;
+    rigCurrentAction?.play();
+    avatarObj.mixer = rigged.mixer;
+  });
+
+  return avatarObj;
 }
