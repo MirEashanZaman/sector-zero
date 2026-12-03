@@ -159,3 +159,81 @@ export function computeTTK(hp, dmgPerShot, fireRate) {
   const shots = Math.ceil(hp / dmgPerShot);
   return { shots, ttk: (shots - 1) / fireRate };
 }
+
+export const ATTACHMENTS = {
+  optics: {
+    iron: { id: 'iron', label: 'Iron / Default', adsFovMult: 1.0, spreadMult: 1.0 },
+    reddot: { id: 'reddot', label: 'Red Dot Reflex', adsFovMult: 0.92, spreadMult: 0.9 },
+    acog4x: { id: 'acog4x', label: '4x ACOG Optic', adsFovMult: 0.62, spreadMult: 0.78 },
+  },
+  muzzles: {
+    none: { id: 'none', label: 'Standard Muzzle', suppressed: false, recoilMult: 1.0, falloffMult: 1.0 },
+    suppressor: { id: 'suppressor', label: 'Suppressor', suppressed: true, recoilMult: 0.88, falloffMult: 0.92 },
+  },
+  underbarrels: {
+    none: { id: 'none', label: 'None', recoilMult: 1.0, spreadMult: 1.0 },
+    grip: { id: 'grip', label: 'Vertical Foregrip', recoilMult: 0.72, spreadMult: 0.82 },
+  },
+  mags: {
+    standard: { id: 'standard', label: 'Standard Mag', magMult: 1.0, reloadMult: 1.0 },
+    extended: { id: 'extended', label: 'Extended Mag', magMult: 1.5, reloadMult: 1.12 },
+  },
+};
+
+export function applyAttachments(weapon, att = {}) {
+  const optic = ATTACHMENTS.optics[att.optic] || ATTACHMENTS.optics.iron;
+  const muzzle = ATTACHMENTS.muzzles[att.muzzle] || ATTACHMENTS.muzzles.none;
+  const under = ATTACHMENTS.underbarrels[att.underbarrel] || ATTACHMENTS.underbarrels.none;
+  const mag = ATTACHMENTS.mags[att.mag] || ATTACHMENTS.mags.standard;
+  const recoilMult = muzzle.recoilMult * under.recoilMult;
+  const spreadMult = optic.spreadMult * under.spreadMult;
+  return {
+    ...weapon,
+    magSize: Math.round(weapon.magSize * mag.magMult),
+    reloadTime: +(weapon.reloadTime * mag.reloadMult).toFixed(2),
+    recoilPitch: weapon.recoilPitch * recoilMult,
+    recoilYawPattern: weapon.recoilYawPattern.map((v) => v * recoilMult),
+    spreadBase: weapon.spreadBase * spreadMult,
+    spreadPerShot: weapon.spreadPerShot * spreadMult,
+    spreadMax: weapon.spreadMax * spreadMult,
+    adsFovFactor: Math.max(0.32, weapon.adsFovFactor * optic.adsFovMult),
+    falloffStart: weapon.falloffStart * muzzle.falloffMult,
+    falloffEnd: weapon.falloffEnd * muzzle.falloffMult,
+    suppressed: muzzle.suppressed,
+    hasScopeOverlay: weapon.id === 'rail' || att.optic === 'acog4x',
+  };
+}
+
+export const EQUIPMENT = {
+  frag: {
+    id: 'frag',
+    name: 'M67 FRAG',
+    fuseSec: 2.6,
+    throwSpeed: 19,
+    gravity: 16,
+    splashDamage: 120,
+    splashRadius: 6.2,
+    knockback: 13.5,
+    startCount: 2,
+  },
+  smoke: {
+    id: 'smoke',
+    name: 'M18 SMOKE',
+    fuseSec: 1.4,
+    throwSpeed: 17,
+    gravity: 16,
+    durationSec: 10.5,
+    radius: 5.0,
+    startCount: 1,
+  },
+  flash: {
+    id: 'flash',
+    name: 'M84 FLASH',
+    fuseSec: 1.5,
+    throwSpeed: 18,
+    gravity: 16,
+    radius: 9.5,
+    blindDurationSec: 2.6,
+    startCount: 1,
+  },
+};
