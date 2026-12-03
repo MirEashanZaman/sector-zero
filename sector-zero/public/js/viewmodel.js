@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createGunmetalPBR, createTacticalFabricPBR } from './pbr-materials.js';
+import { loadOptionalWeaponGltf } from './asset-pipeline.js';
 
 function makeMuzzleFlashTexture() {
   const size = 128;
@@ -197,9 +198,16 @@ export function createViewmodelRig(camera) {
   pistol.add(piSlide, piFrame, piGrip, piBarrel, piSightF);
 
   const models = { pulse, rail, plasma, pistol };
-  for (const m of Object.values(models)) {
+  const weaponMixers = new Map();
+  for (const [k, m] of Object.entries(models)) {
     m.visible = false;
     pivot.add(m);
+    loadOptionalWeaponGltf(k).then((loaded) => {
+      if (!loaded) return;
+      while (m.children.length > 0) m.remove(m.children[0]);
+      m.add(loaded.root);
+      weaponMixers.set(k, loaded);
+    });
   }
   pulse.visible = true;
 
@@ -335,6 +343,11 @@ export function createViewmodelRig(camera) {
         -swayX * 1.55 + slideBlend * 0.26,
         reloadTilt * 0.32 + strafeRoll + slideRoll
       );
+
+      const activeRig = weaponMixers.get(activeWeapon);
+      if (activeRig) {
+        activeRig.mixer.update(dt);
+      }
 
       if (flashTimer > 0) {
         flashTimer = Math.max(0, flashTimer - dt);
