@@ -133,8 +133,11 @@ export class ArenaVFX {
     tracerGeom.rotateX(Math.PI / 2);
     this._tracerGeom = tracerGeom;
     this._tracerPool = [];
+    this._shockwavePool = [];
     this._lightPool = [];
     this._lightCursor = 0;
+    this._tmpA = new THREE.Vector3();
+    this._tmpB = new THREE.Vector3();
     this._ringGeom = new THREE.SphereGeometry(1, 16, 12);
     this._decalGeom = new THREE.PlaneGeometry(0.24, 0.24);
     this._casingGeom = new THREE.CylinderGeometry(0.008, 0.008, 0.038, 6);
@@ -184,8 +187,8 @@ export class ArenaVFX {
   }
 
   spawnTracer(startArr, endArr, colorHex, thick = false) {
-    const start = new THREE.Vector3(...startArr);
-    const end = new THREE.Vector3(...endArr);
+    const start = this._tmpA.set(startArr[0], startArr[1], startArr[2]);
+    const end = this._tmpB.set(endArr[0], endArr[1], endArr[2]);
     const dist = start.distanceTo(end);
     if (dist < 0.05) return;
 
@@ -298,16 +301,23 @@ export class ArenaVFX {
   }
 
   spawnExplosion(posArr, radius = 4.5) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xffb35c,
-      transparent: true,
-      opacity: this.reduceFlashing ? 0.22 : 0.48,
-      depthWrite: false,
-    });
-    const sphere = new THREE.Mesh(this._ringGeom, mat);
+    let sphere = this._shockwavePool.pop();
+    if (!sphere) {
+      sphere = new THREE.Mesh(
+        this._ringGeom,
+        new THREE.MeshBasicMaterial({
+          color: 0xffb35c,
+          transparent: true,
+          opacity: 0.48,
+          depthWrite: false,
+        })
+      );
+      this.scene.add(sphere);
+    }
+    sphere.material.opacity = this.reduceFlashing ? 0.22 : 0.48;
     sphere.position.set(posArr[0], posArr[1], posArr[2]);
     sphere.scale.setScalar(0.35);
-    this.scene.add(sphere);
+    sphere.visible = true;
     this.shockwaves.push({
       mesh: sphere,
       targetRadius: radius * 0.72,
@@ -315,11 +325,13 @@ export class ArenaVFX {
       maxTtl: 0.24,
     });
 
-    const flashLight = this._acquireLight();
-    flashLight.position.set(posArr[0], posArr[1] + 0.5, posArr[2]);
-    const peak = this.reduceFlashing ? 12 : 34;
-    flashLight.intensity = peak;
-    this.lights.push({ light: flashLight, ttl: 0.22, maxTtl: 0.22, peak });
+    if (this.qualityScale > 0.5) {
+      const flashLight = this._acquireLight();
+      flashLight.position.set(posArr[0], posArr[1] + 0.5, posArr[2]);
+      const peak = this.reduceFlashing ? 12 : 34;
+      flashLight.intensity = peak;
+      this.lights.push({ light: flashLight, ttl: 0.22, maxTtl: 0.22, peak });
+    }
 
     this.spawnSmokePuff(posArr, 8, 1.5, 0x383633);
     this.spawnImpactSparks(posArr, 0xffc168, 20);
@@ -340,7 +352,7 @@ export class ArenaVFX {
   }
 
   spawnSmokeCloud(posArr, duration = 10.5, radius = 5.0) {
-    const puffs = 14;
+    const puffs = Math.max(6, Math.round(14 * this.qualityScale));
     for (let i = 0; i < puffs; i++) {
       const mat = new THREE.SpriteMaterial({
         map: this._smokeTex,
@@ -511,8 +523,8 @@ export class ArenaVFX {
       const sw = this.shockwaves[i];
       sw.ttl -= dt;
       if (sw.ttl <= 0) {
-        this.scene.remove(sw.mesh);
-        sw.mesh.material.dispose();
+        sw.mesh.visible = false;
+        this._shockwavePool.push(sw.mesh);
         this.shockwaves.splice(i, 1);
       } else {
         const progress = 1 - sw.ttl / sw.maxTtl;
