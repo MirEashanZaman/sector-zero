@@ -14,6 +14,12 @@ import {
   createPanelPBR,
   createTacticalFabricPBR,
 } from './pbr-materials.js';
+import {
+  preloadSoldierTemplates,
+  getCachedSoldierGltf,
+  cloneNormalizedSoldier,
+  applyExternalPbrMaps,
+} from './asset-pipeline.js';
 
 let sharedGltfLoader = null;
 export function getSharedGltfLoader(renderer = null) {
@@ -132,6 +138,7 @@ function mergeStaticGroupByMaterial(group) {
 export function buildArenaScene(scene, renderer) {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   getSharedGltfLoader(renderer);
+  preloadSoldierTemplates(renderer);
 
   createAtmosphericEnvironment(renderer, scene, '/assets/env/sky.hdr');
   scene.fog = new THREE.FogExp2(0x787c7e, 0.0085);
@@ -156,6 +163,7 @@ export function buildArenaScene(scene, renderer) {
   scene.add(sun);
 
   const floorMat = createConcreteFloorPBR(14, 14, maxAniso);
+  applyExternalPbrMaps(floorMat, '/assets/textures/ground', 14, 14, maxAniso);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(ARENA_HALF * 2, ARENA_HALF * 2),
     floorMat
@@ -173,6 +181,7 @@ export function buildArenaScene(scene, renderer) {
     bridge: createPanelPBR({ baseHex: '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso }),
     ramp: createPanelPBR({ baseHex: '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso }),
   };
+  applyExternalPbrMaps(materials.wall, '/assets/textures/wall', 2, 1, maxAniso);
 
   const darkSteelMat = createGunmetalPBR('#2a2d30', maxAniso);
   const rustSteelMat = new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.78, metalness: 0.65 });
@@ -544,7 +553,19 @@ function buildOperatorAnimationClips() {
     new THREE.NumberKeyframeTrack('LegR.rotation[x]', [0, 0.4], [0.32, 0.32]),
   ]);
 
-  return { Idle: idle, Run: run, Crouch: crouch, Jump: jump };
+  const prone = new THREE.AnimationClip('Prone', 0.5, [
+    new THREE.NumberKeyframeTrack('Pelvis.position[y]', [0, 0.5], [0.24, 0.24]),
+    new THREE.NumberKeyframeTrack('Torso.rotation[x]', [0, 0.5], [1.35, 1.35]),
+    new THREE.NumberKeyframeTrack('LegL.rotation[x]', [0, 0.5], [1.45, 1.45]),
+    new THREE.NumberKeyframeTrack('LegR.rotation[x]', [0, 0.5], [1.45, 1.45]),
+  ]);
+
+  const death = new THREE.AnimationClip('Death', 0.55, [
+    new THREE.NumberKeyframeTrack('Pelvis.position[y]', [0, 0.55], [0.9, 0.18]),
+    new THREE.NumberKeyframeTrack('Pelvis.rotation[x]', [0, 0.55], [0, -1.48]),
+  ]);
+
+  return { Idle: idle, Run: run, Crouch: crouch, Prone: prone, Jump: jump, Death: death };
 }
 
 const OPERATOR_CLIPS = buildOperatorAnimationClips();
@@ -584,6 +605,86 @@ function getKitMaterials(characterId) {
 
 export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   const root = new THREE.Group();
+  const gltfTemplate = getCachedSoldierGltf(characterId);
+  if (gltfTemplate) {
+    const rigged = cloneNormalizedSoldier(gltfTemplate, 1.85);
+    root.add(rigged.root);
+
+    const nameplate = makeNameSprite(name);
+    nameplate.position.set(0, 2.18, 0);
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.68, 0.045),
+      new THREE.MeshBasicMaterial({ color: 0x16181a, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+    );
+    hpBg.position.set(0, 2.02, 0);
+    const hpFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.66, 0.032),
+      new THREE.MeshBasicMaterial({ color: 0xd6d2c6, side: THREE.DoubleSide })
+    );
+    hpFill.position.set(0, 2.02, 0.008);
+    root.add(nameplate, hpBg, hpFill);
+
+    let currentAction = rigged.actions.Idle || Object.values(rigged.actions)[0] || null;
+    currentAction?.play();
+
+    function transitionRig(clipName, duration = 0.16) {
+      const next = rigged.actions[clipName] || rigged.actions.Idle;
+      if (!next || next === currentAction) return;
+      next.reset().play();
+      if (currentAction) currentAction.crossFadeTo(next, duration, false);
+      currentAction = next;
+    }
+
+    return {
+      root,
+      characterId,
+      mixer: rigged.mixer,
+      hpBg,
+      hpFill,
+      nameplate,
+      setHealth(hp, shield, maxTotal = 150) {
+        const ratio = Math.max(0, Math.min(1, (hp + shield) / Math.max(1, maxTotal)));
+        hpFill.scale.x = Math.max(0.001, ratio);
+        hpFill.position.x = -(1 - ratio) * 0.33;
+        hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
+      },
+      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0 }) {
+        if (!alive) {
+          transitionRig('Death', 0.12);
+        } else if (!grounded) {
+          transitionRig('Jump', 0.12);
+        } else if (stance === 'prone') {
+          transitionRig(rigged.actions.Prone ? 'Prone' : 'Crouch', 0.18);
+        } else if (crouching || stance === 'crouch') {
+          transitionRig('Crouch', 0.14);
+        } else if (speed > 1.2) {
+          transitionRig('Run', 0.14);
+        } else {
+          transitionRig('Idle', 0.2);
+        }
+
+        if (rigged.actions.Run) {
+          rigged.actions.Run.timeScale = Math.max(0.7, Math.min(1.5, speed / 7.5));
+        }
+        rigged.mixer.update(dt);
+        if (alive) {
+          const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
+          if (rigged.bones.spine) {
+            rigged.bones.spine.rotation.x += clampedPitch * 0.45;
+            rigged.bones.spine.rotation.z += -lean * 0.25;
+          }
+          if (rigged.bones.head) {
+            rigged.bones.head.rotation.x += clampedPitch * 0.55;
+          }
+        }
+      },
+      faceCamera(camera) {
+        hpBg.quaternion.copy(camera.quaternion);
+        hpFill.quaternion.copy(camera.quaternion);
+      },
+    };
+  }
+
   const isTitan = characterId === 'titan';
   const isSpectre = characterId === 'spectre';
   const isChrono = characterId === 'chrono';
@@ -827,8 +928,12 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
     Idle: mixer.clipAction(OPERATOR_CLIPS.Idle),
     Run: mixer.clipAction(OPERATOR_CLIPS.Run),
     Crouch: mixer.clipAction(OPERATOR_CLIPS.Crouch),
+    Prone: mixer.clipAction(OPERATOR_CLIPS.Prone),
     Jump: mixer.clipAction(OPERATOR_CLIPS.Jump),
+    Death: mixer.clipAction(OPERATOR_CLIPS.Death),
   };
+  actions.Death.setLoop(THREE.LoopOnce, 1);
+  actions.Death.clampWhenFinished = true;
   let currentAction = actions.Idle;
   currentAction.play();
 
@@ -853,14 +958,17 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
       hpFill.position.x = -(1 - ratio) * 0.33;
       hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
     },
-    updateAnimation(dt, { speed, crouching, grounded, pitch }) {
-      if (!grounded) transitionTo('Jump', 0.12);
-      else if (crouching) transitionTo('Crouch', 0.14);
+    updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0 }) {
+      if (!alive) transitionTo('Death', 0.12);
+      else if (!grounded) transitionTo('Jump', 0.12);
+      else if (stance === 'prone') transitionTo('Prone', 0.18);
+      else if (crouching || stance === 'crouch') transitionTo('Crouch', 0.14);
       else if (speed > 1.2) transitionTo('Run', 0.14);
       else transitionTo('Idle', 0.2);
 
       actions.Run.timeScale = Math.max(0.7, Math.min(1.5, speed / 7.5));
       mixer.update(dt);
+      torso.rotation.z = -lean * 0.22;
       head.rotation.x = Math.max(-0.55, Math.min(0.55, pitch || 0));
     },
     faceCamera(camera) {
