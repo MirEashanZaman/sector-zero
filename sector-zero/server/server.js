@@ -102,8 +102,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (urlPath === '/api/profile/hud' && req.method === 'POST') {
     const body = await readJsonBody(req);
-    const profile = profileStore.saveHudLayout(body.callsign, body.hudLayout);
-    sendJson(res, profile ? 200 : 400, { ok: !!profile, profile });
+    const result = profileStore.saveHudLayout(body.callsign, body.hudLayout, body.pin || '');
+    sendJson(res, result.status, { ok: result.ok, profile: result.profile, error: result.error });
     return;
   }
   if (urlPath.startsWith('/api/profile/') && req.method === 'GET') {
