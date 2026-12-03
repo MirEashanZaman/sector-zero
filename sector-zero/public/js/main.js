@@ -511,7 +511,7 @@ function setupTouchControls() {
       const dy = t.clientY - aimLastY;
       aimLastX = t.clientX;
       aimLastY = t.clientY;
-      const w = WEAPONS[player.weaponId];
+      const w = getActiveWeapon(player.weaponId);
       const adsScale = player.isAds
         ? computeAdsSensitivityScale(settings.baseFov, settings.baseFov * w.adsFovFactor)
         : 1.0;
@@ -629,7 +629,7 @@ document.addEventListener('pointerlockchange', () => {
 
 document.addEventListener('mousemove', (e) => {
   if (!pointerLocked || !player.alive) return;
-  const weapon = WEAPONS[player.weaponId];
+  const weapon = getActiveWeapon(player.weaponId);
   const adsFov = settings.baseFov * weapon.adsFovFactor;
   const sensScale = player.isAds ? computeAdsSensitivityScale(settings.baseFov, adsFov) : 1.0;
   const sens = settings.sensitivity * sensScale;
@@ -757,7 +757,7 @@ function switchWeapon(id) {
   fireClock.reset();
   viewmodel.setWeapon(id);
   hud.setReload(false);
-  hud.setWeapon(WEAPONS[id], player.ammo[id]);
+  hud.setWeapon(getActiveWeapon(id), player.ammo[id]);
   sound.playWeaponSwitch();
 }
 
@@ -774,7 +774,7 @@ function rebuildSelfAvatar() {
 }
 
 function startReload() {
-  const w = WEAPONS[player.weaponId];
+  const w = getActiveWeapon(player.weaponId);
   if (player.reloading || player.ammo[w.id] >= w.magSize) return;
   player.reloading = true;
   player.reloadDuration = w.reloadTime;
@@ -884,7 +884,7 @@ function connectWS() {
       rebuildSelfAvatar();
       hud.setOperator(getCharacter(player.characterId));
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
-      hud.setWeapon(WEAPONS[player.weaponId], player.ammo[player.weaponId]);
+      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
     } else if (msg.type === 'pong') {
       latencyMs = Math.max(2, (performance.now() - msg.t) * 0.5);
       hud.setPing(latencyMs * 2);
@@ -1360,7 +1360,7 @@ const _camUp = new THREE.Vector3();
 const _muzzlePos = new THREE.Vector3();
 
 function fireCurrentWeapon(shotIndex) {
-  const w = WEAPONS[player.weaponId];
+  const w = getActiveWeapon(player.weaponId);
   const moveSpeed = Math.hypot(player.vx, player.vz);
   const crouchSpreadMult = player.crouching ? 0.65 : 1.0;
   const spreadRadius =
@@ -1430,7 +1430,7 @@ renderer.setAnimationLoop(() => {
   const isPausedScreen = hud.currentScreen() === 'pause' || touchLayout.editing;
 
   let strafeInput = 0;
-  const activeWeaponDef = WEAPONS[player.weaponId];
+  const activeWeaponDef = getActiveWeapon(player.weaponId);
   const padAdsScale = computeAdsSensitivityScale(
     settings.baseFov,
     settings.baseFov * activeWeaponDef.adsFovFactor
@@ -1539,7 +1539,8 @@ renderer.setAnimationLoop(() => {
     if (player.slideTimer <= 0) {
       const len = Math.hypot(moveX, moveZ);
       let maxSpeed = charStats.moveSpeed;
-      if (player.isAds) maxSpeed = charStats.moveSpeed * 0.62;
+      if (player.prone) maxSpeed = charStats.moveSpeed * 0.36;
+      else if (player.isAds) maxSpeed = charStats.moveSpeed * 0.62;
       else if (player.crouching) maxSpeed = charStats.moveSpeed * 0.56;
 
       if (len > 0) {
@@ -1579,7 +1580,11 @@ renderer.setAnimationLoop(() => {
     const preLandingVy = player.vy;
 
     player.vy -= 22.0 * dt;
-    const bodyHeight = player.crouching ? PLAYER_HEIGHT_CROUCH : PLAYER_HEIGHT;
+    const bodyHeight = player.prone
+      ? PLAYER_HEIGHT_PRONE
+      : player.crouching
+        ? PLAYER_HEIGHT_CROUCH
+        : PLAYER_HEIGHT;
     const res = resolvePlayerCollisions(
       player.x + player.vx * dt,
       player.y + player.vy * dt,
