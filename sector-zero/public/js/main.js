@@ -248,6 +248,60 @@ window.__szQuality = () => ({ displayHz, autoLevel, dynScale, fps: Math.round(la
 
 const inputManager = new InputManager();
 const touchLayout = new TouchLayoutManager();
+touchLayout.onCloudSave = (controls) => {
+  const callsign = (hud.el.nameInput?.value || player.name || 'STRIKER').trim();
+  fetch('/api/profile/hud', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ callsign, hudLayout: controls }),
+  }).catch(() => {});
+};
+
+function syncPlayerProfile(callsign) {
+  const clean = (callsign || 'STRIKER').trim() || 'STRIKER';
+  fetch('/api/profile/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ callsign: clean }),
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((res) => {
+      if (res && res.ok && res.profile) {
+        hud.updateProfileStats(res.profile);
+        if (res.profile.hudLayout) {
+          touchLayout.syncFromCloud(res.profile.hudLayout);
+        }
+      }
+    })
+    .catch(() => {});
+}
+
+const urlRoom = new URLSearchParams(window.location.search).get('room');
+if (urlRoom && hud.el.roomCodeInput) {
+  hud.el.roomCodeInput.value = urlRoom.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'PUBLIC';
+}
+hud.el.btnNewRoom?.addEventListener('click', () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  if (hud.el.roomCodeInput) hud.el.roomCodeInput.value = code;
+});
+hud.el.btnCopyInvite?.addEventListener('click', () => {
+  const code = (hud.el.roomCodeInput?.value || 'PUBLIC').trim().toUpperCase() || 'PUBLIC';
+  const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+  navigator.clipboard?.writeText(inviteUrl).catch(() => {});
+  if (hud.el.btnCopyInvite) {
+    hud.el.btnCopyInvite.textContent = 'COPIED';
+    setTimeout(() => {
+      if (hud.el.btnCopyInvite) hud.el.btnCopyInvite.textContent = 'INVITE';
+    }, 1500);
+  }
+});
+hud.el.nameInput?.addEventListener('change', () => {
+  syncPlayerProfile(hud.el.nameInput.value);
+});
+syncPlayerProfile(hud.el.nameInput?.value || 'STRIKER');
+
 const minimap = new MinimapRadar(hud.el.minimapCanvas);
 const initialTier = detectHardwareTier();
 if (hud.el.qualitySelect) hud.el.qualitySelect.value = initialTier;
@@ -936,6 +990,16 @@ function connectWS() {
       sound.playSmokeHiss(msg.position);
     } else if (msg.type === 'flash_burst') {
       vfx.spawnFlashBurst(msg.position);
+    } else if (msg.type === 'profile_update' && msg.profile) {
+      hud.updateProfileStats(msg.profile);
+      if (msg.profile.hudLayout) touchLayout.syncFromCloud(msg.profile.hudLayout);
+    } else if (msg.type === 'reconcile') {
+      player.x = msg.x;
+      player.y = msg.y;
+      player.z = msg.z;
+      player.vx = 0;
+      player.vy = 0;
+      player.vz = 0;
     } else if (msg.type === 'bomb_event') {
       if (msg.event === 'planted') sound.playBombPlanted();
       else if (msg.event === 'defused') sound.playBombDefused();
@@ -1157,7 +1221,9 @@ hud.el.btnPlay.addEventListener('click', () => {
   player.ammo.plasma = getActiveWeapon('plasma').magSize;
   player.ammo.pistol = getActiveWeapon('pistol').magSize;
   player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
-  wsSend({ type: 'join', name, botCount, characterId: player.characterId, mode, attachments: player.attachments });
+  const roomCode = (hud.el.roomCodeInput?.value || 'PUBLIC').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'PUBLIC';
+  wsSend({ type: 'join', name, botCount, characterId: player.characterId, mode, roomCode, attachments: player.attachments });
+  syncPlayerProfile(name);
   switchWeapon(player.loadout.primary);
   hud.updateTacticalStatus('stand', player.equip);
   hud.setOperator(getCharacter(player.characterId));
