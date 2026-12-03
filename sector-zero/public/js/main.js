@@ -159,39 +159,54 @@ const settings = {
   quality: 'medium',
 };
 
+const detectedTier = detectHardwareTier(renderer.getContext());
+
 function applyQualityPreset(level) {
   settings.quality = level;
-  if (level === 'low') {
-    dynScaleMax = 0.8;
-    dynScaleMin = 0.55;
-    dynScale = 0.72;
+  const effective = level === 'auto' ? detectedTier : level;
+  if (effective === 'low') {
+    dynScaleMax = 0.78;
+    dynScaleMin = 0.48;
+    dynScale = 0.65;
     renderer.setPixelRatio(dynScale);
     renderer.shadowMap.enabled = false;
     arenaView.setShadowEnabled(false);
     arenaView.setIblEnabled(false);
+    arenaView.setDustVisible(false);
     gtaoPass.enabled = false;
     settings.bloomEnabled = false;
-  } else if (level === 'high') {
-    dynScaleMax = Math.min(window.devicePixelRatio, 1.25);
+    camera.far = 135;
+    vfx.setQualityScale(0.4);
+  } else if (effective === 'high') {
+    dynScaleMax = Math.min(window.devicePixelRatio, 1.5);
     dynScaleMin = 0.85;
     dynScale = dynScaleMax;
     renderer.setPixelRatio(dynScale);
     renderer.shadowMap.enabled = true;
+    arenaView.setShadowMapSize(2048);
     arenaView.setShadowEnabled(true);
     arenaView.setIblEnabled(true);
+    arenaView.setDustVisible(true);
     gtaoPass.enabled = true;
     settings.bloomEnabled = true;
+    camera.far = 240;
+    vfx.setQualityScale(1.0);
   } else {
     dynScaleMax = Math.min(window.devicePixelRatio, 1.0);
     dynScaleMin = 0.62;
     dynScale = dynScaleMax;
     renderer.setPixelRatio(dynScale);
     renderer.shadowMap.enabled = true;
+    arenaView.setShadowMapSize(1024);
     arenaView.setShadowEnabled(true);
     arenaView.setIblEnabled(true);
+    arenaView.setDustVisible(true);
     gtaoPass.enabled = false;
     settings.bloomEnabled = false;
+    camera.far = 185;
+    vfx.setQualityScale(0.75);
   }
+  camera.updateProjectionMatrix();
   if (hud.el.bloomCheck) hud.el.bloomCheck.checked = settings.bloomEnabled;
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setSize(window.innerWidth, window.innerHeight);
@@ -202,34 +217,35 @@ let dynScaleMin = 0.62;
 let dynScale = dynScaleMax;
 let fpsFrames = 0;
 let fpsAccum = 0;
-let displayHz = 60; // learned from the fastest sustained rate this panel gives us
-let autoLevel = 0; // 0 = preset quality; 1..3 = shed effects before resolution
+let displayHz = 60;
+let autoLevel = 0;
 let qualityCooldown = 0;
 let goodWindows = 0;
 let lastFps = 0;
 
-// requestAnimationFrame already runs at the panel's refresh rate, so "max fps"
-// means "hit the panel rate". We learn that rate from the best sustained window
-// instead of assuming 60 (or trusting a fragile start-up measurement).
-
-// Quality ladder: drop the expensive extras first and keep native resolution
-// last, so a weak laptop gets smooth frames without turning blurry.
 function applyAutoLevel(level) {
   if (level === autoLevel) return;
   autoLevel = level;
   qualityCooldown = 3;
-  applyQualityPreset(settings.quality); // upgrades restore the preset exactly
+  applyQualityPreset(settings.quality);
   if (level >= 1) {
     gtaoPass.enabled = false;
     settings.bloomEnabled = false;
+    vfx.setQualityScale(0.75);
     if (hud.el.bloomCheck) hud.el.bloomCheck.checked = false;
   }
   if (level >= 2) {
     renderer.shadowMap.enabled = false;
     arenaView.setShadowEnabled(false);
+    arenaView.setDustVisible(false);
+    vfx.setQualityScale(0.55);
   }
   if (level >= 3) {
-    dynScale = Math.max(0.5, +(dynScaleMin - 0.1).toFixed(2));
+    arenaView.setIblEnabled(false);
+    camera.far = 135;
+    camera.updateProjectionMatrix();
+    vfx.setQualityScale(0.4);
+    dynScale = Math.max(0.48, +(dynScaleMin - 0.1).toFixed(2));
     renderer.setPixelRatio(dynScale);
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer.setSize(window.innerWidth, window.innerHeight);
@@ -243,8 +259,14 @@ function setDynScale(next) {
   if (settings.bloomEnabled) composer.setSize(window.innerWidth, window.innerHeight);
 }
 
-// Read-only QA hook so the adaptive quality can be checked on a real device.
-window.__szQuality = () => ({ displayHz, autoLevel, dynScale, fps: Math.round(lastFps), quality: settings.quality });
+window.__szQuality = () => ({
+  displayHz,
+  autoLevel,
+  dynScale,
+  fps: Math.round(lastFps),
+  quality: settings.quality,
+  detectedTier,
+});
 
 const inputManager = new InputManager();
 const touchLayout = new TouchLayoutManager();
@@ -303,9 +325,13 @@ hud.el.nameInput?.addEventListener('change', () => {
 syncPlayerProfile(hud.el.nameInput?.value || 'STRIKER');
 
 const minimap = new MinimapRadar(hud.el.minimapCanvas);
-const initialTier = detectHardwareTier();
-if (hud.el.qualitySelect) hud.el.qualitySelect.value = initialTier;
-applyQualityPreset(initialTier);
+let savedQuality = 'auto';
+try {
+  const stored = localStorage.getItem('sz_quality_v1');
+  if (stored && ['auto', 'low', 'medium', 'high'].includes(stored)) savedQuality = stored;
+} catch {}
+if (hud.el.qualitySelect) hud.el.qualitySelect.value = savedQuality;
+applyQualityPreset(savedQuality);
 
 const player = {
   id: null,
@@ -1327,9 +1353,13 @@ hud.el.bloomCheck?.addEventListener('change', () => {
 });
 
 hud.el.qualitySelect?.addEventListener('change', () => {
-  autoLevel = 0; // a manual pick wins; auto starts again from their preset
+  autoLevel = 0;
   qualityCooldown = 3;
-  applyQualityPreset(hud.el.qualitySelect.value);
+  const val = hud.el.qualitySelect.value;
+  try {
+    localStorage.setItem('sz_quality_v1', val);
+  } catch {}
+  applyQualityPreset(val);
 });
 
 hud.el.bombBanner?.addEventListener('pointerdown', (e) => {
