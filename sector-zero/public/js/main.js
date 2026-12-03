@@ -1039,9 +1039,14 @@ function handleStateSnapshot(msg) {
     entry.targetYaw = p.yaw;
     entry.targetPitch = p.pitch || 0;
     entry.crouching = !!p.crouching;
+    entry.stance = p.stance || (p.crouching ? 'crouch' : 'stand');
+    entry.lean = p.lean || 0;
     entry.grounded = p.grounded !== false;
     entry.alive = p.alive;
-    entry.avatar.root.visible = p.alive;
+    entry.avatar.root.visible = true;
+    entry.avatar.nameplate.visible = p.alive;
+    entry.avatar.hpBg.visible = p.alive;
+    entry.avatar.hpFill.visible = p.alive;
     entry.avatar.setHealth(p.hp, p.shield, (p.maxHp || 100) + (p.maxShield || 50));
   }
 
@@ -1677,6 +1682,9 @@ renderer.setAnimationLoop(() => {
       selfAvatar.updateAnimation(dt, {
         speed: Math.hypot(player.vx, player.vz),
         crouching: player.crouching,
+        stance: player.prone ? 'prone' : player.crouching ? 'crouch' : 'stand',
+        lean: player.lean,
+        alive: player.alive,
         grounded: player.grounded,
         pitch: player.pitch,
       });
@@ -1722,6 +1730,9 @@ renderer.setAnimationLoop(() => {
     entry.avatar.updateAnimation(dt, {
       speed: spd,
       crouching: entry.crouching,
+      stance: entry.stance || (entry.crouching ? 'crouch' : 'stand'),
+      lean: entry.lean || 0,
+      alive: entry.alive,
       grounded: entry.grounded,
       pitch: entry.targetPitch,
     });
