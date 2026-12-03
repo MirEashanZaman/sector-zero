@@ -48,8 +48,14 @@ function readJsonBody(req) {
   });
 }
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
+
 function sendJson(res, status, obj) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(obj));
 }
 
@@ -117,20 +123,25 @@ const server = http.createServer(async (req, res) => {
   }
 
   const resolved = path.resolve(filePath);
-  if (!resolved.startsWith(ROOT)) {
-    res.writeHead(403);
+  const allowedRoots = [
+    path.join(ROOT, 'public') + path.sep,
+    path.join(ROOT, 'shared') + path.sep,
+    path.join(ROOT, 'node_modules', 'three') + path.sep,
+  ];
+  if (!allowedRoots.some((prefix) => resolved.startsWith(prefix))) {
+    res.writeHead(403, SECURITY_HEADERS);
     res.end('Forbidden');
     return;
   }
 
   fs.readFile(resolved, (err, data) => {
     if (err) {
-      res.writeHead(404);
+      res.writeHead(404, SECURITY_HEADERS);
       res.end('Not Found');
       return;
     }
     const ext = path.extname(resolved);
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': MIME[ext] || 'application/octet-stream' });
     res.end(data);
   });
 });
@@ -315,6 +326,12 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     stance: 'stand',
     lean: 0,
     attachments: {},
+    equip: {
+      frag: EQUIPMENT.frag.startCount,
+      smoke: EQUIPMENT.smoke.startCount,
+      flash: EQUIPMENT.flash.startCount,
+    },
+    lastGrenadeAt: 0,
     bombHolding: false,
     lastMoveAt: Date.now(),
     lastShotAt: 0,
@@ -371,6 +388,13 @@ function respawnPlayer(p) {
   p.shield = p.maxShield;
   p.alive = true;
   p.crouching = false;
+  p.stance = 'stand';
+  p.lean = 0;
+  p.equip = {
+    frag: EQUIPMENT.frag.startCount,
+    smoke: EQUIPMENT.smoke.startCount,
+    flash: EQUIPMENT.flash.startCount,
+  };
   p.respawnAt = 0;
   p.history = [];
   if (p.ws && p.ws.readyState === 1) {
@@ -390,7 +414,7 @@ function respawnPlayer(p) {
 }
 
 function syncBotCount(desired) {
-  const clamped = Math.max(0, Math.min(4, desired | 0));
+  const clamped = Math.max(0, Math.min(10, desired | 0));
   matchState.botCount = clamped;
   const bots = [...players.values()].filter((p) => p.isBot);
   while (bots.length < clamped) {
@@ -416,10 +440,12 @@ function send(ws, obj) {
   }
 }
 
-function broadcast(obj, excludeId = null) {
+function broadcast(obj, excludeId = null, roomCode = null) {
   const msg = JSON.stringify(obj);
   for (const p of players.values()) {
-    if (p.ws && p.ws.readyState === 1 && p.id !== excludeId) {
+    if (p.id === excludeId) continue;
+    if (roomCode && (p.roomCode || 'PUBLIC') !== roomCode) continue;
+    if (p.ws && p.ws.readyState === 1) {
       p.ws.send(msg);
     }
   }
@@ -526,7 +552,7 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
       weapon: weaponId,
       headshot: zone === 'head',
       position: [victim.x, victim.y + 1.0, victim.z],
-    });
+    }, null, victim.roomCode || 'PUBLIC');
 
     if (matchState.mode === 'tdm') {
       if (matchState.teamScores.alpha >= 30) endMatch({ id: 'alpha', name: 'ALPHA SQUAD' });
@@ -1440,7 +1466,7 @@ setInterval(() => {
   }
 }, TICK_MS);
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 });
 
 wss.on('connection', (ws) => {
   const colorIdx = players.size;
@@ -1504,7 +1530,17 @@ wss.on('connection', (ws) => {
       player.bombHolding = !!msg.holding;
     } else if (msg.type === 'throw_grenade' && player.alive && matchState.phase === 'playing') {
       const cfg = EQUIPMENT[msg.kind];
-      if (cfg && Array.isArray(msg.origin) && Array.isArray(msg.dir)) {
+      const nowMs = Date.now();
+      if (
+        cfg &&
+        player.equip &&
+        player.equip[cfg.id] > 0 &&
+        nowMs - (player.lastGrenadeAt || 0) >= 400 &&
+        Array.isArray(msg.origin) &&
+        Array.isArray(msg.dir)
+      ) {
+        player.equip[cfg.id] -= 1;
+        player.lastGrenadeAt = nowMs;
         const dlen = Math.hypot(msg.dir[0], msg.dir[1], msg.dir[2]) || 1;
         const cooked = Math.max(0, Math.min(cfg.fuseSec - 0.15, Number(msg.cookedSec) || 0));
         grenades.push({
@@ -1512,14 +1548,14 @@ wss.on('connection', (ws) => {
           kind: cfg.id,
           ownerId: player.id,
           roomCode: player.roomCode || 'PUBLIC',
-          x: Number(msg.origin[0]) || player.x,
-          y: Number(msg.origin[1]) || player.y + 1.4,
-          z: Number(msg.origin[2]) || player.z,
+          x: player.x,
+          y: player.y + 1.4,
+          z: player.z,
           vx: (msg.dir[0] / dlen) * cfg.throwSpeed,
           vy: (msg.dir[1] / dlen) * cfg.throwSpeed + 3.8,
           vz: (msg.dir[2] / dlen) * cfg.throwSpeed,
           gravity: cfg.gravity,
-          detonateAt: Date.now() + (cfg.fuseSec - cooked) * 1000,
+          detonateAt: nowMs + (cfg.fuseSec - cooked) * 1000,
         });
       }
     } else if (msg.type === 'restart_match') {
