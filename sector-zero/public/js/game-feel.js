@@ -124,12 +124,11 @@ export class ArenaVFX {
     this.casings = [];
     this.lights = [];
     this.reduceFlashing = false;
+    this.qualityScale = 1.0;
 
     this._sparkGeom = new THREE.BoxGeometry(0.032, 0.032, 0.095);
     this._sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
     this._sparkPool = [];
-    // One unit-length tracer geometry, scaled per shot. Building a fresh cylinder
-    // for every bullet allocated (and disposed) thousands of objects per match.
     const tracerGeom = new THREE.CylinderGeometry(1, 1, 1, 6);
     tracerGeom.rotateX(Math.PI / 2);
     this._tracerGeom = tracerGeom;
@@ -147,8 +146,13 @@ export class ArenaVFX {
     this._smokeTex = makeSmokePuffTexture();
   }
 
+  setQualityScale(scale) {
+    this.qualityScale = Math.max(0.25, Math.min(1.0, Number(scale) || 1.0));
+  }
+
   spawnSmokePuff(posArr, count = 3, baseScale = 0.45, tintHex = 0x9c968c) {
-    for (let i = 0; i < count; i++) {
+    const scaled = Math.max(1, Math.round(count * this.qualityScale));
+    for (let i = 0; i < scaled; i++) {
       const mat = new THREE.SpriteMaterial({
         map: this._smokeTex,
         color: tintHex,
@@ -234,7 +238,8 @@ export class ArenaVFX {
 
     this.spawnSmokePuff(posArr, 2, 0.42, 0xa8a39a);
 
-    while (this.decals.length > 64) {
+    const maxDecals = Math.max(12, Math.round(64 * this.qualityScale));
+    while (this.decals.length > maxDecals) {
       const old = this.decals.shift();
       this.scene.remove(old.mesh);
       old.mesh.material.dispose();
@@ -242,6 +247,7 @@ export class ArenaVFX {
   }
 
   spawnShellCasing(origin, rightVec, upVec, onBounce = null) {
+    if (this.qualityScale <= 0.5) return;
     const mesh = new THREE.Mesh(this._casingGeom, this._casingMat);
     mesh.position.copy(origin);
     this.scene.add(mesh);
@@ -262,12 +268,13 @@ export class ArenaVFX {
   }
 
   spawnImpactSparks(posArr, colorHex, count = 8, normalArr = null) {
-    const n = this.reduceFlashing ? Math.ceil(count * 0.5) : count;
+    const baseCount = Math.max(1, Math.round(count * this.qualityScale));
+    const n = this.reduceFlashing ? Math.ceil(baseCount * 0.5) : baseCount;
+    const maxParticles = Math.max(24, Math.round(96 * this.qualityScale));
     for (let i = 0; i < n; i++) {
       let m = this._sparkPool.pop();
       if (!m) {
-        // Hard cap so a long firefight cannot grow the scene without bound.
-        if (this.particles.length >= 96) break;
+        if (this.particles.length >= maxParticles) break;
         m = new THREE.Mesh(this._sparkGeom, this._sparkMat);
         this.scene.add(m);
       }
