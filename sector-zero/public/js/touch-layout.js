@@ -74,9 +74,22 @@ export class TouchLayoutManager {
     this._btnReset = document.getElementById('hud-ed-reset');
     this._btnSave = document.getElementById('hud-ed-save');
     this._onClose = null;
+    this.onCloudSave = null;
 
     this._bindEditorUI();
     this.applyAll();
+  }
+
+  syncFromCloud(cloudControls) {
+    if (!cloudControls || typeof cloudControls !== 'object') return;
+    this.controls = validateControls(cloudControls);
+    this.applyAll();
+    try {
+      localStorage.setItem(
+        LAYOUT_STORAGE_KEY,
+        JSON.stringify({ version: LAYOUT_VERSION, controls: this.controls })
+      );
+    } catch {}
   }
 
   load() {
@@ -103,6 +116,7 @@ export class TouchLayoutManager {
       if (prev) localStorage.setItem(LAYOUT_BACKUP_KEY, prev);
       localStorage.setItem(LAYOUT_STORAGE_KEY, payload);
     } catch {}
+    this.onCloudSave?.(this.controls);
   }
 
   applyControl(id) {
