@@ -4,6 +4,7 @@ export class HUDController {
       lobby: document.getElementById('screen-lobby'),
       pause: document.getElementById('screen-pause'),
       matchEnd: document.getElementById('screen-match-end'),
+      leaderboardScreen: document.getElementById('screen-leaderboard'),
       respawnBanner: document.getElementById('respawn-banner'),
       hud: document.getElementById('hud'),
       hpVal: document.getElementById('hp-val'),
@@ -90,6 +91,19 @@ export class HUDController {
       pauseBotSlider: document.getElementById('pause-bot-count'),
       pauseBotVal: document.getElementById('pause-bot-val'),
       pauseBotDifficultySelect: document.getElementById('pause-bot-difficulty'),
+      colorblindSelect: document.getElementById('opt-colorblind'),
+      langSelect: document.getElementById('opt-lang'),
+      subtitlesCheck: document.getElementById('opt-subtitles'),
+      uavPill: document.getElementById('uav-pill'),
+      tutorialBanner: document.getElementById('tutorial-banner'),
+      tutorialText: document.getElementById('tutorial-text'),
+      btnSkipTutorial: document.getElementById('btn-skip-tutorial'),
+      btnReplayTutorial: document.getElementById('btn-replay-tutorial'),
+      btnOpenLeaderboard: document.getElementById('btn-open-leaderboard'),
+      btnCloseLeaderboard: document.getElementById('btn-close-leaderboard'),
+      weeklyChallengesList: document.getElementById('weekly-challenges-list'),
+      leaderboardBody: document.getElementById('leaderboard-body'),
+      subtitleBar: document.getElementById('subtitle-bar'),
     };
 
     this._last = {
@@ -142,11 +156,13 @@ export class HUDController {
     this.el.lobby.classList.toggle('hidden', top !== 'lobby');
     this.el.pause.classList.toggle('hidden', top !== 'pause');
     this.el.matchEnd.classList.toggle('hidden', top !== 'match_end');
-    this.el.hud.classList.toggle('hidden', top === 'lobby');
+    this.el.leaderboardScreen?.classList.toggle('hidden', top !== 'leaderboard');
+    this.el.hud.classList.toggle('hidden', top === 'lobby' || top === 'leaderboard');
 
     if (top === 'lobby') this.el.btnPlay?.focus();
     else if (top === 'pause') this.el.btnResume?.focus();
     else if (top === 'match_end') this.el.btnRestartEnd?.focus();
+    else if (top === 'leaderboard') this.el.btnCloseLeaderboard?.focus();
   }
 
   renderCharacterCards(characters, selectedId, onSelect) {
@@ -404,16 +420,101 @@ export class HUDController {
   updateScoreboard(playersList, selfId) {
     const sorted = [...playersList].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
     const html = sorted
-      .map(
-        (p) => `
+      .map((p) => {
+        const actionBtn =
+          p.id !== selfId && !p.isBot
+            ? `<button type="button" class="report-btn" data-report-name="${escapeHtml(p.name)}">RPT</button>`
+            : '—';
+        return `
         <tr class="${p.id === selfId ? 'self-row' : ''}">
           <td><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}${p.isBot ? ' <span class="bot-tag">BOT</span>' : ''}</td>
           <td>${p.kills}</td>
           <td>${p.deaths}</td>
-        </tr>`
-      )
+          <td>${actionBtn}</td>
+        </tr>`;
+      })
       .join('');
     this.el.scoreboardBody.innerHTML = html;
+  }
+
+  setUavReady(ready, active = false) {
+    if (!this.el.uavPill) return;
+    const show = Boolean(ready || active);
+    this.el.uavPill.classList.toggle('hidden', !show);
+    this.el.uavPill.textContent = active ? 'UAV ONLINE (SWEEPING)' : '[U] UAV READY';
+  }
+
+  showSubtitle(text, enabled = true, durationMs = 2200) {
+    if (!this.el.subtitleBar) return;
+    if (!enabled || !text) {
+      this.el.subtitleBar.classList.add('hidden');
+      return;
+    }
+    this.el.subtitleBar.textContent = `[AUDIO] ${text}`;
+    this.el.subtitleBar.classList.remove('hidden');
+    clearTimeout(this._subTimer);
+    this._subTimer = setTimeout(() => {
+      this.el.subtitleBar?.classList.add('hidden');
+    }, durationMs);
+  }
+
+  setTutorialPrompt(text) {
+    if (!this.el.tutorialBanner || !this.el.tutorialText) return;
+    if (!text) {
+      this.el.tutorialBanner.classList.add('hidden');
+      return;
+    }
+    this.el.tutorialText.textContent = text;
+    this.el.tutorialBanner.classList.remove('hidden');
+  }
+
+  renderLeaderboardAndChallenges(leaderboard = [], challenges = []) {
+    if (this.el.weeklyChallengesList) {
+      this.el.weeklyChallengesList.innerHTML = challenges
+        .map((c) => {
+          const pct = Math.min(100, Math.round((c.progress / Math.max(1, c.target)) * 100));
+          return `
+          <div class="challenge-row ${c.completed ? 'done' : ''}">
+            <div class="challenge-head">
+              <span>${escapeHtml(c.label)}</span>
+              <span>${c.progress}/${c.target} (+${c.rewardXp} XP)</span>
+            </div>
+            <div class="challenge-track"><div class="challenge-fill" style="width:${pct}%"></div></div>
+          </div>`;
+        })
+        .join('');
+    }
+    if (this.el.leaderboardBody) {
+      this.el.leaderboardBody.innerHTML = leaderboard
+        .map(
+          (p, i) => `
+          <tr>
+            <td>#${i + 1}</td>
+            <td>${escapeHtml(p.callsign)}</td>
+            <td>${p.level}</td>
+            <td>${p.xp}</td>
+            <td>${Number(p.kd || 0).toFixed(2)}</td>
+          </tr>`
+        )
+        .join('');
+    }
+  }
+
+  applyColorblindMode(mode) {
+    document.body.classList.remove('cb-deut', 'cb-prot', 'cb-trit');
+    if (mode === 'deut' || mode === 'prot' || mode === 'trit') {
+      document.body.classList.add(`cb-${mode}`);
+    }
+  }
+
+  applyLanguage(lang) {
+    const dict = {
+      en: { play: 'DEPLOY TO ARENA', resume: 'RESUME MATCH' },
+      es: { play: 'DESPLEGAR AL COMBATE', resume: 'REANUDAR PARTIDA' },
+      fr: { play: 'DÉPLOYER EN ARÈNE', resume: 'REPRENDRE LA PARTIE' },
+    }[lang] || { play: 'DEPLOY TO ARENA', resume: 'RESUME MATCH' };
+    if (this.el.btnPlay) this.el.btnPlay.textContent = dict.play;
+    if (this.el.btnResume) this.el.btnResume.textContent = dict.resume;
   }
 
   showMatchEnd(winnerName, scoreboard, selfId) {
