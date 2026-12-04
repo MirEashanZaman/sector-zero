@@ -1682,6 +1682,8 @@ wss.on('connection', (ws) => {
           matchState.mapId = setActiveMap(nextMap);
           pickups.length = 0;
           for (const pk of PICKUP_SPAWNS) pickups.push({ ...pk, active: true, respawnAt: 0 });
+          domZones.length = 0;
+          for (const z of DOMINATION_ZONES) domZones.push({ ...z, owner: null, progress: 0, capturingTeam: null });
           resetMatch();
         }
       }
