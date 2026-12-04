@@ -480,6 +480,47 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const dustPoints = new THREE.Points(dustGeom, dustMat);
   scene.add(dustPoints);
 
+  let rainPoints = null;
+  let rainPositions = null;
+  if (!isLow && tod === 'dusk') {
+    const rainCount = 420;
+    rainPositions = new Float32Array(rainCount * 3);
+    for (let i = 0; i < rainCount; i++) {
+      rainPositions[i * 3] = (Math.random() - 0.5) * arenaHalf * 1.9;
+      rainPositions[i * 3 + 1] = Math.random() * 16;
+      rainPositions[i * 3 + 2] = (Math.random() - 0.5) * arenaHalf * 1.9;
+    }
+    const rainGeom = new THREE.BufferGeometry();
+    rainGeom.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.PointsMaterial({
+      color: 0xb8cad8,
+      size: 0.09,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    rainPoints = new THREE.Points(rainGeom, rainMat);
+    mapRoot.add(rainPoints);
+  }
+
+  if (tier === 'high') {
+    const shaftGeom = new THREE.PlaneGeometry(5.5, 22);
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: todLighting.sunCol,
+      transparent: true,
+      opacity: 0.042,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    for (let i = 0; i < 4; i++) {
+      const shaft = new THREE.Mesh(shaftGeom, shaftMat);
+      shaft.position.set(-arenaHalf * 0.45 + i * (arenaHalf * 0.3), 10.5, -arenaHalf * 0.2 + (i % 2) * arenaHalf * 0.4);
+      shaft.rotation.set(0.24, 0.35 + i * 0.25, -0.32);
+      mapRoot.add(shaft);
+    }
+  }
+
   const padMeshes = [];
   const padGrateMat = createPanelPBR({ baseHex: '#4b4e52', metalness: 0.78, roughness: 0.45, variant: 'grate', maxAniso });
   const padIndicatorMat = new THREE.MeshStandardMaterial({
@@ -598,6 +639,13 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     },
     update(time, dt, pickupStates) {
       dustPoints.rotation.y = time * 0.006;
+      if (rainPoints && rainPositions) {
+        for (let i = 0; i < rainPositions.length; i += 3) {
+          rainPositions[i + 1] -= 18 * dt;
+          if (rainPositions[i + 1] < 0) rainPositions[i + 1] = 16;
+        }
+        rainPoints.geometry.attributes.position.needsUpdate = true;
+      }
       for (let i = 0; i < padMeshes.length; i++) {
         const pulse = 0.5 + 0.5 * Math.sin(time * 2.6 + i * 1.1);
         padMeshes[i].plate.position.y = 0.09 + pulse * 0.03;
@@ -725,8 +773,34 @@ function getKitMaterials(characterId) {
   return { ...SHARED_FABRIC[characterId], gun: sharedGunMat };
 }
 
+let sharedContactShadowMat = null;
+function getContactShadowMaterial() {
+  if (sharedContactShadowMat) return sharedContactShadowMat;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0.0, 'rgba(0, 0, 0, 0.52)');
+  g.addColorStop(0.6, 'rgba(0, 0, 0, 0.22)');
+  g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  sharedContactShadowMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  return sharedContactShadowMat;
+}
+
 export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   const root = new THREE.Group();
+  const contactDisc = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), getContactShadowMaterial());
+  contactDisc.rotation.x = -Math.PI / 2;
+  contactDisc.position.y = 0.025;
+  root.add(contactDisc);
   const gltfTemplate = getCachedSoldierGltf(characterId);
   if (gltfTemplate) {
     const rigged = cloneNormalizedSoldier(gltfTemplate, 1.85);
@@ -750,6 +824,8 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
     currentAction?.play();
     let ragdollT = 0;
     let ragdollRoll = 0.22;
+    let hitFlinchX = 0;
+    let hitFlinchZ = 0;
 
     function transitionRig(clipName, duration = 0.16) {
       const next = rigged.actions[clipName] || rigged.actions.Idle;
@@ -804,15 +880,22 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
         }
         rigged.mixer.update(dt);
         if (alive) {
+          const flinchDecay = Math.exp(-12 * dt);
+          hitFlinchX *= flinchDecay;
+          hitFlinchZ *= flinchDecay;
           const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
           if (rigged.bones.spine) {
-            rigged.bones.spine.rotation.x += clampedPitch * 0.45;
-            rigged.bones.spine.rotation.z += -lean * 0.25;
+            rigged.bones.spine.rotation.x += clampedPitch * 0.45 + hitFlinchX;
+            rigged.bones.spine.rotation.z += -lean * 0.25 + hitFlinchZ;
           }
           if (rigged.bones.head) {
-            rigged.bones.head.rotation.x += clampedPitch * 0.55;
+            rigged.bones.head.rotation.x += clampedPitch * 0.55 + hitFlinchX * 0.6;
           }
         }
+      },
+      triggerHitReact(dirX = 0, dirZ = -1) {
+        hitFlinchX = Math.max(-0.35, Math.min(0.35, dirZ * 0.28));
+        hitFlinchZ = Math.max(-0.35, Math.min(0.35, -dirX * 0.24));
       },
       triggerFire() {
         const fireAct = rigged.actions.FireUpper || rigged.actions.Fire;
