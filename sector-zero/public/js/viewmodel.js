@@ -209,10 +209,10 @@ export function createViewmodelRig(camera) {
   const models = { pulse, scar, smg, shotgun, lmg, rail, plasma, pistol };
   const weaponGltfAlias = {
     pulse: { file: 'pulse', scale: [1, 1, 1] },
-    scar: { file: 'pulse', scale: [1.06, 1.05, 1.12] },
-    smg: { file: 'pulse', scale: [0.84, 0.88, 0.72] },
-    shotgun: { file: 'plasma', scale: [0.92, 0.9, 1.08] },
-    lmg: { file: 'pulse', scale: [1.18, 1.16, 1.16] },
+    scar: { file: 'scar', scale: [1, 1, 1] },
+    smg: { file: 'smg', scale: [1, 1, 1] },
+    shotgun: { file: 'shotgun', scale: [1, 1, 1] },
+    lmg: { file: 'lmg', scale: [1, 1, 1] },
     rail: { file: 'rail', scale: [1, 1, 1] },
     plasma: { file: 'plasma', scale: [1, 1, 1] },
     pistol: { file: 'pistol', scale: [1, 1, 1] },
