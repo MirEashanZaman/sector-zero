@@ -190,7 +190,15 @@ window.addEventListener('resize', () => {
   resizePostFx();
 });
 
-const arenaView = buildArenaScene(scene, renderer);
+const detectedTier = detectHardwareTier(renderer.getContext());
+let savedQuality = 'auto';
+try {
+  const stored = localStorage.getItem('sz_quality_v1');
+  if (stored && ['auto', 'low', 'medium', 'high'].includes(stored)) savedQuality = stored;
+} catch {}
+const initialEffectiveTier = savedQuality === 'auto' ? detectedTier : savedQuality;
+
+const arenaView = buildArenaScene(scene, renderer, initialEffectiveTier);
 const viewmodel = createViewmodelRig(camera);
 const vfx = new ArenaVFX(scene);
 const shake = new TraumaShake();
@@ -204,10 +212,8 @@ const settings = {
   shakeStrength: 1.0,
   reduceFlashing: false,
   bloomEnabled: false,
-  quality: 'medium',
+  quality: savedQuality,
 };
-
-const detectedTier = detectHardwareTier(renderer.getContext());
 
 function applyQualityPreset(level) {
   settings.quality = level;
@@ -248,6 +254,13 @@ function applyAutoLevel(level) {
   if (level === autoLevel) return;
   autoLevel = level;
   qualityCooldown = 3;
+  const effective = settings.quality === 'auto' ? detectedTier : settings.quality;
+  if (effective === 'low') {
+    const lowSteps = [0.65, 0.58, 0.52, 0.46];
+    setDynScale(lowSteps[Math.min(3, level)]);
+    vfx.setQualityScale(level >= 2 ? 0.3 : 0.4);
+    return;
+  }
   applyQualityPreset(settings.quality);
   if (level >= 1) {
     gtaoDesired = false;
@@ -348,16 +361,13 @@ syncPlayerProfile(hud.el.nameInput?.value || 'STRIKER');
 
 const minimap = new MinimapRadar(hud.el.minimapCanvas);
 let minimapAccum = 0;
-let savedQuality = 'auto';
-try {
-  const stored = localStorage.getItem('sz_quality_v1');
-  if (stored && ['auto', 'low', 'medium', 'high'].includes(stored)) savedQuality = stored;
-} catch {}
 if (hud.el.qualitySelect) hud.el.qualitySelect.value = savedQuality;
 applyQualityPreset(savedQuality);
-try {
-  renderer.compile(scene, camera);
-} catch {}
+if (initialEffectiveTier !== 'low') {
+  try {
+    renderer.compile(scene, camera);
+  } catch {}
+}
 
 const player = {
   id: null,
