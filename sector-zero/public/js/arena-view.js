@@ -376,9 +376,17 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   const propGroup = new THREE.Group();
   scene.add(propGroup);
+  let lowCoverIdx = 0;
   for (const b of ARENA_BOXES) {
     if (b.style !== 'cover') continue;
-    const propName = b.size[0] >= 3.5 ? 'container' : b.size[1] <= 1.2 ? 'barrier' : 'crate';
+    const propName =
+      b.size[0] >= 3.5
+        ? 'container'
+        : b.size[1] <= 1.2
+          ? lowCoverIdx++ % 2 === 0
+            ? 'sandbags'
+            : 'barrier'
+          : 'crate';
     loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
       if (!propRoot) return;
       const holder = new THREE.Group();
@@ -386,6 +394,50 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       holder.add(propRoot);
       propGroup.add(holder);
     });
+  }
+
+  if (!isLow) {
+    const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
+    const bldgMat = new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.88, metalness: 0.14 });
+    const bldgCount = 24;
+    const bldgInst = new THREE.InstancedMesh(bldgGeom, bldgMat, bldgCount);
+    bldgInst.castShadow = false;
+    bldgInst.receiveShadow = false;
+    const bd = new THREE.Object3D();
+    for (let i = 0; i < bldgCount; i++) {
+      const ang = (i / bldgCount) * Math.PI * 2 + 0.13;
+      const dist = ARENA_HALF + 16 + (i % 4) * 9;
+      const w = 7 + (i % 3) * 4;
+      const h = 14 + ((i * 7) % 24);
+      const d = 7 + ((i + 1) % 3) * 4;
+      bd.position.set(Math.cos(ang) * dist, h * 0.5 - 0.5, Math.sin(ang) * dist);
+      bd.rotation.set(0, ang, 0);
+      bd.scale.set(w, h, d);
+      bd.updateMatrix();
+      bldgInst.setMatrixAt(i, bd.matrix);
+    }
+    bldgInst.instanceMatrix.needsUpdate = true;
+    scene.add(bldgInst);
+
+    const shrubGeom = new THREE.DodecahedronGeometry(0.65, 0);
+    const shrubMat = new THREE.MeshStandardMaterial({ color: 0x3a4a34, roughness: 0.92, metalness: 0.02 });
+    const shrubCount = 28;
+    const shrubInst = new THREE.InstancedMesh(shrubGeom, shrubMat, shrubCount);
+    shrubInst.castShadow = false;
+    shrubInst.receiveShadow = true;
+    const sd = new THREE.Object3D();
+    for (let i = 0; i < shrubCount; i++) {
+      const ang = (i / shrubCount) * Math.PI * 2 + 0.25;
+      const dist = ARENA_HALF - 1.6 - (i % 3) * 0.5;
+      const s = 0.75 + (i % 4) * 0.22;
+      sd.position.set(Math.cos(ang) * dist, s * 0.35, Math.sin(ang) * dist);
+      sd.rotation.set(0, i * 1.1, 0);
+      sd.scale.set(s * 1.25, s * 0.8, s * 1.15);
+      sd.updateMatrix();
+      shrubInst.setMatrixAt(i, sd.matrix);
+    }
+    shrubInst.instanceMatrix.needsUpdate = true;
+    scene.add(shrubInst);
   }
 
   const dustCount = 180;
@@ -658,6 +710,8 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
 
     let currentAction = rigged.actions.Idle || Object.values(rigged.actions)[0] || null;
     currentAction?.play();
+    let ragdollT = 0;
+    let ragdollRoll = 0.22;
 
     function transitionRig(clipName, duration = 0.16) {
       const next = rigged.actions[clipName] || rigged.actions.Idle;
@@ -682,17 +736,29 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
       },
       updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0 }) {
         if (!alive) {
-          transitionRig('Death', 0.12);
-        } else if (!grounded) {
-          transitionRig('Jump', 0.12);
-        } else if (stance === 'prone') {
-          transitionRig(rigged.actions.Prone ? 'Prone' : 'Crouch', 0.18);
-        } else if (crouching || stance === 'crouch') {
-          transitionRig('Crouch', 0.14);
-        } else if (speed > 1.2) {
-          transitionRig('Run', 0.14);
+          if (ragdollT === 0) ragdollRoll = (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.2);
+          ragdollT = Math.min(1, ragdollT + dt * 2.8);
+          const ease = 1 - Math.pow(1 - ragdollT, 3);
+          rigged.root.position.z = ease * 0.42;
+          rigged.root.rotation.z = ease * ragdollRoll;
+          transitionRig('Death', 0.1);
         } else {
-          transitionRig('Idle', 0.2);
+          if (ragdollT > 0) {
+            ragdollT = 0;
+            rigged.root.position.z = 0;
+            rigged.root.rotation.z = 0;
+          }
+          if (!grounded) {
+            transitionRig('Jump', 0.12);
+          } else if (stance === 'prone') {
+            transitionRig(rigged.actions.Prone ? 'Prone' : 'Crouch', 0.18);
+          } else if (crouching || stance === 'crouch') {
+            transitionRig('Crouch', 0.14);
+          } else if (speed > 1.2) {
+            transitionRig('Run', 0.14);
+          } else {
+            transitionRig('Idle', 0.2);
+          }
         }
 
         if (rigged.actions.Run) {
