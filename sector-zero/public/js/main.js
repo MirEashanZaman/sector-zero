@@ -984,6 +984,7 @@ function connectWS() {
       const occluded = msg.shooterId !== player.id && isOccludedFromCamera(msg.origin);
 
       if (msg.shooterId !== player.id) {
+        remotePlayers.get(msg.shooterId)?.avatar?.triggerFire?.();
         sound.playShot(msg.weapon, false, msg.origin, occluded);
         if (!msg.isProjectile) {
           vfx.spawnTracer(msg.origin, msg.end, w.color, msg.weapon === 'rail');
@@ -1081,6 +1082,7 @@ function connectWS() {
       vfx.spawnFlashBurst(msg.position);
     } else if (msg.type === 'profile_update' && msg.profile) {
       hud.updateProfileStats(msg.profile);
+      hud.updateWeaponUnlocks(msg.profile.level, WEAPON_UNLOCK_LEVELS);
       if (msg.profile.hudLayout) touchLayout.syncFromCloud(msg.profile.hudLayout);
     } else if (msg.type === 'ammo_sync') {
       if (msg.weapon && typeof msg.ammo === 'number') {
@@ -1128,6 +1130,8 @@ function connectWS() {
       player.vx = 0;
       player.vy = 0;
       player.vz = 0;
+      pendingMoves.length = 0;
+      lastSentPos = { x: player.x, y: player.y, z: player.z };
       player.yaw = msg.yaw;
       player.pitch = 0;
       player.maxHp = msg.maxHp || player.maxHp;
@@ -1323,6 +1327,21 @@ hud.el.botDifficultySelect?.addEventListener('change', () => {
 });
 hud.el.pauseBotDifficultySelect?.addEventListener('change', () => {
   syncBotDifficultyChoice(hud.el.pauseBotDifficultySelect.value, true);
+});
+
+try {
+  const savedRegion = localStorage.getItem('sz_region_v1');
+  if (savedRegion && hud.el.regionSelect) hud.el.regionSelect.value = savedRegion;
+} catch {}
+hud.el.regionSelect?.addEventListener('change', () => {
+  try {
+    localStorage.setItem('sz_region_v1', hud.el.regionSelect.value);
+  } catch {}
+  if (ws && !matchActive) {
+    try {
+      ws.close();
+    } catch {}
+  }
 });
 
 hud.el.btnPlay.addEventListener('click', () => {
