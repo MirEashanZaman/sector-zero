@@ -15,6 +15,9 @@ import {
 } from '../shared/weapons.js';
 import {
   ARENA_HALF,
+  getArenaHalf,
+  setActiveMap,
+  normalizeMapId,
   BOMB_SITES,
   DOMINATION_ZONES,
   PLAYER_EYE_HEIGHT,
@@ -205,6 +208,7 @@ let matchState = {
   resetAt: 0,
   botCount: 4,
   botDifficulty: 'medium',
+  mapId: 'compound',
   teamScores: { alpha: 0, bravo: 0 },
 };
 
@@ -1596,6 +1600,7 @@ setInterval(() => {
       timeLeft: Math.ceil(matchState.timeLeft),
       botCount: matchState.botCount,
       botDifficulty: matchState.botDifficulty,
+      mapId: matchState.mapId,
       players: allPlayers
         .filter((p) => (p.roomCode || 'PUBLIC') === rc)
         .map((p) => ({
@@ -1652,6 +1657,7 @@ wss.on('connection', (ws) => {
     maxKills: MAX_KILLS,
     botCount: matchState.botCount,
     botDifficulty: matchState.botDifficulty,
+    mapId: matchState.mapId,
   });
 
   ws.on('message', (raw, isBinary) => {
@@ -1670,6 +1676,15 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'join') {
       player.paused = false;
+      if (typeof msg.mapId === 'string') {
+        const nextMap = normalizeMapId(msg.mapId);
+        if (matchState.mapId !== nextMap) {
+          matchState.mapId = setActiveMap(nextMap);
+          pickups.length = 0;
+          for (const pk of PICKUP_SPAWNS) pickups.push({ ...pk, active: true, respawnAt: 0 });
+          resetMatch();
+        }
+      }
       if (typeof msg.mode === 'string' && ['tdm', 'ffa', 'domination', 'snd'].includes(msg.mode)) {
         if (matchState.mode !== msg.mode) {
           matchState.mode = msg.mode;
@@ -1754,7 +1769,7 @@ wss.on('connection', (ws) => {
         player.ammo[weapon.id] = weapon.magSize;
       }
     } else if (msg.type === 'move' && player.alive) {
-      const limit = ARENA_HALF - PLAYER_RADIUS;
+      const limit = getArenaHalf() - PLAYER_RADIUS;
       const nx = Math.max(-limit, Math.min(limit, Number(msg.x) || 0));
       const ny = Math.max(0, Math.min(25, Number(msg.y) || 0));
       const nz = Math.max(-limit, Math.min(limit, Number(msg.z) || 0));
