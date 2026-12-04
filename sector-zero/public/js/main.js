@@ -409,12 +409,7 @@ const player = {
   dashCharge: 1.0,
   dashFovBoost: 0,
   weaponId: 'pulse',
-  ammo: {
-    pulse: WEAPONS.pulse.magSize,
-    rail: WEAPONS.rail.magSize,
-    plasma: WEAPONS.plasma.magSize,
-    pistol: WEAPONS.pistol.magSize,
-  },
+  ammo: Object.fromEntries(WEAPON_ORDER.map((wid) => [wid, WEAPONS[wid].magSize])),
   reloading: false,
   reloadTimer: 0,
   reloadDuration: 1,
@@ -988,6 +983,9 @@ function connectWS() {
       if (msg.shooterId !== player.id) {
         remotePlayers.get(msg.shooterId)?.avatar?.triggerFire?.();
         sound.playShot(msg.weapon, false, msg.origin, occluded);
+        if (String(msg.shooterId || '').startsWith('bot_') && Math.random() < 0.08) {
+          sound.playBotCallout('spotted', msg.origin);
+        }
         if (!msg.isProjectile) {
           vfx.spawnTracer(msg.origin, msg.end, w.color, msg.weapon === 'rail');
           vfx.spawnSurfaceImpact(msg.end, msg.hitNormal, msg.hitSurface || 'concrete', msg.hitPlayer);
@@ -1028,12 +1026,16 @@ function connectWS() {
       const hs = msg.zone === 'head';
       hud.flashHitmarker(hs, msg.killed);
       sound.playHit(hs, msg.killed);
+      sound.playHitConfirm(hs, msg.killed);
       if (msg.shieldBroken) sound.playShieldBreak();
       if (msg.killed && msg.streak >= 2) sound.playKillStreak(msg.streak);
       if (msg.hitPoint) {
         vfx.spawnDamageNumber(msg.hitPoint, msg.damage, hs);
       }
-      if (msg.killed) shake.add(0.24);
+      if (msg.killed) {
+        shake.add(0.24);
+        sound.playBotCallout('down', msg.hitPoint || null);
+      }
     } else if (msg.type === 'damaged') {
       player.hp = msg.hp;
       player.shield = msg.shield;
