@@ -27,6 +27,7 @@ import {
 } from '../shared/arena.js';
 import { CHARACTER_ORDER, getCharacter } from '../shared/characters.js';
 import { getBotDifficulty, normalizeBotDifficulty } from '../shared/bot-difficulty.js';
+import { decodeMovePacket, encodeReconcilePacket } from '../shared/net-protocol.js';
 import { ProfileStore } from './profiles.js';
 
 const profileStore = new ProfileStore();
@@ -312,6 +313,17 @@ function pickSpawnPoint(excludeId) {
   return best;
 }
 
+function refillPlayerAmmo(p) {
+  const att = p.attachments || {};
+  p.ammo = {
+    pulse: applyAttachments(WEAPONS.pulse, att).magSize,
+    rail: applyAttachments(WEAPONS.rail, att).magSize,
+    plasma: applyAttachments(WEAPONS.plasma, att).magSize,
+    pistol: applyAttachments(WEAPONS.pistol, att).magSize,
+  };
+  p.reloadingUntil = 0;
+}
+
 function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characterId = 'vanguard' }) {
   const id = `${isBot ? 'bot' : 'p'}_${nextId++}`;
   const sp = pickSpawnPoint(id);
@@ -350,7 +362,16 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     lastGrenadeAt: 0,
     bombHolding: false,
     lastMoveAt: Date.now(),
+    lastMoveSeq: 0,
+    usesBinary: false,
     lastShotAt: 0,
+    reloadingUntil: 0,
+    ammo: {
+      pulse: WEAPONS.pulse.magSize,
+      rail: WEAPONS.rail.magSize,
+      plasma: WEAPONS.plasma.magSize,
+      pistol: WEAPONS.pistol.magSize,
+    },
     cheatStrikes: 0,
     respawnAt: 0,
     lastDamagedAt: 0,
@@ -411,6 +432,7 @@ function respawnPlayer(p) {
     smoke: EQUIPMENT.smoke.startCount,
     flash: EQUIPMENT.flash.startCount,
   };
+  refillPlayerAmmo(p);
   p.respawnAt = 0;
   p.history = [];
   if (p.ws && p.ws.readyState === 1) {
@@ -645,12 +667,21 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
 
   if (!shooter.isBot) {
     const nowMs = Date.now();
+    if (nowMs < (shooter.reloadingUntil || 0)) {
+      return;
+    }
+    if (!shooter.ammo) refillPlayerAmmo(shooter);
+    if ((shooter.ammo[weapon.id] ?? 0) <= 0) {
+      if (shooter.ws) send(shooter.ws, { type: 'ammo_sync', weapon: weapon.id, ammo: 0 });
+      return;
+    }
     const minIntervalMs = (1000 / weapon.fireRate) * 0.72;
     if (nowMs - (shooter.lastShotAt || 0) < minIntervalMs) {
       shooter.cheatStrikes = (shooter.cheatStrikes || 0) + 1;
       return;
     }
     shooter.lastShotAt = nowMs;
+    shooter.ammo[weapon.id] = Math.max(0, shooter.ammo[weapon.id] - 1);
 
     const originDist = Math.hypot(
       (origin[0] || 0) - shooter.x,
@@ -1543,12 +1574,18 @@ wss.on('connection', (ws) => {
     botDifficulty: matchState.botDifficulty,
   });
 
-  ws.on('message', (raw) => {
+  ws.on('message', (raw, isBinary) => {
     let msg;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      return;
+    if (isBinary) {
+      msg = decodeMovePacket(raw);
+      if (!msg) return;
+      player.usesBinary = true;
+    } else {
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
     }
 
     if (msg.type === 'join') {
@@ -1561,6 +1598,7 @@ wss.on('connection', (ws) => {
       }
       if (msg.attachments && typeof msg.attachments === 'object') {
         player.attachments = msg.attachments;
+        refillPlayerAmmo(player);
       }
       if (typeof msg.roomCode === 'string') {
         player.roomCode = sanitizeRoomCode(msg.roomCode);
@@ -1626,11 +1664,23 @@ wss.on('connection', (ws) => {
       syncBotCount(msg.botCount);
     } else if (msg.type === 'set_bot_difficulty' && typeof msg.difficulty === 'string') {
       matchState.botDifficulty = normalizeBotDifficulty(msg.difficulty);
+    } else if (msg.type === 'reload' && player.alive && matchState.phase === 'playing') {
+      const baseWeapon = WEAPONS[msg.weapon] || WEAPONS[player.weapon] || WEAPONS.pulse;
+      const weapon = applyAttachments(baseWeapon, player.attachments || {});
+      const nowMs = Date.now();
+      if (nowMs >= (player.reloadingUntil || 0)) {
+        if (!player.ammo) refillPlayerAmmo(player);
+        player.reloadingUntil = nowMs + Math.round(weapon.reloadTime * 1000 * 0.85);
+        player.ammo[weapon.id] = weapon.magSize;
+      }
     } else if (msg.type === 'move' && player.alive) {
       const limit = ARENA_HALF - PLAYER_RADIUS;
       const nx = Math.max(-limit, Math.min(limit, Number(msg.x) || 0));
       const ny = Math.max(0, Math.min(25, Number(msg.y) || 0));
       const nz = Math.max(-limit, Math.min(limit, Number(msg.z) || 0));
+      if (typeof msg.seq === 'number') {
+        player.lastMoveSeq = msg.seq >>> 0;
+      }
 
       const nowMs = Date.now();
       const moveDt = Math.max(0.02, Math.min(0.6, (nowMs - (player.lastMoveAt || nowMs)) / 1000));
@@ -1641,7 +1691,11 @@ wss.on('connection', (ws) => {
 
       if (movedDist > maxAllowedDist) {
         player.cheatStrikes = (player.cheatStrikes || 0) + 1;
-        send(ws, { type: 'reconcile', x: player.x, y: player.y, z: player.z });
+        if (player.usesBinary && ws.readyState === 1) {
+          ws.send(Buffer.from(encodeReconcilePacket({ ackSeq: player.lastMoveSeq, x: player.x, y: player.y, z: player.z })));
+        } else {
+          send(ws, { type: 'reconcile', ackSeq: player.lastMoveSeq, x: player.x, y: player.y, z: player.z });
+        }
       } else {
         player.x = nx;
         player.y = ny;
