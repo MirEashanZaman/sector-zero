@@ -45,5 +45,13 @@ const doorwayClear = raycastArena(0, 1.5, -14, 0, 0, -1, 6.0);
 assert.equal(doorwayClear, null, 'District North HQ doorway must be enterable');
 console.log('  PASS: District enterable building doorway verified open');
 
+let sy = 0.1;
+for (let sz = -12.0; sz >= -18.5; sz -= 0.45) {
+  const res = resolvePlayerCollisions(8.4, sy, sz, 0);
+  sy = res.y;
+}
+assert.ok(sy >= 3.8, `Expected player to climb stairs to 2nd floor (>=3.8m), reached ${sy}`);
+console.log(`  PASS: District 2nd-floor exterior stairs climbable (reached y=${sy.toFixed(2)}m)`);
+
 setActiveMap('compound');
 console.log('\nALL MULTI-MAP & ENTERABLE BUILDING CHECKS PASSED!');
