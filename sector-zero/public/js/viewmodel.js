@@ -197,14 +197,35 @@ export function createViewmodelRig(camera) {
   piSightF.position.set(0, 0.057, -0.25);
   pistol.add(piSlide, piFrame, piGrip, piBarrel, piSightF);
 
-  const models = { pulse, rail, plasma, pistol };
+  const scar = pulse.clone();
+  scar.scale.set(1.06, 1.05, 1.12);
+  const smg = pulse.clone();
+  smg.scale.set(0.86, 0.88, 0.72);
+  const shotgun = plasma.clone();
+  shotgun.scale.set(0.92, 0.9, 1.08);
+  const lmg = pulse.clone();
+  lmg.scale.set(1.18, 1.16, 1.16);
+
+  const models = { pulse, scar, smg, shotgun, lmg, rail, plasma, pistol };
+  const weaponGltfAlias = {
+    pulse: { file: 'pulse', scale: [1, 1, 1] },
+    scar: { file: 'pulse', scale: [1.06, 1.05, 1.12] },
+    smg: { file: 'pulse', scale: [0.84, 0.88, 0.72] },
+    shotgun: { file: 'plasma', scale: [0.92, 0.9, 1.08] },
+    lmg: { file: 'pulse', scale: [1.18, 1.16, 1.16] },
+    rail: { file: 'rail', scale: [1, 1, 1] },
+    plasma: { file: 'plasma', scale: [1, 1, 1] },
+    pistol: { file: 'pistol', scale: [1, 1, 1] },
+  };
   const weaponMixers = new Map();
   for (const [k, m] of Object.entries(models)) {
     m.visible = false;
     pivot.add(m);
-    loadOptionalWeaponGltf(k).then((loaded) => {
+    const alias = weaponGltfAlias[k] || { file: k, scale: [1, 1, 1] };
+    loadOptionalWeaponGltf(alias.file).then((loaded) => {
       if (!loaded) return;
       while (m.children.length > 0) m.remove(m.children[0]);
+      loaded.root.scale.multiply(new THREE.Vector3(...alias.scale));
       m.add(loaded.root);
       weaponMixers.set(k, loaded);
     });
@@ -245,6 +266,8 @@ export function createViewmodelRig(camera) {
   let swayX = 0;
   let swayY = 0;
   let dipY = 0;
+  let inspectTimer = 0;
+  let swapTimer = 0;
 
   return {
     setWeapon(id) {
@@ -253,10 +276,25 @@ export function createViewmodelRig(camera) {
       for (const [k, m] of Object.entries(models)) {
         m.visible = k === id;
       }
-      kickPitch = -0.3;
+      kickPitch = -0.34;
+      swapTimer = 0.28;
+      inspectTimer = 0;
       flashSprite.position.z =
-        id === 'rail' ? -0.88 : id === 'plasma' ? -0.66 : id === 'pistol' ? -0.34 : -0.76;
+        id === 'rail'
+          ? -0.88
+          : id === 'scar' || id === 'lmg'
+            ? -0.82
+            : id === 'plasma' || id === 'shotgun'
+              ? -0.66
+              : id === 'smg'
+                ? -0.56
+                : id === 'pistol'
+                  ? -0.34
+                  : -0.76;
       muzzleLight.position.z = flashSprite.position.z;
+    },
+    triggerInspect() {
+      inspectTimer = 1.55;
     },
     setVisible(vis) {
       pivot.visible = vis;
@@ -288,7 +326,7 @@ export function createViewmodelRig(camera) {
       ejectMarker.getWorldPosition(targetVec);
       return targetVec;
     },
-    update(dt, { moveSpeed, strafeInput = 0, grounded, isAds, isReloading, reloadProgress, isSliding = false }) {
+    update(dt, { moveSpeed, strafeInput = 0, grounded, isAds, isReloading, reloadProgress, isSliding = false, holdingBreath = false, swayAmp = 0.0022 }) {
       const decay = 1 - Math.exp(-17 * dt);
       kickZ += (0 - kickZ) * decay;
       kickPitch += (0 - kickPitch) * decay;
@@ -296,6 +334,11 @@ export function createViewmodelRig(camera) {
       pBolt.position.z = -0.04 + boltKick;
       piSlide.position.z = -0.14 + boltKick * 0.75;
       dipY += (0 - dipY) * (1 - Math.exp(-11 * dt));
+      if (swapTimer > 0) swapTimer = Math.max(0, swapTimer - dt);
+      if (inspectTimer > 0) {
+        if (isAds || isReloading || moveSpeed > 6.5) inspectTimer = 0;
+        else inspectTimer = Math.max(0, inspectTimer - dt);
+      }
 
       const swayDecay = 1 - Math.exp(-11 * dt);
       swayX += (0 - swayX) * swayDecay;
@@ -305,9 +348,10 @@ export function createViewmodelRig(camera) {
       adsBlend += (targetAds - adsBlend) * (1 - Math.exp(-15 * dt));
       slideBlend += ((isSliding ? 1 : 0) - slideBlend) * (1 - Math.exp(-12 * dt));
 
-      breathPhase += dt * 1.85;
-      const breathX = Math.cos(breathPhase) * 0.0022 * (1 - adsBlend * 0.65);
-      const breathY = Math.sin(breathPhase * 2) * 0.0018 * (1 - adsBlend * 0.65);
+      breathPhase += dt * (isAds ? 1.55 : 1.85);
+      const breathMult = isAds ? (holdingBreath ? 0.18 : 1.35) : 1.0;
+      const breathX = Math.cos(breathPhase) * swayAmp * breathMult;
+      const breathY = Math.sin(breathPhase * 2) * swayAmp * 0.85 * breathMult;
 
       if (grounded && moveSpeed > 0.5 && !isSliding) {
         bobPhase += dt * (7.2 + moveSpeed * 0.42);
@@ -316,10 +360,16 @@ export function createViewmodelRig(camera) {
       const bobX = Math.cos(bobPhase) * 0.01 * bobAmp;
       const bobY = Math.abs(Math.sin(bobPhase)) * 0.013 * bobAmp;
 
-      const adsY = activeWeapon === 'pulse' ? -0.102 : activeWeapon === 'rail' ? -0.105 : -0.12;
-      const baseX = 0.21 * (1 - adsBlend) - 0.045 * slideBlend;
-      const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY - 0.038 * slideBlend;
-      const baseZ = -0.42 + 0.095 * adsBlend;
+      const swapDip = Math.sin((swapTimer / 0.28) * Math.PI) * -0.11;
+      const inspNorm = inspectTimer > 0 ? Math.sin((1 - inspectTimer / 1.55) * Math.PI) : 0;
+      const inspYaw = inspNorm * 0.65;
+      const inspRoll = inspNorm * 0.48;
+      const inspPitch = inspNorm * 0.16;
+
+      const adsY = activeWeapon === 'pulse' || activeWeapon === 'scar' ? -0.102 : activeWeapon === 'rail' ? -0.105 : -0.12;
+      const baseX = 0.21 * (1 - adsBlend) - 0.045 * slideBlend - inspNorm * 0.08;
+      const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY + swapDip - 0.038 * slideBlend + inspNorm * 0.04;
+      const baseZ = -0.42 + 0.095 * adsBlend + inspNorm * 0.05;
 
       let reloadPitch = 0;
       let reloadRoll = 0;
@@ -367,9 +417,9 @@ export function createViewmodelRig(camera) {
       const strafeRoll = -strafeInput * 0.042 * (1 - adsBlend * 0.72);
       const slideRoll = slideBlend * 0.46;
       pivot.rotation.set(
-        kickPitch + reloadPitch + swayY * 1.35,
-        -swayX * 1.55 + slideBlend * 0.26,
-        reloadRoll + strafeRoll + slideRoll
+        kickPitch + reloadPitch + inspPitch + swayY * 1.35,
+        -swayX * 1.55 + slideBlend * 0.26 + inspYaw,
+        reloadRoll + inspRoll + strafeRoll + slideRoll
       );
 
       const activeRig = weaponMixers.get(activeWeapon);
