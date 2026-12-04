@@ -15,6 +15,7 @@ import {
   createTacticalFabricPBR,
 } from './pbr-materials.js';
 import {
+  setAssetQualityTier,
   preloadSoldierTemplates,
   getCachedSoldierGltf,
   loadSoldierGltf,
@@ -137,22 +138,28 @@ function mergeStaticGroupByMaterial(group) {
   }
 }
 
-export function buildArenaScene(scene, renderer) {
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  getSharedGltfLoader(renderer);
-  preloadSoldierTemplates(renderer);
+export function buildArenaScene(scene, renderer, tier = 'medium') {
+  const isLow = tier === 'low';
+  setAssetQualityTier(tier);
+  const maxAniso = isLow ? 2 : Math.min(tier === 'high' ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
+  if (!isLow) {
+    getSharedGltfLoader(renderer);
+    preloadSoldierTemplates(renderer);
+  }
 
-  const envControl = createAtmosphericEnvironment(renderer, scene, '/assets/env/sky.hdr');
+  const envControl = createAtmosphericEnvironment(renderer, scene, isLow ? null : '/assets/env/sky.hdr', {
+    lowPower: isLow,
+  });
   scene.fog = new THREE.FogExp2(0x88939e, 0.0068);
 
-  const hemi = new THREE.HemisphereLight(0xc8d8e8, 0x3b362e, 1.05);
+  const hemi = new THREE.HemisphereLight(0xc8d8e8, 0x3b362e, isLow ? 1.65 : 1.05);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff1dc, 3.1);
+  const sun = new THREE.DirectionalLight(0xfff1dc, isLow ? 2.4 : 3.1);
   sun.position.set(28, 36, 18);
   sun.target.position.set(0, 0, 0);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.castShadow = !isLow;
+  sun.shadow.mapSize.set(tier === 'high' ? 2048 : 1024, tier === 'high' ? 2048 : 1024);
   const cam = sun.shadow.camera;
   cam.near = 4;
   cam.far = 105;
@@ -166,28 +173,30 @@ export function buildArenaScene(scene, renderer) {
   scene.add(sun);
   scene.add(sun.target);
 
-  const floorMat = createConcreteFloorPBR(14, 14, maxAniso);
+  const floorMat = createConcreteFloorPBR(14, 14, maxAniso, isLow);
   applyExternalPbrMaps(floorMat, '/assets/textures/ground', 14, 14, maxAniso);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(ARENA_HALF * 2, ARENA_HALF * 2),
     floorMat
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
+  floor.receiveShadow = !isLow;
   floor.name = 'arena_floor';
   scene.add(floor);
 
   const materials = {
-    wall: createPanelPBR({ baseHex: '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso }),
-    pillar: createPanelPBR({ baseHex: '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso }),
-    cover: createPanelPBR({ baseHex: '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso }),
-    platform: createPanelPBR({ baseHex: '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso }),
-    bridge: createPanelPBR({ baseHex: '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso }),
-    ramp: createPanelPBR({ baseHex: '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso }),
+    wall: createPanelPBR({ baseHex: '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: isLow }),
+    pillar: createPanelPBR({ baseHex: '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
+    cover: createPanelPBR({ baseHex: '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso, fastMode: isLow }),
+    platform: createPanelPBR({ baseHex: '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso, fastMode: isLow }),
+    bridge: createPanelPBR({ baseHex: '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso, fastMode: isLow }),
+    ramp: createPanelPBR({ baseHex: '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso, fastMode: isLow }),
   };
   applyExternalPbrMaps(materials.wall, '/assets/textures/wall', 2, 1, maxAniso);
 
-  const darkSteelMat = createGunmetalPBR('#2a2d30', maxAniso);
+  const darkSteelMat = isLow
+    ? new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.45, metalness: 0.75 })
+    : createGunmetalPBR('#2a2d30', maxAniso);
   const rustSteelMat = new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.78, metalness: 0.65 });
   const galvRailMat = new THREE.MeshStandardMaterial({ color: 0x73787c, roughness: 0.45, metalness: 0.82 });
   const concreteCapMat = new THREE.MeshStandardMaterial({ color: 0x62605a, roughness: 0.9, metalness: 0.04 });
