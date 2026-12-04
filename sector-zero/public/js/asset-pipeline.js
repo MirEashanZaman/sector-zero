@@ -93,6 +93,15 @@ export function findRigBones(root) {
   return { spine, head, rightHand };
 }
 
+const UPPER_BODY_RE = /(spine|chest|torso|neck|head|clavicle|shoulder|upperarm|lowerarm|arm|forearm|wrist|hand|finger|thumb|index|middle|ring|pinky)/i;
+
+export function createUpperBodyClip(clip) {
+  if (!clip || !Array.isArray(clip.tracks)) return null;
+  const maskedTracks = clip.tracks.filter((tr) => UPPER_BODY_RE.test(tr.name));
+  if (maskedTracks.length === 0) return null;
+  return new THREE.AnimationClip(`${clip.name}_UpperBody`, clip.duration, maskedTracks);
+}
+
 export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
   const root = SkeletonUtils.clone(gltf.scene);
   root.traverse((o) => {
@@ -123,6 +132,14 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
       act.clampWhenFinished = true;
     }
     actions[key] = act;
+  }
+  if (clipMap.Fire) {
+    const upperFire = createUpperBodyClip(clipMap.Fire);
+    if (upperFire) {
+      const upperAct = mixer.clipAction(upperFire);
+      upperAct.setLoop(THREE.LoopOnce, 1);
+      actions.FireUpper = upperAct;
+    }
   }
   const bones = findRigBones(root);
   return { root, mixer, actions, bones };
