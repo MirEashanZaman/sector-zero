@@ -330,6 +330,55 @@ touchLayout.onCloudSave = (controls) => {
 let currentProfileChallenges = [];
 let uavReadyState = false;
 let tutorialStep = -1;
+const killCamState = {
+  active: false,
+  elapsed: 0,
+  duration: 1.85,
+  killerId: null,
+  killerName: '',
+  weapon: 'pulse',
+  headshot: false,
+  damage: 0,
+  killerPos: null,
+  victimPos: null,
+  trail: [],
+  respawnLeft: 0,
+};
+let spectateTargetId = null;
+const spectateCamPos = new THREE.Vector3();
+const spectateCamGoal = new THREE.Vector3();
+let spectateCamReady = false;
+let myMapVote = null;
+let matchEndCountdownLeft = 0;
+
+function getAliveSpectateTargets() {
+  const sameTeam = [];
+  const others = [];
+  for (const [id, entry] of remoteAvatars.entries()) {
+    if (!entry.alive) continue;
+    if (player.team && entry.team === player.team) sameTeam.push(id);
+    else others.push(id);
+  }
+  return sameTeam.length > 0 ? sameTeam : others;
+}
+
+function cycleSpectateTarget(dir = 1) {
+  const list = getAliveSpectateTargets();
+  if (list.length === 0) {
+    spectateTargetId = null;
+    return null;
+  }
+  const idx = list.indexOf(spectateTargetId);
+  const nextIdx = idx === -1 ? 0 : (idx + dir + list.length) % list.length;
+  spectateTargetId = list[nextIdx];
+  return spectateTargetId;
+}
+
+function skipKillCam() {
+  killCamState.active = false;
+  spectateCamReady = false;
+  cycleSpectateTarget(1);
+}
 const TUTORIAL_PROMPTS = [
   'TRAINING 1/4: MOVE WITH W A S D OR JOYSTICK',
   'TRAINING 2/4: AIM DOWN SIGHTS WITH RIGHT-CLICK OR ADS',
@@ -745,6 +794,31 @@ document.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mousedown', (e) => {
+  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
+    const mapChoice = ['compound', 'district', 'outpost'][Number(e.code.slice(-1)) - 1];
+    if (mapChoice) {
+      myMapVote = mapChoice;
+      hud.renderMapVotes(null, null, myMapVote);
+      wsSend({ type: 'vote_map', mapId: mapChoice });
+    }
+    return;
+  }
+
+  if (matchActive && !player.alive) {
+    if (e.code === 'Space' && killCamState.active) {
+      skipKillCam();
+      return;
+    }
+    if ((e.code === 'KeyQ' || e.code === 'KeyA') && !e.repeat) {
+      cycleSpectateTarget(-1);
+      return;
+    }
+    if ((e.code === 'KeyE' || e.code === 'KeyD') && !e.repeat) {
+      cycleSpectateTarget(1);
+      return;
+    }
+  }
+
   if (!pointerLocked) return;
   if (e.button === 0) {
     mouseDown = true;
@@ -786,6 +860,31 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   keys.add(e.code);
+
+  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
+    const mapChoice = ['compound', 'district', 'outpost'][Number(e.code.slice(-1)) - 1];
+    if (mapChoice) {
+      myMapVote = mapChoice;
+      hud.renderMapVotes(null, null, myMapVote);
+      wsSend({ type: 'vote_map', mapId: mapChoice });
+    }
+    return;
+  }
+
+  if (matchActive && !player.alive) {
+    if (e.code === 'Space' && killCamState.active) {
+      skipKillCam();
+      return;
+    }
+    if ((e.code === 'KeyQ' || e.code === 'KeyA') && !e.repeat) {
+      cycleSpectateTarget(-1);
+      return;
+    }
+    if ((e.code === 'KeyE' || e.code === 'KeyD') && !e.repeat) {
+      cycleSpectateTarget(1);
+      return;
+    }
+  }
 
   if (!pointerLocked) return;
   if (e.code === 'Space') {
@@ -1134,6 +1233,27 @@ function connectWS() {
       player.shield = msg.shield;
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
       sound.playPickup(msg.kind);
+    } else if (msg.type === 'killcam') {
+      killCamState.active = true;
+      killCamState.elapsed = 0;
+      killCamState.duration = (msg.respawnInSec || 0) > 0 ? 1.85 : 2.5;
+      killCamState.killerId = msg.killerId || null;
+      killCamState.killerName = msg.killerName || 'ARENA';
+      killCamState.weapon = String(msg.weapon || 'pulse').toUpperCase();
+      killCamState.headshot = !!msg.headshot;
+      killCamState.damage = msg.damage || 0;
+      killCamState.killerPos = msg.killerPos || null;
+      killCamState.victimPos = msg.victimPos || [player.x, player.y + 1, player.z];
+      killCamState.trail = Array.isArray(msg.trail) ? msg.trail : [];
+      killCamState.respawnLeft = msg.respawnInSec || 0;
+      spectateCamReady = false;
+      const hsTag = killCamState.headshot ? ' (HEADSHOT)' : '';
+      hud.setRespawning(
+        true,
+        'KILL CAM',
+        `${killCamState.killerName} • ${killCamState.weapon}${hsTag}`,
+        'killcam'
+      );
     } else if (msg.type === 'kill') {
       hud.addKillFeed(msg.killerName, msg.victimName, msg.weapon, msg.headshot);
       vfx.spawnImpactSparks(msg.position, 0xff2a85, 24);
@@ -1144,7 +1264,9 @@ function connectWS() {
         player.isAds = false;
         hud.setScopeActive(false);
         hud.setHealth(0, 0, player.maxHp, player.maxShield);
-        hud.setRespawning(true);
+        if (!killCamState.active) {
+          hud.setRespawning(true, 'ELIMINATED', 'Respawning in 3 seconds...', 'default');
+        }
         shake.add(0.8);
       }
     } else if (msg.type === 'smoke_deploy') {
@@ -1235,14 +1357,35 @@ function connectWS() {
       hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
       hud.updateTacticalStatus('stand', player.equip);
       sound.setLowHpHeartbeat(false);
+      killCamState.active = false;
+      spectateTargetId = null;
+      spectateCamReady = false;
       hud.setReload(false);
       hud.setRespawning(false);
     } else if (msg.type === 'match_end') {
+      killCamState.active = false;
+      spectateTargetId = null;
+      spectateCamReady = false;
+      myMapVote = null;
+      matchEndCountdownLeft = msg.resetInSec || 8;
       document.exitPointerLock?.();
       hud.setScopeActive(false);
-      hud.showMatchEnd(msg.winnerName, msg.scoreboard, player.id);
+      hud.showMatchEnd(msg.winnerName, msg.scoreboard, player.id, msg.voteOptions || [], msg.votes || {});
+      hud.setMatchEndCountdown(matchEndCountdownLeft);
       sound.playMatchEnd(msg.winnerId === player.id);
+    } else if (msg.type === 'map_votes') {
+      hud.renderMapVotes(null, msg.tally || {}, myMapVote);
     } else if (msg.type === 'match_reset') {
+      killCamState.active = false;
+      spectateTargetId = null;
+      spectateCamReady = false;
+      myMapVote = null;
+      matchEndCountdownLeft = 0;
+      if (msg.mapId && msg.mapId !== getActiveMapId()) {
+        if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
+        ensureMapBuilt(msg.mapId);
+      }
+      hud.setRespawning(false);
       hud.setScreen('playing');
       sound.playMatchStart();
       if (matchActive) requestPlayLock();
@@ -1281,6 +1424,8 @@ function handleStateSnapshot(msg) {
       entry = {
         avatar,
         characterId: charId,
+        name: p.name,
+        team: p.team,
         curPos: new THREE.Vector3(p.x, p.y, p.z),
         targetPos: new THREE.Vector3(p.x, p.y, p.z),
         targetYaw: p.yaw,
@@ -1521,6 +1666,34 @@ hud.el.btnOpenLeaderboard?.addEventListener('click', () => {
 hud.el.btnCloseLeaderboard?.addEventListener('click', () => {
   sound.playUiClick();
   hud.popScreen();
+});
+
+hud.el.btnSkipKillcam?.addEventListener('click', () => {
+  sound.playUiClick();
+  skipKillCam();
+});
+
+hud.el.btnSpecPrev?.addEventListener('click', () => {
+  sound.playUiClick();
+  cycleSpectateTarget(-1);
+});
+
+hud.el.btnSpecNext?.addEventListener('click', () => {
+  sound.playUiClick();
+  cycleSpectateTarget(1);
+});
+
+hud.el.mapVoteOptions?.addEventListener('click', (e) => {
+  const card = e.target.closest?.('[data-map-vote]');
+  if (!card) return;
+  const mapId = card.getAttribute('data-map-vote');
+  if (!mapId) return;
+  sound.playUiClick();
+  myMapVote = mapId;
+  for (const btn of hud.el.mapVoteOptions.querySelectorAll('[data-map-vote]')) {
+    btn.classList.toggle('voted', btn.getAttribute('data-map-vote') === mapId);
+  }
+  wsSend({ type: 'vote_map', mapId });
 });
 
 hud.el.scoreboardBody?.addEventListener('click', (e) => {
@@ -2060,11 +2233,103 @@ renderer.setAnimationLoop(() => {
   const camBobY = Math.sin(elapsed * 11.5) * 0.038 * sprintBobAmp;
   const camBobRoll = Math.cos(elapsed * 5.75) * 0.008 * sprintBobAmp;
 
+  if (hud.currentScreen() === 'match_end' && matchEndCountdownLeft > 0) {
+    matchEndCountdownLeft = Math.max(0, matchEndCountdownLeft - dt);
+    hud.setMatchEndCountdown(matchEndCountdownLeft);
+  }
+
   if (!matchActive) {
     const orbitAngle = elapsed * 0.22;
     camera.position.set(Math.cos(orbitAngle) * 26, 13, Math.sin(orbitAngle) * 26);
     camera.lookAt(0, 2.5, 0);
     viewmodel.setVisible(false);
+  } else if (!player.alive && killCamState.active) {
+    killCamState.elapsed += dt;
+    if (killCamState.respawnLeft > 0) killCamState.respawnLeft = Math.max(0, killCamState.respawnLeft - dt);
+    if (killCamState.elapsed >= killCamState.duration) {
+      skipKillCam();
+    } else {
+      const u = Math.max(0, Math.min(1, killCamState.elapsed / Math.max(0.1, killCamState.duration)));
+      const tr = killCamState.trail;
+      let kx = killCamState.killerPos ? killCamState.killerPos[0] : player.x;
+      let ky = killCamState.killerPos ? killCamState.killerPos[1] : player.y;
+      let kz = killCamState.killerPos ? killCamState.killerPos[2] : player.z;
+      let kyaw = 0;
+      if (tr && tr.length > 0) {
+        const fIdx = Math.min(tr.length - 1, u * (tr.length - 1));
+        const i0 = Math.floor(fIdx);
+        const i1 = Math.min(tr.length - 1, i0 + 1);
+        const frac = fIdx - i0;
+        kx = tr[i0].x + (tr[i1].x - tr[i0].x) * frac;
+        ky = tr[i0].y + (tr[i1].y - tr[i0].y) * frac;
+        kz = tr[i0].z + (tr[i1].z - tr[i0].z) * frac;
+        kyaw = tr[i0].yaw || 0;
+      }
+      const pivotY = ky + 1.55;
+      const backX = Math.sin(kyaw);
+      const backZ = Math.cos(kyaw);
+      const desiredDist = 2.6;
+      const occ = raycastArena(kx, pivotY, kz, backX, 0.25, backZ, desiredDist);
+      const dist = occ ? Math.max(0.55, occ.distance - 0.35) : desiredDist;
+      spectateCamGoal.set(kx + backX * dist, Math.max(0.5, pivotY + 0.45), kz + backZ * dist);
+      if (!spectateCamReady) {
+        spectateCamPos.copy(spectateCamGoal);
+        spectateCamReady = true;
+      } else {
+        spectateCamPos.lerp(spectateCamGoal, 1 - Math.exp(-12 * dt));
+      }
+      camera.position.copy(spectateCamPos);
+      const vp = killCamState.victimPos || [player.x, player.y + 1, player.z];
+      camera.lookAt(vp[0], vp[1] + 0.3, vp[2]);
+      viewmodel.setVisible(false);
+      if (selfAvatar) selfAvatar.root.visible = false;
+      const hsTag = killCamState.headshot ? ' (HEADSHOT)' : '';
+      hud.setRespawning(
+        true,
+        'KILL CAM',
+        `${killCamState.killerName} • ${killCamState.weapon}${hsTag}`,
+        'killcam'
+      );
+    }
+  } else if (!player.alive) {
+    if (killCamState.respawnLeft > 0) killCamState.respawnLeft = Math.max(0, killCamState.respawnLeft - dt);
+    let targetEntry = spectateTargetId ? remoteAvatars.get(spectateTargetId) : null;
+    if (!targetEntry || !targetEntry.alive) {
+      cycleSpectateTarget(1);
+      targetEntry = spectateTargetId ? remoteAvatars.get(spectateTargetId) : null;
+    }
+    if (targetEntry && targetEntry.alive) {
+      const tyaw = targetEntry.avatar.root.rotation.y;
+      const px = targetEntry.curPos.x;
+      const py = targetEntry.curPos.y + 1.65;
+      const pz = targetEntry.curPos.z;
+      const bx = Math.sin(tyaw);
+      const bz = Math.cos(tyaw);
+      const occ = raycastArena(px, py, pz, bx, 0.2, bz, 4.0);
+      const dist = occ ? Math.max(0.65, occ.distance - 0.35) : 4.0;
+      spectateCamGoal.set(px + bx * dist, Math.max(0.5, py + 0.55), pz + bz * dist);
+      if (!spectateCamReady) {
+        spectateCamPos.copy(spectateCamGoal);
+        spectateCamReady = true;
+      } else {
+        spectateCamPos.lerp(spectateCamGoal, 1 - Math.exp(-10 * dt));
+      }
+      camera.position.copy(spectateCamPos);
+      camera.lookAt(px - bx * 6, py - 0.2, pz - bz * 6);
+      const waitText =
+        killCamState.respawnLeft > 0
+          ? `SPECTATING: ${targetEntry.name || 'ALLY'} • Respawn ${Math.ceil(killCamState.respawnLeft)}s`
+          : `SPECTATING: ${targetEntry.name || 'ALLY'} • Next round`;
+      hud.setRespawning(true, 'SPECTATING', waitText, 'spectate');
+    } else {
+      const fallbackText =
+        killCamState.respawnLeft > 0
+          ? `Respawning in ${Math.ceil(killCamState.respawnLeft)}s...`
+          : 'Waiting for next round...';
+      hud.setRespawning(true, 'ELIMINATED', fallbackText, 'default');
+    }
+    viewmodel.setVisible(false);
+    if (selfAvatar) selfAvatar.root.visible = false;
   } else if (!player.thirdPerson) {
     camera.position.set(
       player.x + leanX + sh.px,
