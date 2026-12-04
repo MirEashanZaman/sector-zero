@@ -791,6 +791,8 @@ window.addEventListener('keydown', (e) => {
     switchWeapon('plasma');
   } else if (e.code === 'KeyR') {
     startReload();
+  } else if (e.code === 'KeyY') {
+    if (!player.reloading && !player.isAds) viewmodel.triggerInspect();
   } else if (e.code === 'KeyV') {
     player.thirdPerson = !player.thirdPerson;
     hud.setCameraMode(player.thirdPerson);
@@ -988,7 +990,7 @@ function connectWS() {
         sound.playShot(msg.weapon, false, msg.origin, occluded);
         if (!msg.isProjectile) {
           vfx.spawnTracer(msg.origin, msg.end, w.color, msg.weapon === 'rail');
-          vfx.spawnImpactSparks(msg.end, msg.hitPlayer ? 0xff2a85 : w.color, msg.hitPlayer ? 12 : 7, msg.hitNormal);
+          vfx.spawnSurfaceImpact(msg.end, msg.hitNormal, msg.hitSurface || 'concrete', msg.hitPlayer);
         }
       } else if (!msg.isProjectile && msg.end) {
         const muzzle = new THREE.Vector3();
@@ -1144,10 +1146,9 @@ function connectWS() {
       player.lean = 0;
       player.reloading = false;
       player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
-      player.ammo.pulse = getActiveWeapon('pulse').magSize;
-      player.ammo.rail = getActiveWeapon('rail').magSize;
-      player.ammo.plasma = getActiveWeapon('plasma').magSize;
-      player.ammo.pistol = getActiveWeapon('pistol').magSize;
+      for (const wid of WEAPON_ORDER) {
+        player.ammo[wid] = getActiveWeapon(wid).magSize;
+      }
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
       hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
       hud.updateTacticalStatus('stand', player.equip);
@@ -1363,12 +1364,20 @@ hud.el.btnPlay.addEventListener('click', () => {
     primary: hud.el.loadoutPrimary?.value || 'pulse',
     secondary: hud.el.loadoutSecondary?.value || 'pistol',
   };
-  const shortNames = { pulse: 'M4A1', rail: 'M24', plasma: 'M32', pistol: 'M19' };
+  const shortNames = {
+    pulse: 'M4A1',
+    scar: 'SCAR-H',
+    smg: 'MP7',
+    shotgun: 'M870',
+    lmg: 'M249',
+    rail: 'M24',
+    plasma: 'M32',
+    pistol: 'M19',
+  };
   hud.updateWeaponSlotLabels(player.loadout.primary, player.loadout.secondary, shortNames);
-  player.ammo.pulse = getActiveWeapon('pulse').magSize;
-  player.ammo.rail = getActiveWeapon('rail').magSize;
-  player.ammo.plasma = getActiveWeapon('plasma').magSize;
-  player.ammo.pistol = getActiveWeapon('pistol').magSize;
+  for (const wid of WEAPON_ORDER) {
+    player.ammo[wid] = getActiveWeapon(wid).magSize;
+  }
   player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
   const roomCode = (hud.el.roomCodeInput?.value || 'PUBLIC').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'PUBLIC';
   const botDifficulty = hud.el.botDifficultySelect?.value || 'medium';
@@ -1921,6 +1930,8 @@ renderer.setAnimationLoop(() => {
     isReloading: player.reloading,
     reloadProgress: player.reloading ? 1 - player.reloadTimer / player.reloadDuration : 0,
     isSliding: player.slideTimer > 0,
+    holdingBreath: Boolean(keys['ShiftLeft'] || keys['ShiftRight']),
+    swayAmp: curW.swayAmp || 0.0022,
   });
 
   camera.getWorldDirection(_camFwd);
