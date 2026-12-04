@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server/server.js",
-    "test": "node tests/verify-fps.mjs && node tests/verify-vfx-pool.mjs && node tests/verify-device-tiers.mjs && node tests/verify-bot-ai.mjs && node tests/verify-netcode.mjs && node tests/verify-maps.mjs"
+    "test": "node tests/verify-fps.mjs && node tests/verify-vfx-pool.mjs && node tests/verify-device-tiers.mjs && node tests/verify-bot-ai.mjs && node tests/verify-netcode.mjs && node tests/verify-maps.mjs && node tests/verify-load-12p.mjs"
   },
   "dependencies": {
     "three": "0.187.0",
