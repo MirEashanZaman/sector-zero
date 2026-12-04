@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { WebSocket } from '../node_modules/ws/wrapper.mjs';
+
+const ROOT = path.resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const PUBLIC_DIR = path.join(ROOT, 'public');
+
+function sumBytes(dir) {
+  let total = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) total += sumBytes(p);
+    else total += fs.statSync(p).size;
+  }
+  return total;
+}
+
+console.log('=== 1. Compressed Assets & Mobile Audio Fallback Verification ===');
+const audioDir = path.join(PUBLIC_DIR, 'assets', 'audio');
+const oggFiles = fs.readdirSync(audioDir).filter((f) => f.endsWith('.ogg'));
+assert.equal(oggFiles.length, 15, 'Expected 15 OGG audio clips');
+for (const ogg of oggFiles) {
+  const m4a = path.join(audioDir, ogg.replace(/\.ogg$/, '.m4a'));
+  assert.ok(fs.existsSync(m4a), `Missing Safari M4A fallback for ${ogg}`);
+  assert.ok(fs.statSync(m4a).size > 500, `Empty M4A fallback for ${ogg}`);
+}
+
+const weaponDir = path.join(PUBLIC_DIR, 'assets', 'models', 'weapons');
+for (const wid of ['pulse', 'scar', 'smg', 'shotgun', 'lmg', 'rail', 'plasma', 'pistol']) {
+  const wp = path.join(weaponDir, `${wid}.glb`);
+  assert.ok(fs.existsSync(wp), `Missing weapon GLB: ${wid}.glb`);
+  const head = fs.readFileSync(wp).subarray(0, 4096).toString('utf8');
+  assert.ok(head.includes('EXT_meshopt_compression'), `${wid}.glb must be Meshopt-compressed`);
+}
+
+const publicBytes = sumBytes(PUBLIC_DIR);
+assert.ok(publicBytes < 25 * 1024 * 1024, `Public payload ${publicBytes} exceeds 25 MB LOW budget`);
+console.log(`  PASS: 15 OGG+M4A pairs, 8 Meshopt weapon GLBs, public=${(publicBytes / (1024 * 1024)).toFixed(2)} MB (< 25 MB)`);
+
+console.log('\n=== 2. Kill Cam Replay & Between-Match Map Voting ===');
+const PORT = '3092';
+const srv = spawn(process.execPath, ['server/server.js'], {
+  cwd: ROOT,
+  env: { ...process.env, PORT, MAX_KILLS: '1' },
+  stdio: 'ignore',
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await sleep(900);
+
+try {
+  const connectClient = (name) =>
+    new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
+      const inbox = [];
+      let state = null;
+      ws.on('open', () => {
+        ws.send(
+          JSON.stringify({
+            type: 'join',
+            name,
+            botCount: 0,
+            mapId: 'compound',
+            mode: 'ffa',
+            roomCode: 'PUBLIC',
+          })
+        );
+      });
+      ws.on('message', (raw, isBinary) => {
+        if (isBinary) return;
+        const m = JSON.parse(raw.toString());
+        inbox.push(m);
+        if (m.type === 'welcome') {
+          state = m;
+          resolve({ ws, inbox, welcome: state });
+        }
+      });
+      ws.on('error', reject);
+    });
+
+  const cA = await connectClient('VOTE_ALPHA');
+  const cB = await connectClient('VOTE_BRAVO');
+  await sleep(150);
+
+  const stepToward = async (client, start, target, steps = 20) => {
+    for (let i = 1; i <= steps; i++) {
+      const f = i / steps;
+      client.ws.send(
+        JSON.stringify({
+          type: 'move',
+          seq: i,
+          x: start.x + (target.x - start.x) * f,
+          y: 0.1,
+          z: start.z + (target.z - start.z) * f,
+          yaw: 0,
+          pitch: 0,
+          crouching: false,
+          grounded: true,
+          weapon: 'rail',
+        })
+      );
+      await sleep(55);
+    }
+  };
+
+  await Promise.all([
+    stepToward(cA, cA.welcome.spawn, { x: 0, z: -2 }),
+    stepToward(cB, cB.welcome.spawn, { x: 0, z: 2 }),
+  ]);
+
+  for (let shot = 0; shot < 4; shot++) {
+    cA.ws.send(
+      JSON.stringify({
+        type: 'fire',
+        origin: [0, 1.65, -2],
+        dir: [0, 0, 1],
+        weapon: 'rail',
+        latencyMs: 20,
+      })
+    );
+    await sleep(980);
+    if (cA.inbox.some((m) => m.type === 'match_end')) break;
+  }
+
+  const killCamMsg = cB.inbox.find((m) => m.type === 'killcam');
+  assert.ok(killCamMsg, 'Victim must receive killcam packet on elimination');
+  assert.equal(killCamMsg.killerName, 'VOTE_ALPHA');
+  assert.equal(killCamMsg.weapon, 'rail');
+  assert.ok(Array.isArray(killCamMsg.trail) && killCamMsg.trail.length > 0, 'KillCam must include attacker trail frames');
+  console.log(`  PASS: KillCam received (killer=${killCamMsg.killerName}, trailFrames=${killCamMsg.trail.length})`);
+
+  const matchEndMsg = cA.inbox.find((m) => m.type === 'match_end');
+  assert.ok(matchEndMsg, 'match_end must be broadcast at kill limit');
+  assert.ok(Array.isArray(matchEndMsg.voteOptions) && matchEndMsg.voteOptions.length === 3, 'Expected 3 map vote options');
+
+  cA.ws.send(JSON.stringify({ type: 'vote_map', mapId: 'district' }));
+  cB.ws.send(JSON.stringify({ type: 'vote_map', mapId: 'district' }));
+  await sleep(180);
+
+  const voteUpdate = [...cA.inbox].reverse().find((m) => m.type === 'map_votes');
+  assert.ok(voteUpdate, 'map_votes tally broadcast must arrive');
+  assert.equal(voteUpdate.tally.district, 2, 'Expected 2 votes for district');
+
+  cA.ws.send(JSON.stringify({ type: 'restart_match' }));
+  await sleep(180);
+
+  const resetMsg = [...cA.inbox].reverse().find((m) => m.type === 'match_reset');
+  assert.ok(resetMsg, 'match_reset must be broadcast after restart');
+  assert.equal(resetMsg.mapId, 'district', 'Voted winning map must activate on match reset');
+  console.log(`  PASS: Between-match Map Voting switched active arena to '${resetMsg.mapId}' (votes=2)`);
+
+  cA.ws.close();
+  cB.ws.close();
+  console.log('\nALL V2 ASSET & FEATURE CHECKS PASSED!');
+} finally {
+  srv.kill();
+}
