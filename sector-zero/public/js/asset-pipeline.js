@@ -6,8 +6,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 let sharedLoader = null;
+let assetQualityTier = 'medium';
 const gltfCache = new Map();
 const pendingCache = new Map();
+
+export function setAssetQualityTier(tier) {
+  assetQualityTier = tier === 'low' || tier === 'high' ? tier : 'medium';
+}
 
 export function getAssetGltfLoader(renderer = null) {
   if (!sharedLoader) {
@@ -124,17 +129,21 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
 }
 
 export async function preloadSoldierTemplates(renderer = null) {
-  const urls = [
-    '/assets/models/soldier.glb',
-    '/assets/models/soldier_vanguard.glb',
-    '/assets/models/soldier_spectre.glb',
-    '/assets/models/soldier_titan.glb',
-    '/assets/models/soldier_chrono.glb',
-  ];
+  if (assetQualityTier === 'low') return;
+  const urls =
+    assetQualityTier === 'high'
+      ? [
+          '/assets/models/soldier.glb',
+          '/assets/models/soldier_spectre.glb',
+          '/assets/models/soldier_titan.glb',
+          '/assets/models/soldier_chrono.glb',
+        ]
+      : ['/assets/models/soldier.glb'];
   await Promise.all(urls.map((u) => loadOptionalGltf(u, renderer)));
 }
 
 export function getCachedSoldierGltf(characterId) {
+  if (assetQualityTier === 'low') return null;
   return (
     gltfCache.get(`/assets/models/soldier_${characterId}.glb`) ||
     gltfCache.get('/assets/models/soldier.glb') ||
@@ -143,8 +152,11 @@ export function getCachedSoldierGltf(characterId) {
 }
 
 export async function loadSoldierGltf(characterId, renderer = null) {
-  const specific = await loadOptionalGltf(`/assets/models/soldier_${characterId}.glb`, renderer);
-  if (specific) return specific;
+  if (assetQualityTier === 'low') return null;
+  if (assetQualityTier === 'high') {
+    const specific = await loadOptionalGltf(`/assets/models/soldier_${characterId}.glb`, renderer);
+    if (specific) return specific;
+  }
   return loadOptionalGltf('/assets/models/soldier.glb', renderer);
 }
 
@@ -191,15 +203,18 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
   };
 
   tryLoad('color.jpg', true, (t) => { material.map = t; });
-  tryLoad('normal.jpg', false, (t) => { material.normalMap = t; });
-  tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
-  tryLoad('ao.jpg', false, (t) => {
-    t.channel = 0;
-    material.aoMap = t;
-  });
+  if (assetQualityTier !== 'low') {
+    tryLoad('normal.jpg', false, (t) => { material.normalMap = t; });
+    tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
+    tryLoad('ao.jpg', false, (t) => {
+      t.channel = 0;
+      material.aoMap = t;
+    });
+  }
 }
 
 export async function loadOptionalPropGltf(propName, targetSize, renderer = null) {
+  if (assetQualityTier === 'low') return null;
   const gltf = await loadOptionalGltf(`/assets/models/props/${propName}.glb`, renderer);
   if (!gltf) return null;
   const root = gltf.scene.clone(true);
