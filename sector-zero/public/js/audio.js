@@ -575,6 +575,7 @@ class SoundEngine {
     if (!this._ready()) return;
     const dest = this._createTargetBus(posArr, false, 0.25);
     const v = this._vary();
+    if (this._playSampleBuffer('bullet_crack', dest, 0.82 * v.gain, v.pitch)) return;
 
     this._noiseBurst(dest, 0.025, 4200 * v.pitch, 0.55, 0.9, 'bandpass');
     this._tone(dest, 'sawtooth', 1900 * v.pitch, 320, 0.08, 0.28, 0.01);
