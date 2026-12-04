@@ -16,6 +16,8 @@ import {
 } from '/shared/weapons.js';
 import {
   BOMB_SITES,
+  getActiveMapId,
+  setActiveMap,
   PLAYER_EYE_HEIGHT,
   PLAYER_EYE_CROUCH,
   PLAYER_EYE_PRONE,
@@ -200,7 +202,15 @@ try {
 } catch {}
 const initialEffectiveTier = savedQuality === 'auto' ? detectedTier : savedQuality;
 
-const arenaView = buildArenaScene(scene, renderer, initialEffectiveTier);
+let arenaView = buildArenaScene(scene, renderer, initialEffectiveTier);
+function ensureMapBuilt(mapId) {
+  if (!mapId || mapId === getActiveMapId()) return;
+  arenaView.dispose?.();
+  setActiveMap(mapId);
+  const eff = settings.quality === 'auto' ? detectedTier : settings.quality;
+  arenaView = buildArenaScene(scene, renderer, eff);
+  applyQualityPreset(settings.quality);
+}
 const viewmodel = createViewmodelRig(camera);
 const vfx = new ArenaVFX(scene);
 const shake = new TraumaShake();
@@ -962,6 +972,10 @@ function connectWS() {
       hud.el.botCountVal.textContent = String(msg.botCount ?? 4);
       hud.el.pauseBotSlider.value = String(msg.botCount ?? 4);
       hud.el.pauseBotVal.textContent = String(msg.botCount ?? 4);
+      if (msg.mapId) {
+        if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
+        ensureMapBuilt(msg.mapId);
+      }
       if (msg.botDifficulty) {
         if (hud.el.botDifficultySelect) hud.el.botDifficultySelect.value = msg.botDifficulty;
         if (hud.el.pauseBotDifficultySelect) hud.el.pauseBotDifficultySelect.value = msg.botDifficulty;
@@ -975,6 +989,10 @@ function connectWS() {
       latencyMs = Math.max(2, (performance.now() - msg.t) * 0.5);
       hud.setPing(latencyMs * 2);
     } else if (msg.type === 'state') {
+      if (msg.mapId && msg.mapId !== getActiveMapId()) {
+        if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
+        ensureMapBuilt(msg.mapId);
+      }
       handleStateSnapshot(msg);
     } else if (msg.type === 'fx_shot') {
       const w = WEAPONS[msg.weapon] || WEAPONS.pulse;
@@ -1383,7 +1401,9 @@ hud.el.btnPlay.addEventListener('click', () => {
   player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
   const roomCode = (hud.el.roomCodeInput?.value || 'PUBLIC').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'PUBLIC';
   const botDifficulty = hud.el.botDifficultySelect?.value || 'medium';
-  wsSend({ type: 'join', name, botCount, botDifficulty, characterId: player.characterId, mode, roomCode, attachments: player.attachments });
+  const mapId = hud.el.mapSelect?.value || 'compound';
+  ensureMapBuilt(mapId);
+  wsSend({ type: 'join', name, botCount, botDifficulty, mapId, characterId: player.characterId, mode, roomCode, attachments: player.attachments });
   syncPlayerProfile(name);
   switchWeapon(player.loadout.primary);
   hud.updateTacticalStatus('stand', player.equip);
