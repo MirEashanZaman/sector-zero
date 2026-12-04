@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import {
+  MAP_ORDER,
+  MAPS,
+  setActiveMap,
+  getActiveMapId,
+  getArenaHalf,
+  ARENA_BOXES,
+  SPAWN_POINTS,
+  DOMINATION_ZONES,
+  BOMB_SITES,
+  MAP_CALLOUTS,
+  raycastArena,
+  resolvePlayerCollisions,
+} from '../shared/arena.js';
+
+console.log('=== 1. Multi-Map Integrity (3 Maps: 56m, 96m, 104m) ===');
+assert.equal(MAP_ORDER.length, 3);
+for (const id of MAP_ORDER) {
+  setActiveMap(id);
+  assert.equal(getActiveMapId(), id);
+  const half = getArenaHalf();
+  assert.ok(half >= 28);
+  assert.ok(ARENA_BOXES.length >= 16);
+  assert.ok(SPAWN_POINTS.length >= 8);
+  assert.equal(DOMINATION_ZONES.length, 3);
+  assert.equal(BOMB_SITES.length, 2);
+  assert.ok(MAP_CALLOUTS.length >= 5);
+
+  for (const sp of SPAWN_POINTS) {
+    assert.ok(Math.abs(sp.x) < half - 1 && Math.abs(sp.z) < half - 1, `Spawn out of bounds in ${id}`);
+    const res = resolvePlayerCollisions(sp.x, sp.y, sp.z, 0);
+    assert.ok(Math.hypot(res.x - sp.x, res.z - sp.z) < 0.6, `Spawn obstructed in ${id}`);
+  }
+
+  const wallHit = raycastArena(0, 1.6, 0, 0, 0, -1, half * 2);
+  assert.ok(wallHit && wallHit.distance > 0, `Raycast failed in ${id}`);
+  console.log(
+    `  PASS: ${id.padEnd(10)} | size=${half * 2}x${half * 2}m | boxes=${ARENA_BOXES.length} | spawns=${SPAWN_POINTS.length} | callouts=${MAP_CALLOUTS.length} | tod=${MAPS[id].timeOfDay}`
+  );
+}
+
+setActiveMap('district');
+const doorwayClear = raycastArena(0, 1.5, -14, 0, 0, -1, 6.0);
+assert.equal(doorwayClear, null, 'District North HQ doorway must be enterable');
+console.log('  PASS: District enterable building doorway verified open');
+
+setActiveMap('compound');
+console.log('\nALL MULTI-MAP & ENTERABLE BUILDING CHECKS PASSED!');
