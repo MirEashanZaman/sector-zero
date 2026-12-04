@@ -7,6 +7,7 @@ import { WebSocketServer } from 'ws';
 import {
   WEAPONS,
   WEAPON_ORDER,
+  MATERIAL_PENETRATION,
   EQUIPMENT,
   applyAttachments,
   computeDamageWithFalloff,
@@ -315,12 +316,10 @@ function pickSpawnPoint(excludeId) {
 
 function refillPlayerAmmo(p) {
   const att = p.attachments || {};
-  p.ammo = {
-    pulse: applyAttachments(WEAPONS.pulse, att).magSize,
-    rail: applyAttachments(WEAPONS.rail, att).magSize,
-    plasma: applyAttachments(WEAPONS.plasma, att).magSize,
-    pistol: applyAttachments(WEAPONS.pistol, att).magSize,
-  };
+  p.ammo = {};
+  for (const wid of WEAPON_ORDER) {
+    p.ammo[wid] = applyAttachments(WEAPONS[wid], att).magSize;
+  }
   p.reloadingUntil = 0;
 }
 
@@ -366,12 +365,7 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     usesBinary: false,
     lastShotAt: 0,
     reloadingUntil: 0,
-    ammo: {
-      pulse: WEAPONS.pulse.magSize,
-      rail: WEAPONS.rail.magSize,
-      plasma: WEAPONS.plasma.magSize,
-      pistol: WEAPONS.pistol.magSize,
-    },
+    ammo: Object.fromEntries(WEAPON_ORDER.map((wid) => [wid, WEAPONS[wid].magSize])),
     cheatStrikes: 0,
     respawnAt: 0,
     lastDamagedAt: 0,
@@ -737,19 +731,16 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     return;
   }
 
-  const arenaHit = raycastArena(origin[0], origin[1], origin[2], dx, dy, dz, weapon.range);
-  const maxDist = arenaHit ? arenaHit.distance : weapon.range;
-
   const unlag = Math.max(0, Math.min(MAX_UNLAG_MS, clientLatencyMs || 0));
   const rewindTime = Date.now() - unlag;
 
-  function findBestPlayerHit(ox, oy, oz, distLimit) {
+  function findBestPlayerHitDir(ox, oy, oz, rdx, rdy, rdz, distLimit) {
     let hitFound = null;
     for (const target of players.values()) {
       if (target.id === shooter.id || !target.alive || !isSameRoom(shooter, target) || isSameTeam(shooter, target)) continue;
       const pos = target.isBot ? target : getRewoundPosition(target, rewindTime);
       const stanceArg = target.stance === 'prone' ? 'prone' : !!pos.crouching;
-      const hit = raycastPlayerHitbox(ox, oy, oz, dx, dy, dz, pos, distLimit, stanceArg);
+      const hit = raycastPlayerHitbox(ox, oy, oz, rdx, rdy, rdz, pos, distLimit, stanceArg);
       if (hit && (!hitFound || hit.distance < hitFound.distance)) {
         hitFound = { target, distance: hit.distance, zone: hit.zone };
       }
@@ -757,48 +748,126 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     return hitFound;
   }
 
+  if (weapon.pellets && weapon.pellets > 1) {
+    const pelletHits = new Map();
+    let sampleEnd = [origin[0] + dx * weapon.range, origin[1] + dy * weapon.range, origin[2] + dz * weapon.range];
+    let sampleNormal = null;
+    let sampleSurface = 'concrete';
+    for (let p = 0; p < weapon.pellets; p++) {
+      const sp = sampleDiscSpread(weapon.pelletSpread || 0.048);
+      const plx = dx + sp.x;
+      const ply = dy + sp.y;
+      const plz = dz + sp.x * 0.35;
+      const plen = Math.hypot(plx, ply, plz) || 1;
+      const rdx = plx / plen;
+      const rdy = ply / plen;
+      const rdz = plz / plen;
+      const aHit = raycastArena(origin[0], origin[1], origin[2], rdx, rdy, rdz, weapon.range);
+      const lim = aHit ? aHit.distance : weapon.range;
+      const pHit = findBestPlayerHitDir(origin[0], origin[1], origin[2], rdx, rdy, rdz, lim);
+      if (pHit) {
+        const prev = pelletHits.get(pHit.target.id) || { target: pHit.target, dmg: 0, zone: pHit.zone, dist: pHit.distance };
+        prev.dmg += computeDamageWithFalloff(weapon, pHit.distance, pHit.zone);
+        if (pHit.zone === 'head') prev.zone = 'head';
+        pelletHits.set(pHit.target.id, prev);
+        sampleEnd = [origin[0] + rdx * pHit.distance, origin[1] + rdy * pHit.distance, origin[2] + rdz * pHit.distance];
+      } else if (aHit && p === 0) {
+        sampleEnd = aHit.point;
+        sampleNormal = aHit.normal;
+        sampleSurface = aHit.box?.style === 'pillar' || aHit.box?.style === 'platform' ? 'metal' : 'concrete';
+      }
+    }
+    for (const h of pelletHits.values()) {
+      applyDamage(shooter, h.target, h.dmg, h.zone, weapon.id, sampleEnd);
+    }
+    broadcast({
+      type: 'fx_shot',
+      shooterId: shooter.id,
+      weapon: weapon.id,
+      origin,
+      end: sampleEnd,
+      hitNormal: sampleNormal,
+      hitSurface: sampleSurface,
+      hitPlayer: pelletHits.size > 0,
+      ricochet: false,
+      suppressed: !!weapon.suppressed,
+    }, null, shooter.roomCode || 'PUBLIC');
+    return;
+  }
+
+  let effDy = dy;
+  const arenaHitPre = raycastArena(origin[0], origin[1], origin[2], dx, dy, dz, weapon.range);
+  const estDist = arenaHitPre ? arenaHitPre.distance : weapon.range;
+  if (weapon.ballisticSpeed && estDist > 25) {
+    const flightT = estDist / weapon.ballisticSpeed;
+    const dropY = 0.5 * (weapon.ballisticGravity || 9.8) * flightT * flightT;
+    effDy = dy - dropY / Math.max(1, estDist);
+    const nLen = Math.hypot(dx, effDy, dz) || 1;
+    effDy /= nLen;
+  }
+
+  const arenaHit = raycastArena(origin[0], origin[1], origin[2], dx, effDy, dz, weapon.range);
+  const maxDist = arenaHit ? arenaHit.distance : weapon.range;
+
+  function findBestPlayerHit(ox, oy, oz, distLimit) {
+    return findBestPlayerHitDir(ox, oy, oz, dx, effDy, dz, distLimit);
+  }
+
   let bestHit = findBestPlayerHit(origin[0], origin[1], origin[2], maxDist);
   let penetrated = false;
+  let penFactor = weapon.penetrationMult || 0;
 
-  if (!bestHit && arenaHit && arenaHit.box?.style === 'cover' && weapon.penetrationMult > 0) {
-    const stepPast = arenaHit.distance + 1.35;
-    const remRange = weapon.range - stepPast;
-    if (remRange > 1.0) {
-      const px = origin[0] + dx * stepPast;
-      const py = origin[1] + dy * stepPast;
-      const pz = origin[2] + dz * stepPast;
-      const secondWall = raycastArena(px, py, pz, dx, dy, dz, remRange);
-      const secondLimit = secondWall ? secondWall.distance : remRange;
-      const penHit = findBestPlayerHit(px, py, pz, secondLimit);
-      if (penHit) {
-        bestHit = { target: penHit.target, distance: stepPast + penHit.distance, zone: penHit.zone };
-        penetrated = true;
+  if (!bestHit && arenaHit && weapon.penetrationMult > 0) {
+    const surfStyle = arenaHit.box?.style || 'concrete';
+    const matPen = MATERIAL_PENETRATION[surfStyle] || 0;
+    if (matPen > 0) {
+      const stepPast = arenaHit.distance + 1.35;
+      const remRange = weapon.range - stepPast;
+      if (remRange > 1.0) {
+        const px = origin[0] + dx * stepPast;
+        const py = origin[1] + effDy * stepPast;
+        const pz = origin[2] + dz * stepPast;
+        const secondWall = raycastArena(px, py, pz, dx, effDy, dz, remRange);
+        const secondLimit = secondWall ? secondWall.distance : remRange;
+        const penHit = findBestPlayerHit(px, py, pz, secondLimit);
+        if (penHit) {
+          bestHit = { target: penHit.target, distance: stepPast + penHit.distance, zone: penHit.zone };
+          penetrated = true;
+          penFactor = Math.min(weapon.penetrationMult, matPen);
+        }
       }
     }
   }
 
   let endPoint;
   let hitNormal = null;
+  let hitSurface = 'concrete';
   let ricochet = false;
 
   if (bestHit) {
     endPoint = [
       origin[0] + dx * bestHit.distance,
-      origin[1] + dy * bestHit.distance,
+      origin[1] + effDy * bestHit.distance,
       origin[2] + dz * bestHit.distance,
     ];
     let dmg = computeDamageWithFalloff(weapon, bestHit.distance, bestHit.zone);
-    if (penetrated) dmg = Math.max(1, Math.round(dmg * weapon.penetrationMult));
+    if (penetrated) dmg = Math.max(1, Math.round(dmg * penFactor));
     applyDamage(shooter, bestHit.target, dmg, bestHit.zone, weapon.id, endPoint);
   } else if (arenaHit) {
     endPoint = arenaHit.point;
     hitNormal = arenaHit.normal;
-    const dot = Math.abs(dx * hitNormal[0] + dy * hitNormal[1] + dz * hitNormal[2]);
+    hitSurface =
+      arenaHit.box?.style === 'platform' || arenaHit.box?.style === 'bridge' || arenaHit.box?.style === 'ramp'
+        ? 'metal'
+        : arenaHit.box?.style === 'cover'
+          ? 'wood'
+          : 'concrete';
+    const dot = Math.abs(dx * hitNormal[0] + effDy * hitNormal[1] + dz * hitNormal[2]);
     ricochet = dot < 0.34;
   } else {
     endPoint = [
       origin[0] + dx * weapon.range,
-      origin[1] + dy * weapon.range,
+      origin[1] + effDy * weapon.range,
       origin[2] + dz * weapon.range,
     ];
   }
@@ -831,6 +900,7 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     origin,
     end: endPoint,
     hitNormal,
+    hitSurface,
     ricochet,
     penetrated,
     hitPlayer: !!bestHit,
