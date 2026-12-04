@@ -20,6 +20,7 @@ import {
   normalizeMapId,
   BOMB_SITES,
   DOMINATION_ZONES,
+  MAP_CALLOUTS,
   PLAYER_EYE_HEIGHT,
   PLAYER_RADIUS,
   JUMP_PADS,
@@ -170,12 +171,17 @@ const MAX_KILLS = 15;
 const MATCH_DURATION_SEC = 300;
 const RESPAWN_TIME_SEC = 3.0;
 const MAX_UNLAG_MS = 1000;
+const MAX_BOTS = 11;
+const INTEREST_RADIUS_SQ = 72 * 72;
 
 const PLAYER_COLORS = [
   '#00f0ff', '#ff2a85', '#ffaa00', '#39ff14', '#a855f7', '#ff5722', '#38bdf8', '#facc15',
 ];
 
-const BOT_NAMES = ['VEX-01', 'KRAKEN-9', 'NOVA-7', 'STRIKER-4'];
+const BOT_NAMES = [
+  'VEX-01', 'KRAKEN-2', 'NOVA-3', 'STRIKER-4', 'SPECTER-5', 'REAPER-6',
+  'VIPER-7', 'FALCON-8', 'TITAN-9', 'SHADOW-10', 'RAZOR-11', 'GHOST-12',
+];
 
 let nextId = 1;
 let nextProjId = 1;
@@ -450,7 +456,7 @@ function respawnPlayer(p) {
 }
 
 function syncBotCount(desired) {
-  const clamped = Math.max(0, Math.min(10, desired | 0));
+  const clamped = Math.max(0, Math.min(MAX_BOTS, desired | 0));
   matchState.botCount = clamped;
   const bots = [...players.values()].filter((p) => p.isBot);
   while (bots.length < clamped) {
@@ -1091,15 +1097,36 @@ function updateBot(bot, dt, now) {
       ai.stuckCheckPos = { x: bot.x, z: bot.z };
     }
 
-    if (!ai.waypoint || Math.hypot(ai.waypoint.x - bot.x, ai.waypoint.z - bot.z) < 2.5) {
-      const sp = SPAWN_POINTS[Math.floor(Math.random() * SPAWN_POINTS.length)];
-      ai.waypoint = { x: sp.x * 0.65, z: sp.z * 0.65 };
+    if (!ai.waypoint || Math.hypot(ai.waypoint.x - bot.x, ai.waypoint.z - bot.z) < 2.8) {
+      const candidates = [];
+      if (matchState.mode === 'domination') {
+        for (const z of domZones) {
+          if (z.owner !== bot.team) candidates.push({ x: z.x, z: z.z });
+        }
+      } else if (matchState.mode === 'snd') {
+        for (const s of BOMB_SITES) candidates.push({ x: s.x, z: s.z });
+      }
+      for (const co of MAP_CALLOUTS) candidates.push({ x: co.x, z: co.z });
+      for (const sp of SPAWN_POINTS) candidates.push({ x: sp.x * 0.72, z: sp.z * 0.72 });
+      ai.waypoint = candidates[Math.floor(Math.random() * candidates.length)] || { x: 0, z: 0 };
     }
     const dx = ai.waypoint.x - bot.x;
     const dz = ai.waypoint.z - bot.z;
     const d = Math.hypot(dx, dz) || 1;
-    moveX = (dx / d) * botSpeed;
-    moveZ = (dz / d) * botSpeed;
+    let dirX = dx / d;
+    let dirZ = dz / d;
+    const aheadHit = raycastArena(bot.x, bot.y + 0.9, bot.z, dirX, 0, dirZ, 2.2);
+    if (aheadHit) {
+      const turn = ai.strafeDir >= 0 ? 1.15 : -1.15;
+      const cs = Math.cos(turn);
+      const sn = Math.sin(turn);
+      const rx = dirX * cs - dirZ * sn;
+      const rz = dirX * sn + dirZ * cs;
+      dirX = rx;
+      dirZ = rz;
+    }
+    moveX = dirX * botSpeed;
+    moveZ = dirZ * botSpeed;
   }
 
   const accel = 1 - Math.exp(-8 * dt);
@@ -1595,14 +1622,25 @@ setInterval(() => {
         .filter((rp) => (rp.roomCode || 'PUBLIC') === rc)
         .map((rp) => ({ id: rp.id, x: rp.x, z: rp.z, team: rp.team })),
       grenades: grenades
-        .filter((gr) => (gr.roomCode || 'PUBLIC') === rc)
+        .filter((gr) => {
+          if ((gr.roomCode || 'PUBLIC') !== rc) return false;
+          const dx = gr.x - recipient.x;
+          const dz = gr.z - recipient.z;
+          return dx * dx + dz * dz <= INTEREST_RADIUS_SQ;
+        })
         .map((gr) => ({ id: gr.id, kind: gr.kind, x: +gr.x.toFixed(2), y: +gr.y.toFixed(2), z: +gr.z.toFixed(2) })),
       timeLeft: Math.ceil(matchState.timeLeft),
       botCount: matchState.botCount,
       botDifficulty: matchState.botDifficulty,
       mapId: matchState.mapId,
       players: allPlayers
-        .filter((p) => (p.roomCode || 'PUBLIC') === rc)
+        .filter((p) => {
+          if ((p.roomCode || 'PUBLIC') !== rc) return false;
+          if (p.id === recipient.id || isSameTeam(recipient, p)) return true;
+          const dx = p.x - recipient.x;
+          const dz = p.z - recipient.z;
+          return dx * dx + dz * dz <= INTEREST_RADIUS_SQ;
+        })
         .map((p) => ({
           id: p.id,
           name: p.name,
@@ -1628,7 +1666,13 @@ setInterval(() => {
           kills: p.kills,
           deaths: p.deaths,
         })),
-      projectiles: projectiles.map((pr) => ({
+      projectiles: projectiles
+        .filter((pr) => {
+          const dx = pr.x - recipient.x;
+          const dz = pr.z - recipient.z;
+          return dx * dx + dz * dz <= INTEREST_RADIUS_SQ;
+        })
+        .map((pr) => ({
         id: pr.id,
         x: +pr.x.toFixed(2),
         y: +pr.y.toFixed(2),
