@@ -29,26 +29,29 @@ class SoundEngine {
     this._samplesRequested = true;
     const probe = typeof document !== 'undefined' ? document.createElement('audio') : null;
     const canOgg = !probe || !probe.canPlayType || probe.canPlayType('audio/ogg; codecs="vorbis"') !== '';
-    if (!canOgg) return;
-    const files = {
-      shot_pulse: '/assets/audio/shot_pulse.ogg',
-      shot_rail: '/assets/audio/shot_rail.ogg',
-      shot_plasma: '/assets/audio/shot_plasma.ogg',
-      shot_pistol: '/assets/audio/shot_pistol.ogg',
-      footstep_concrete: '/assets/audio/footstep_concrete.ogg',
-      footstep_metal: '/assets/audio/footstep_metal.ogg',
-      footstep_dirt: '/assets/audio/footstep_dirt.ogg',
-      footstep_grass: '/assets/audio/footstep_grass.ogg',
-      footstep_wood: '/assets/audio/footstep_wood.ogg',
-      reload: '/assets/audio/reload.ogg',
-      bullet_crack: '/assets/audio/bullet_crack.ogg',
-      heartbeat: '/assets/audio/heartbeat.ogg',
-      frag_explode: '/assets/audio/frag_explode.ogg',
-      flashbang: '/assets/audio/flashbang.ogg',
-      smoke_hiss: '/assets/audio/smoke_hiss.ogg',
-    };
-    for (const [key, url] of Object.entries(files)) {
-      fetch(url)
+    const canM4a = !!probe && !!probe.canPlayType && probe.canPlayType('audio/mp4; codecs="mp4a.40.2"') !== '';
+    const ext = canOgg ? 'ogg' : canM4a ? 'm4a' : null;
+    if (!ext) return;
+    this._sampleExt = ext;
+    const keys = [
+      'shot_pulse',
+      'shot_rail',
+      'shot_plasma',
+      'shot_pistol',
+      'footstep_concrete',
+      'footstep_metal',
+      'footstep_dirt',
+      'footstep_grass',
+      'footstep_wood',
+      'reload',
+      'bullet_crack',
+      'heartbeat',
+      'frag_explode',
+      'flashbang',
+      'smoke_hiss',
+    ];
+    for (const key of keys) {
+      fetch(`/assets/audio/${key}.${ext}`)
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
         .then((decoded) => {
