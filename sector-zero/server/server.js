@@ -26,6 +26,7 @@ import {
   resolvePlayerCollisions,
 } from '../shared/arena.js';
 import { CHARACTER_ORDER, getCharacter } from '../shared/characters.js';
+import { getBotDifficulty, normalizeBotDifficulty } from '../shared/bot-difficulty.js';
 import { ProfileStore } from './profiles.js';
 
 const profileStore = new ProfileStore();
@@ -201,6 +202,7 @@ let matchState = {
   winnerName: null,
   resetAt: 0,
   botCount: 4,
+  botDifficulty: 'medium',
   teamScores: { alpha: 0, bravo: 0 },
 };
 
@@ -854,6 +856,7 @@ function explodeProjectile(proj, hitPos, directVictimId = null) {
 
 function updateBot(bot, dt, now) {
   const ai = bot.ai;
+  const diffCfg = getBotDifficulty(matchState.botDifficulty);
 
   let bestTarget = null;
   let bestDist = Infinity;
@@ -893,6 +896,8 @@ function updateBot(bot, dt, now) {
       ai.spottedAt = now;
       ai.shotsFiredAtTarget = 0;
     }
+    ai.lastKnownPos = { x: bestTarget.x, z: bestTarget.z };
+    ai.lastSeenAt = now;
   } else {
     ai.targetId = null;
   }
@@ -900,10 +905,10 @@ function updateBot(bot, dt, now) {
   let moveX = 0;
   let moveZ = 0;
   const char = getCharacter(bot.characterId);
-  const botSpeed = char.moveSpeed * 0.76;
+  const botSpeed = char.moveSpeed * diffCfg.moveSpeedScale;
 
   let seekPickup = null;
-  if (bot.hp < 55) {
+  if (bot.hp < diffCfg.pickupHpThreshold) {
     let minPk = Infinity;
     for (const pk of pickups) {
       if (!pk.active) continue;
@@ -916,16 +921,17 @@ function updateBot(bot, dt, now) {
   }
 
   if (seekPickup) {
+    bot.crouching = false;
+    bot.stance = 'stand';
     const dx = seekPickup.x - bot.x;
     const dz = seekPickup.z - bot.z;
     const d = Math.hypot(dx, dz) || 1;
     moveX = (dx / d) * botSpeed;
     moveZ = (dz / d) * botSpeed;
   } else if (bestTarget && hasLOS) {
-
     if (now > ai.strafeFlipAt) {
       ai.strafeDir = -ai.strafeDir;
-      ai.strafeFlipAt = now + 900 + Math.random() * 1100;
+      ai.strafeFlipAt = now + diffCfg.strafeFlipMinMs + Math.random() * diffCfg.strafeFlipRangeMs;
     }
     const dx = bestTarget.x - bot.x;
     const dz = bestTarget.z - bot.z;
@@ -939,9 +945,36 @@ function updateBot(bot, dt, now) {
     if (d > 17) fwdFactor = 0.75;
     else if (d < 9) fwdFactor = -0.65;
 
-    moveX = (fwdX * fwdFactor + rightX * ai.strafeDir * 0.85) * botSpeed;
-    moveZ = (fwdZ * fwdFactor + rightZ * ai.strafeDir * 0.85) * botSpeed;
+    bot.crouching = diffCfg.crouchInCombat && d >= 10 && d <= 22 && bot.grounded;
+    bot.stance = bot.crouching ? 'crouch' : 'stand';
+    const combatSpeed = bot.crouching ? botSpeed * 0.65 : botSpeed;
+
+    moveX = (fwdX * fwdFactor + rightX * ai.strafeDir * diffCfg.strafeWeight) * combatSpeed;
+    moveZ = (fwdZ * fwdFactor + rightZ * ai.strafeDir * diffCfg.strafeWeight) * combatSpeed;
+  } else if (ai.lastKnownPos && now - (ai.lastSeenAt || 0) < diffCfg.memoryMs) {
+    bot.crouching = false;
+    bot.stance = 'stand';
+    const dx = ai.lastKnownPos.x - bot.x;
+    const dz = ai.lastKnownPos.z - bot.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 2.0) {
+      ai.lastKnownPos = null;
+    } else {
+      moveX = (dx / d) * botSpeed;
+      moveZ = (dz / d) * botSpeed;
+    }
   } else {
+    bot.crouching = false;
+    bot.stance = 'stand';
+    if (!ai.stuckCheckAt) {
+      ai.stuckCheckAt = now;
+      ai.stuckCheckPos = { x: bot.x, z: bot.z };
+    } else if (now - ai.stuckCheckAt >= 2000) {
+      const moved = Math.hypot(bot.x - ai.stuckCheckPos.x, bot.z - ai.stuckCheckPos.z);
+      if (moved < 0.5) ai.waypoint = null;
+      ai.stuckCheckAt = now;
+      ai.stuckCheckPos = { x: bot.x, z: bot.z };
+    }
 
     if (!ai.waypoint || Math.hypot(ai.waypoint.x - bot.x, ai.waypoint.z - bot.z) < 2.5) {
       const sp = SPAWN_POINTS[Math.floor(Math.random() * SPAWN_POINTS.length)];
@@ -958,7 +991,7 @@ function updateBot(bot, dt, now) {
   bot.vx += (moveX - bot.vx) * accel;
   bot.vz += (moveZ - bot.vz) * accel;
 
-  if (bot.grounded && now > ai.jumpAt && Math.random() < 0.025) {
+  if (bot.grounded && now > ai.jumpAt && Math.random() < diffCfg.jumpChance) {
     bot.vy = 8.4;
     bot.grounded = false;
     ai.jumpAt = now + 1800;
@@ -984,9 +1017,9 @@ function updateBot(bot, dt, now) {
     }
   }
 
-  if (bestTarget) {
+  if (bestTarget && hasLOS) {
     const dx = bestTarget.x - bot.x;
-    const dy = bestTarget.y + 1.25 - (bot.y + PLAYER_EYE_HEIGHT);
+    const dy = bestTarget.y + diffCfg.aimHeightOffset - (bot.y + PLAYER_EYE_HEIGHT);
     const dz = bestTarget.z - bot.z;
     const horiz = Math.hypot(dx, dz) || 1;
     const targetYaw = Math.atan2(-dx, -dz);
@@ -995,20 +1028,22 @@ function updateBot(bot, dt, now) {
     let diff = targetYaw - bot.yaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    bot.yaw += diff * (1 - Math.exp(-9 * dt));
-    bot.pitch += (targetPitch - bot.pitch) * (1 - Math.exp(-9 * dt));
+    const turnAlpha = 1 - Math.exp(-diffCfg.aimTurnRate * dt);
+    bot.yaw += diff * turnAlpha;
+    bot.pitch += (targetPitch - bot.pitch) * turnAlpha;
 
     if (bestDist > 26) bot.weapon = 'rail';
     else if (bestDist < 11) bot.weapon = 'plasma';
     else bot.weapon = 'pulse';
 
-    if (hasLOS && now - ai.spottedAt > 380 && now >= ai.nextShotAt) {
+    if (now - ai.spottedAt > diffCfg.reactionMs && now >= ai.nextShotAt) {
       const w = WEAPONS[bot.weapon];
-      const intervalMs = (1000 / w.fireRate) * 1.45;
+      const intervalMs = (1000 / w.fireRate) * diffCfg.fireIntervalScale;
       ai.nextShotAt = now + intervalMs;
 
-      const earlyMiss = ai.shotsFiredAtTarget < 2 ? 0.085 : 0.032;
-      const spread = sampleDiscSpread(earlyMiss);
+      const spreadRad =
+        ai.shotsFiredAtTarget < diffCfg.earlyMissShots ? diffCfg.earlySpread : diffCfg.settledSpread;
+      const spread = sampleDiscSpread(spreadRad);
       const yaw = bot.yaw + spread.x;
       const pitch = Math.max(-1.4, Math.min(1.4, bot.pitch + spread.y));
       const cp = Math.cos(pitch);
@@ -1017,6 +1052,13 @@ function updateBot(bot, dt, now) {
       handleFire(bot, origin, dir, bot.weapon, 0);
       ai.shotsFiredAtTarget += 1;
     }
+  } else if (Math.hypot(bot.vx, bot.vz) > 0.6) {
+    const moveYaw = Math.atan2(-bot.vx, -bot.vz);
+    let diff = moveYaw - bot.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    bot.yaw += diff * (1 - Math.exp(-7 * dt));
+    bot.pitch += (0 - bot.pitch) * (1 - Math.exp(-7 * dt));
   }
 }
 
@@ -1442,6 +1484,7 @@ setInterval(() => {
         .map((gr) => ({ id: gr.id, kind: gr.kind, x: +gr.x.toFixed(2), y: +gr.y.toFixed(2), z: +gr.z.toFixed(2) })),
       timeLeft: Math.ceil(matchState.timeLeft),
       botCount: matchState.botCount,
+      botDifficulty: matchState.botDifficulty,
       players: allPlayers
         .filter((p) => (p.roomCode || 'PUBLIC') === rc)
         .map((p) => ({
@@ -1497,6 +1540,7 @@ wss.on('connection', (ws) => {
     spawn: { x: player.x, y: player.y, z: player.z, yaw: player.yaw },
     maxKills: MAX_KILLS,
     botCount: matchState.botCount,
+    botDifficulty: matchState.botDifficulty,
   });
 
   ws.on('message', (raw) => {
@@ -1538,6 +1582,9 @@ wss.on('connection', (ws) => {
       if (typeof msg.botCount === 'number') {
         syncBotCount(msg.botCount);
       }
+      if (typeof msg.botDifficulty === 'string') {
+        matchState.botDifficulty = normalizeBotDifficulty(msg.botDifficulty);
+      }
     } else if (msg.type === 'set_paused') {
       player.paused = !!msg.paused;
     } else if (msg.type === 'bomb_interact') {
@@ -1577,6 +1624,8 @@ wss.on('connection', (ws) => {
       resetMatch();
     } else if (msg.type === 'set_bots' && typeof msg.botCount === 'number') {
       syncBotCount(msg.botCount);
+    } else if (msg.type === 'set_bot_difficulty' && typeof msg.difficulty === 'string') {
+      matchState.botDifficulty = normalizeBotDifficulty(msg.difficulty);
     } else if (msg.type === 'move' && player.alive) {
       const limit = ARENA_HALF - PLAYER_RADIUS;
       const nx = Math.max(-limit, Math.min(limit, Number(msg.x) || 0));
