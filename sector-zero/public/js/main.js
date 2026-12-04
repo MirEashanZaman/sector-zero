@@ -929,9 +929,13 @@ function connectWS() {
       player.z = msg.spawn.z;
       player.yaw = msg.spawn.yaw;
       hud.el.botSlider.value = String(msg.botCount ?? 2);
-      hud.el.botCountVal.textContent = String(msg.botCount ?? 2);
-      hud.el.pauseBotSlider.value = String(msg.botCount ?? 2);
-      hud.el.pauseBotVal.textContent = String(msg.botCount ?? 2);
+      hud.el.botCountVal.textContent = String(msg.botCount ?? 4);
+      hud.el.pauseBotSlider.value = String(msg.botCount ?? 4);
+      hud.el.pauseBotVal.textContent = String(msg.botCount ?? 4);
+      if (msg.botDifficulty) {
+        if (hud.el.botDifficultySelect) hud.el.botDifficultySelect.value = msg.botDifficulty;
+        if (hud.el.pauseBotDifficultySelect) hud.el.pauseBotDifficultySelect.value = msg.botDifficulty;
+      }
 
       rebuildSelfAvatar();
       hud.setOperator(getCharacter(player.characterId));
@@ -1247,6 +1251,30 @@ hud.el.pauseBotSlider.addEventListener('input', () => {
   wsSend({ type: 'set_bots', botCount: v });
 });
 
+function syncBotDifficultyChoice(val, sendLive = false) {
+  const clean = ['easy', 'medium', 'hard'].includes(val) ? val : 'medium';
+  if (hud.el.botDifficultySelect) hud.el.botDifficultySelect.value = clean;
+  if (hud.el.pauseBotDifficultySelect) hud.el.pauseBotDifficultySelect.value = clean;
+  try {
+    localStorage.setItem('sz_bot_diff_v1', clean);
+  } catch {}
+  if (sendLive) {
+    wsSend({ type: 'set_bot_difficulty', difficulty: clean });
+  }
+}
+
+try {
+  const savedDiff = localStorage.getItem('sz_bot_diff_v1');
+  if (savedDiff) syncBotDifficultyChoice(savedDiff, false);
+} catch {}
+
+hud.el.botDifficultySelect?.addEventListener('change', () => {
+  syncBotDifficultyChoice(hud.el.botDifficultySelect.value, false);
+});
+hud.el.pauseBotDifficultySelect?.addEventListener('change', () => {
+  syncBotDifficultyChoice(hud.el.pauseBotDifficultySelect.value, true);
+});
+
 hud.el.btnPlay.addEventListener('click', () => {
   sound.unlock();
   sound.playMatchStart();
@@ -1274,7 +1302,8 @@ hud.el.btnPlay.addEventListener('click', () => {
   player.ammo.pistol = getActiveWeapon('pistol').magSize;
   player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
   const roomCode = (hud.el.roomCodeInput?.value || 'PUBLIC').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'PUBLIC';
-  wsSend({ type: 'join', name, botCount, characterId: player.characterId, mode, roomCode, attachments: player.attachments });
+  const botDifficulty = hud.el.botDifficultySelect?.value || 'medium';
+  wsSend({ type: 'join', name, botCount, botDifficulty, characterId: player.characterId, mode, roomCode, attachments: player.attachments });
   syncPlayerProfile(name);
   switchWeapon(player.loadout.primary);
   hud.updateTacticalStatus('stand', player.equip);
