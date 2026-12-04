@@ -101,6 +101,7 @@ function ensurePostFx() {
       uChromatic: { value: 0 },
     },
     vertexShader: `
+      precision highp float;
       varying vec2 vUv;
       void main() {
         vUv = uv;
@@ -108,6 +109,7 @@ function ensurePostFx() {
       }
     `,
     fragmentShader: `
+      precision highp float;
       uniform sampler2D tDiffuse;
       uniform float uTime;
       uniform float uChromatic;
@@ -120,20 +122,20 @@ function ensurePostFx() {
       void main() {
         vec2 centered = vUv - 0.5;
         float dist = length(centered);
-        vec2 offset = centered * (0.002 + uChromatic * 0.012);
-        float r = texture2D(tDiffuse, vUv + offset).r;
+        vec2 offset = centered * (0.0018 + uChromatic * 0.011);
+        float r = texture2D(tDiffuse, clamp(vUv + offset, 0.001, 0.999)).r;
         float g = texture2D(tDiffuse, vUv).g;
-        float b = texture2D(tDiffuse, vUv - offset).b;
+        float b = texture2D(tDiffuse, clamp(vUv - offset, 0.001, 0.999)).b;
         vec3 col = vec3(r, g, b);
 
         float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = mix(vec3(luma), col, 0.9);
-        col = col * vec3(1.01, 1.0, 0.98);
+        col = mix(vec3(luma), col, 0.92);
+        col = col * vec3(1.01, 1.0, 0.985);
 
-        float vig = smoothstep(0.92, 0.34, dist);
-        col *= mix(0.76, 1.0, vig);
+        float vig = smoothstep(0.94, 0.36, dist);
+        col *= mix(0.8, 1.0, vig);
 
-        float grain = (rand(vUv * 512.0 + fract(uTime)) - 0.5) * 0.018;
+        float grain = (rand(vUv * 512.0 + fract(uTime)) - 0.5) * 0.014;
         col += grain;
 
         gl_FragColor = vec4(max(col, 0.0), 1.0);
