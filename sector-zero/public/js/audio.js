@@ -27,6 +27,9 @@ class SoundEngine {
   _preloadOptionalSamples() {
     if (this._samplesRequested || !this.ctx) return;
     this._samplesRequested = true;
+    const probe = typeof document !== 'undefined' ? document.createElement('audio') : null;
+    const canOgg = !probe || !probe.canPlayType || probe.canPlayType('audio/ogg; codecs="vorbis"') !== '';
+    if (!canOgg) return;
     const files = {
       shot_pulse: '/assets/audio/shot_pulse.ogg',
       shot_rail: '/assets/audio/shot_rail.ogg',
@@ -447,11 +450,30 @@ class SoundEngine {
   playShot(weaponId, isLocal = true, posArr = null, occluded = false, suppressed = false) {
     if (!this._ready()) return;
     const v = this._vary();
-    const sampleKey = `shot_${weaponId}`;
-    if (this.sampleBuffers.has(sampleKey)) {
+    const mapCfg = {
+      pulse: { key: 'shot_pulse', pitch: 1.0, tail: 0.42 },
+      scar: { key: 'shot_pulse', pitch: 0.82, tail: 0.58 },
+      smg: { key: 'shot_pulse', pitch: 1.26, tail: 0.25 },
+      lmg: { key: 'shot_pulse', pitch: 0.9, tail: 0.52 },
+      shotgun: { key: 'shot_plasma', pitch: 1.18, tail: 0.65 },
+      rail: { key: 'shot_rail', pitch: 1.0, tail: 0.72 },
+      plasma: { key: 'shot_plasma', pitch: 1.0, tail: 0.6 },
+      pistol: { key: 'shot_pistol', pitch: 1.0, tail: 0.28 },
+    }[weaponId] || { key: 'shot_pulse', pitch: 1.0, tail: 0.42 };
+
+    if (this.sampleBuffers.has(mapCfg.key)) {
       const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, suppressed ? 0.12 : 0.5);
       const gainScale = (isLocal ? 0.92 : 0.82) * (suppressed ? 0.42 : 1.0);
-      this._playSampleBuffer(sampleKey, dest, gainScale * v.gain, v.pitch * (suppressed ? 1.15 : 1.0));
+      this._playSampleBuffer(mapCfg.key, dest, gainScale * v.gain, v.pitch * mapCfg.pitch * (suppressed ? 1.15 : 1.0));
+      if (isLocal && !suppressed) {
+        this._tone(dest, 'square', 2200 * v.pitch, 720, 0.015, 0.12);
+      }
+      if (!suppressed && this.reverbBus) {
+        this._noiseBurst(this._sendReverb(mapCfg.tail * (isLocal ? 0.55 : 0.35)), 0.18, 950 * v.pitch, 0.28, 0.65, 'lowpass', 0.035);
+      }
+      if (weaponId === 'shotgun' && this.sampleBuffers.has('shot_pulse')) {
+        this._playSampleBuffer('shot_pulse', dest, 0.55 * gainScale, 0.76 * v.pitch);
+      }
       return;
     }
 
@@ -800,6 +822,37 @@ class SoundEngine {
     };
     beat();
     this._heartbeatTimer = setInterval(beat, 820);
+  }
+
+  playHitConfirm(headshot = false, kill = false) {
+    if (!this._ready()) return;
+    const v = this._vary();
+    if (headshot) {
+      this._tone(this.uiBus, 'triangle', 1480 * v.pitch, 2100, 0.045, 0.28, 0);
+      this._noiseBurst(this.uiBus, 0.04, 3400, 0.26, 1.4, 'bandpass', 0);
+    } else {
+      this._tone(this.uiBus, 'triangle', 920 * v.pitch, 680, 0.035, 0.22, 0);
+    }
+    if (kill) {
+      this._tone(this.uiBus, 'sine', 640, 1280, 0.09, 0.26, 0.04);
+    }
+  }
+
+  playBotCallout(kind = 'spotted', posArr = null) {
+    if (!this._ready()) return;
+    const now = performance.now();
+    if (this._lastCalloutAt && now - this._lastCalloutAt < 2200) return;
+    this._lastCalloutAt = now;
+    const dest = posArr ? this._createTargetBus(posArr, false, 0.2) : this.sfxBus;
+    const tones = {
+      spotted: [780, 1040],
+      reloading: [620, 480],
+      frag: [1120, 1480],
+      down: [520, 320],
+    }[kind] || [780, 960];
+    this._noiseBurst(dest, 0.03, 2400, 0.14, 2.2, 'bandpass', 0);
+    this._tone(dest, 'square', tones[0], tones[1], 0.07, 0.1, 0.02);
+    this._noiseBurst(dest, 0.025, 2200, 0.1, 2.2, 'bandpass', 0.095);
   }
 }
 
