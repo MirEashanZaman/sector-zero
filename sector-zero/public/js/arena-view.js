@@ -5,7 +5,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA_HALF, ARENA_BOXES, JUMP_PADS, PICKUP_SPAWNS } from '/shared/arena.js';
+import { getArenaHalf, getActiveMap, ARENA_BOXES, JUMP_PADS, PICKUP_SPAWNS } from '/shared/arena.js';
 import {
   createAtmosphericEnvironment,
   createChainLinkMaterial,
@@ -140,6 +140,12 @@ function mergeStaticGroupByMaterial(group) {
 
 export function buildArenaScene(scene, renderer, tier = 'medium') {
   const isLow = tier === 'low';
+  const arenaHalf = getArenaHalf();
+  const activeMap = getActiveMap();
+  const mapRoot = new THREE.Group();
+  mapRoot.name = `map_root_${activeMap.id}`;
+  scene.add(mapRoot);
+
   setAssetQualityTier(tier);
   const maxAniso = isLow ? 2 : Math.min(tier === 'high' ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
   if (!isLow) {
@@ -147,42 +153,52 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     preloadSoldierTemplates(renderer);
   }
 
+  const tod = activeMap.timeOfDay || 'noon';
+  const todLighting =
+    tod === 'dusk'
+      ? { fog: 0x6b6068, sky: 0xd8a88c, gnd: 0x322b29, sunCol: 0xffb882, sunInt: isLow ? 2.1 : 2.8, sunPos: [42, 22, -26] }
+      : tod === 'dawn'
+        ? { fog: 0x7d8a98, sky: 0xb8cde4, gnd: 0x363430, sunCol: 0xffe0b8, sunInt: isLow ? 2.2 : 2.9, sunPos: [-38, 24, 24] }
+        : { fog: 0x88939e, sky: 0xc8d8e8, gnd: 0x3b362e, sunCol: 0xfff1dc, sunInt: isLow ? 2.4 : 3.1, sunPos: [28, 36, 18] };
+
   const envControl = createAtmosphericEnvironment(renderer, scene, isLow ? null : '/assets/env/sky.hdr', {
     lowPower: isLow,
   });
-  scene.fog = new THREE.FogExp2(0x88939e, 0.0068);
+  scene.fog = new THREE.FogExp2(todLighting.fog, arenaHalf > 35 ? 0.0048 : 0.0068);
 
-  const hemi = new THREE.HemisphereLight(0xc8d8e8, 0x3b362e, isLow ? 1.65 : 1.05);
-  scene.add(hemi);
+  const hemi = new THREE.HemisphereLight(todLighting.sky, todLighting.gnd, isLow ? 1.65 : 1.05);
+  mapRoot.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff1dc, isLow ? 2.4 : 3.1);
-  sun.position.set(28, 36, 18);
+  const sun = new THREE.DirectionalLight(todLighting.sunCol, todLighting.sunInt);
+  sun.position.set(todLighting.sunPos[0], todLighting.sunPos[1], todLighting.sunPos[2]);
   sun.target.position.set(0, 0, 0);
   sun.castShadow = !isLow;
   sun.shadow.mapSize.set(tier === 'high' ? 2048 : 1024, tier === 'high' ? 2048 : 1024);
   const cam = sun.shadow.camera;
+  const shadowSpan = Math.min(64, arenaHalf + 10);
   cam.near = 4;
-  cam.far = 105;
-  cam.left = -38;
-  cam.right = 38;
-  cam.top = 38;
-  cam.bottom = -38;
+  cam.far = shadowSpan * 2.8;
+  cam.left = -shadowSpan;
+  cam.right = shadowSpan;
+  cam.top = shadowSpan;
+  cam.bottom = -shadowSpan;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.035;
   sun.shadow.radius = 2.0;
-  scene.add(sun);
-  scene.add(sun.target);
+  mapRoot.add(sun);
+  mapRoot.add(sun.target);
 
-  const floorMat = createConcreteFloorPBR(14, 14, maxAniso, isLow);
-  applyExternalPbrMaps(floorMat, '/assets/textures/ground', 14, 14, maxAniso);
+  const floorRepeat = Math.max(14, Math.round(arenaHalf * 0.5));
+  const floorMat = createConcreteFloorPBR(floorRepeat, floorRepeat, maxAniso, isLow);
+  applyExternalPbrMaps(floorMat, '/assets/textures/ground', floorRepeat, floorRepeat, maxAniso);
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(ARENA_HALF * 2, ARENA_HALF * 2),
+    new THREE.PlaneGeometry(arenaHalf * 2, arenaHalf * 2),
     floorMat
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = !isLow;
   floor.name = 'arena_floor';
-  scene.add(floor);
+  mapRoot.add(floor);
 
   const materials = {
     wall: createPanelPBR({ baseHex: '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: isLow }),
@@ -306,7 +322,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const dummy = new THREE.Object3D();
   for (let i = 0; i < rubbleCount; i++) {
     const angle = (i * 2.39996) % (Math.PI * 2);
-    const radius = 5.5 + ((i * 17.3) % (ARENA_HALF - 7));
+    const radius = 5.5 + ((i * 17.3) % (arenaHalf - 7));
     const rx = Math.cos(angle) * radius;
     const rz = Math.sin(angle) * radius;
     const sx = 0.55 + ((i * 37) % 100) / 85;
@@ -377,6 +393,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const propGroup = new THREE.Group();
   scene.add(propGroup);
   let lowCoverIdx = 0;
+  let propChunkIdx = 0;
   for (const b of ARENA_BOXES) {
     if (b.style !== 'cover') continue;
     const propName =
@@ -387,13 +404,17 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             ? 'sandbags'
             : 'barrier'
           : 'crate';
-    loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
-      if (!propRoot) return;
-      const holder = new THREE.Group();
-      holder.position.set(b.center[0], b.min[1], b.center[2]);
-      holder.add(propRoot);
-      propGroup.add(holder);
-    });
+    const delayMs = Math.floor(propChunkIdx++ / 3) * 40;
+    setTimeout(() => {
+      if (!mapRoot.parent) return;
+      loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
+        if (!propRoot || !mapRoot.parent) return;
+        const holder = new THREE.Group();
+        holder.position.set(b.center[0], b.min[1], b.center[2]);
+        holder.add(propRoot);
+        propGroup.add(holder);
+      });
+    }, delayMs);
   }
 
   if (!isLow) {
@@ -406,7 +427,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     const bd = new THREE.Object3D();
     for (let i = 0; i < bldgCount; i++) {
       const ang = (i / bldgCount) * Math.PI * 2 + 0.13;
-      const dist = ARENA_HALF + 16 + (i % 4) * 9;
+      const dist = arenaHalf + 16 + (i % 4) * 9;
       const w = 7 + (i % 3) * 4;
       const h = 14 + ((i * 7) % 24);
       const d = 7 + ((i + 1) % 3) * 4;
@@ -417,7 +438,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       bldgInst.setMatrixAt(i, bd.matrix);
     }
     bldgInst.instanceMatrix.needsUpdate = true;
-    scene.add(bldgInst);
+    mapRoot.add(bldgInst);
 
     const shrubGeom = new THREE.DodecahedronGeometry(0.65, 0);
     const shrubMat = new THREE.MeshStandardMaterial({ color: 0x3a4a34, roughness: 0.92, metalness: 0.02 });
@@ -428,7 +449,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     const sd = new THREE.Object3D();
     for (let i = 0; i < shrubCount; i++) {
       const ang = (i / shrubCount) * Math.PI * 2 + 0.25;
-      const dist = ARENA_HALF - 1.6 - (i % 3) * 0.5;
+      const dist = arenaHalf - 1.6 - (i % 3) * 0.5;
       const s = 0.75 + (i % 4) * 0.22;
       sd.position.set(Math.cos(ang) * dist, s * 0.35, Math.sin(ang) * dist);
       sd.rotation.set(0, i * 1.1, 0);
@@ -437,15 +458,15 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       shrubInst.setMatrixAt(i, sd.matrix);
     }
     shrubInst.instanceMatrix.needsUpdate = true;
-    scene.add(shrubInst);
+    mapRoot.add(shrubInst);
   }
 
   const dustCount = 180;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
-    dustPos[i * 3] = (Math.random() - 0.5) * ARENA_HALF * 1.85;
+    dustPos[i * 3] = (Math.random() - 0.5) * arenaHalf * 1.85;
     dustPos[i * 3 + 1] = 0.5 + Math.random() * 8.5;
-    dustPos[i * 3 + 2] = (Math.random() - 0.5) * ARENA_HALF * 1.85;
+    dustPos[i * 3 + 2] = (Math.random() - 0.5) * arenaHalf * 1.85;
   }
   const dustGeom = new THREE.BufferGeometry();
   dustGeom.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
@@ -538,6 +559,16 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
 
   return {
+    mapId: activeMap.id,
+    dispose() {
+      scene.remove(mapRoot);
+      scene.remove(arenaGroup);
+      scene.remove(propGroup);
+      scene.remove(rubbleInst);
+      scene.remove(dustPoints);
+      for (const p of padMeshes) scene.remove(p.group);
+      for (const pk of pickupMeshes.values()) scene.remove(pk.group);
+    },
     setShadowEnabled(enabled) {
       sun.castShadow = enabled;
       renderer.shadowMap.needsUpdate = true;
