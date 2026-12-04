@@ -85,6 +85,7 @@ export class HUDController {
       bloomCheck: document.getElementById('opt-bloom'),
       qualitySelect: document.getElementById('opt-quality'),
       regionSelect: document.getElementById('region-select'),
+      mapSelect: document.getElementById('map-select'),
       botDifficultySelect: document.getElementById('bot-difficulty'),
       pauseBotSlider: document.getElementById('pause-bot-count'),
       pauseBotVal: document.getElementById('pause-bot-val'),
