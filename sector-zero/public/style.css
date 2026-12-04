@@ -1152,3 +1152,126 @@ body.hud-editing .touch-draggable {
   font-size: 11px !important;
   margin: 0 !important;
 }
+
+body.cb-deut {
+  --cyan: #38bdf8;
+  --pink: #f59e0b;
+  --amber: #facc15;
+}
+
+body.cb-prot {
+  --cyan: #60a5fa;
+  --pink: #fbbf24;
+  --amber: #34d399;
+}
+
+body.cb-trit {
+  --cyan: #2dd4bf;
+  --pink: #fb7185;
+  --amber: #f97316;
+}
+
+#uav-pill {
+  position: absolute;
+  top: max(54px, calc(env(safe-area-inset-top) + 46px));
+  left: max(16px, env(safe-area-inset-left));
+  background: rgba(16, 28, 22, 0.88);
+  border: 1px solid var(--amber);
+  color: var(--amber);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+#tutorial-banner {
+  position: absolute;
+  top: 13%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(14, 18, 24, 0.9);
+  border: 1px solid var(--cyan);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  pointer-events: auto;
+  z-index: 15;
+}
+
+#subtitle-bar {
+  position: absolute;
+  bottom: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(10, 12, 16, 0.82);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.challenge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.challenge-row {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.challenge-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+
+.challenge-track {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.challenge-fill {
+  height: 100%;
+  background: var(--cyan);
+}
+
+.challenge-row.done .challenge-fill {
+  background: var(--amber);
+}
+
+.report-btn {
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.report-btn:hover {
+  color: var(--pink);
+  border-color: var(--pink);
+}
