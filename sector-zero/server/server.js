@@ -753,11 +753,17 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     let sampleEnd = [origin[0] + dx * weapon.range, origin[1] + dy * weapon.range, origin[2] + dz * weapon.range];
     let sampleNormal = null;
     let sampleSurface = 'concrete';
+    const hLen = Math.hypot(dx, dz) || 1;
+    const rightX = -dz / hLen;
+    const rightZ = dx / hLen;
+    const upX = -dy * (dx / hLen);
+    const upY = hLen;
+    const upZ = -dy * (dz / hLen);
     for (let p = 0; p < weapon.pellets; p++) {
       const sp = sampleDiscSpread(weapon.pelletSpread || 0.048);
-      const plx = dx + sp.x;
-      const ply = dy + sp.y;
-      const plz = dz + sp.x * 0.35;
+      const plx = dx + rightX * sp.x + upX * sp.y;
+      const ply = dy + upY * sp.y;
+      const plz = dz + rightZ * sp.x + upZ * sp.y;
       const plen = Math.hypot(plx, ply, plz) || 1;
       const rdx = plx / plen;
       const rdy = ply / plen;
@@ -795,22 +801,26 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     return;
   }
 
+  let effDx = dx;
   let effDy = dy;
+  let effDz = dz;
   const arenaHitPre = raycastArena(origin[0], origin[1], origin[2], dx, dy, dz, weapon.range);
   const estDist = arenaHitPre ? arenaHitPre.distance : weapon.range;
   if (weapon.ballisticSpeed && estDist > 25) {
     const flightT = estDist / weapon.ballisticSpeed;
     const dropY = 0.5 * (weapon.ballisticGravity || 9.8) * flightT * flightT;
     effDy = dy - dropY / Math.max(1, estDist);
-    const nLen = Math.hypot(dx, effDy, dz) || 1;
+    const nLen = Math.hypot(effDx, effDy, effDz) || 1;
+    effDx /= nLen;
     effDy /= nLen;
+    effDz /= nLen;
   }
 
-  const arenaHit = raycastArena(origin[0], origin[1], origin[2], dx, effDy, dz, weapon.range);
+  const arenaHit = raycastArena(origin[0], origin[1], origin[2], effDx, effDy, effDz, weapon.range);
   const maxDist = arenaHit ? arenaHit.distance : weapon.range;
 
   function findBestPlayerHit(ox, oy, oz, distLimit) {
-    return findBestPlayerHitDir(ox, oy, oz, dx, effDy, dz, distLimit);
+    return findBestPlayerHitDir(ox, oy, oz, effDx, effDy, effDz, distLimit);
   }
 
   let bestHit = findBestPlayerHit(origin[0], origin[1], origin[2], maxDist);
@@ -824,10 +834,10 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
       const stepPast = arenaHit.distance + 1.35;
       const remRange = weapon.range - stepPast;
       if (remRange > 1.0) {
-        const px = origin[0] + dx * stepPast;
+        const px = origin[0] + effDx * stepPast;
         const py = origin[1] + effDy * stepPast;
-        const pz = origin[2] + dz * stepPast;
-        const secondWall = raycastArena(px, py, pz, dx, effDy, dz, remRange);
+        const pz = origin[2] + effDz * stepPast;
+        const secondWall = raycastArena(px, py, pz, effDx, effDy, effDz, remRange);
         const secondLimit = secondWall ? secondWall.distance : remRange;
         const penHit = findBestPlayerHit(px, py, pz, secondLimit);
         if (penHit) {
@@ -846,9 +856,9 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
 
   if (bestHit) {
     endPoint = [
-      origin[0] + dx * bestHit.distance,
+      origin[0] + effDx * bestHit.distance,
       origin[1] + effDy * bestHit.distance,
-      origin[2] + dz * bestHit.distance,
+      origin[2] + effDz * bestHit.distance,
     ];
     let dmg = computeDamageWithFalloff(weapon, bestHit.distance, bestHit.zone);
     if (penetrated) dmg = Math.max(1, Math.round(dmg * penFactor));
@@ -862,13 +872,13 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
         : arenaHit.box?.style === 'cover'
           ? 'wood'
           : 'concrete';
-    const dot = Math.abs(dx * hitNormal[0] + effDy * hitNormal[1] + dz * hitNormal[2]);
+    const dot = Math.abs(effDx * hitNormal[0] + effDy * hitNormal[1] + effDz * hitNormal[2]);
     ricochet = dot < 0.34;
   } else {
     endPoint = [
-      origin[0] + dx * weapon.range,
+      origin[0] + effDx * weapon.range,
       origin[1] + effDy * weapon.range,
-      origin[2] + dz * weapon.range,
+      origin[2] + effDz * weapon.range,
     ];
   }
 
