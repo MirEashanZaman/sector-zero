@@ -1,5 +1,26 @@
+import { MAPS, MAP_ORDER, normalizeMapId } from './maps.js';
+
+export { MAPS, MAP_ORDER, normalizeMapId };
 export const ARENA_HALF = 28;
 export const WALL_HEIGHT = 7;
+
+let activeMapId = 'compound';
+let activeHalf = ARENA_HALF;
+let activeWallHeight = WALL_HEIGHT;
+
+export function getActiveMapId() {
+  return activeMapId;
+}
+
+export function getArenaHalf() {
+  return activeHalf;
+}
+
+export function getWallHeight() {
+  return activeWallHeight;
+}
+
+export const MAP_CALLOUTS = [...MAPS.compound.callouts];
 
 export const PLAYER_RADIUS = 0.48;
 export const PLAYER_HEIGHT = 1.85;
@@ -108,6 +129,43 @@ export const SPAWN_POINTS = [
   { x: -20, y: 3.65, z: -4, yaw: -Math.PI * 0.5 },
   { x: 20, y: 3.65, z: 4, yaw: Math.PI * 0.5 },
 ];
+
+const DEFAULT_COMPOUND = {
+  half: ARENA_HALF,
+  wallHeight: WALL_HEIGHT,
+  boxes: [...ARENA_BOXES],
+  jumpPads: [...JUMP_PADS],
+  pickups: [...PICKUP_SPAWNS],
+  spawns: [...SPAWN_POINTS],
+  domZones: [...DOMINATION_ZONES],
+  bombSites: [...BOMB_SITES],
+  callouts: [...MAP_CALLOUTS],
+};
+
+function replaceArray(target, next) {
+  target.length = 0;
+  for (const item of next) target.push(item);
+}
+
+export function setActiveMap(mapId) {
+  const id = normalizeMapId(mapId);
+  activeMapId = id;
+  const def = id === 'compound' ? DEFAULT_COMPOUND : MAPS[id];
+  activeHalf = def.half;
+  activeWallHeight = def.wallHeight;
+  replaceArray(ARENA_BOXES, def.boxes);
+  replaceArray(JUMP_PADS, def.jumpPads);
+  replaceArray(PICKUP_SPAWNS, def.pickups);
+  replaceArray(SPAWN_POINTS, def.spawns);
+  replaceArray(DOMINATION_ZONES, def.domZones);
+  replaceArray(BOMB_SITES, def.bombSites);
+  replaceArray(MAP_CALLOUTS, def.callouts || []);
+  return id;
+}
+
+export function getActiveMap() {
+  return MAPS[activeMapId] || MAPS.compound;
+}
 
 export function intersectRayAABB(ox, oy, oz, dx, dy, dz, b, maxDist = Infinity) {
   let tmin = 0;
@@ -257,7 +315,7 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
     }
   }
 
-  const limit = ARENA_HALF - radius;
+  const limit = activeHalf - radius;
   x = Math.max(-limit, Math.min(limit, x));
   z = Math.max(-limit, Math.min(limit, z));
 
