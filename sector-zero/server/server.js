@@ -113,6 +113,20 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, result.status, { ok: result.ok, profile: result.profile, error: result.error });
     return;
   }
+  if (urlPath === '/api/leaderboard' && req.method === 'GET') {
+    sendJson(res, 200, { ok: true, leaderboard: profileStore.getLeaderboard(15) });
+    return;
+  }
+  if (urlPath === '/api/report' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const result = profileStore.reportPlayer({
+      reporter: body.reporter,
+      target: body.target,
+      reason: body.reason,
+    });
+    sendJson(res, result.ok ? 200 : 400, result);
+    return;
+  }
   if (urlPath.startsWith('/api/profile/') && req.method === 'GET') {
     const callsign = decodeURIComponent(urlPath.slice('/api/profile/'.length));
     const profile = profileStore.getPublic(callsign);
@@ -377,6 +391,11 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     reloadingUntil: 0,
     ammo: Object.fromEntries(WEAPON_ORDER.map((wid) => [wid, WEAPONS[wid].magSize])),
     cheatStrikes: 0,
+    aimSnapStrikes: 0,
+    prevYaw: sp.yaw,
+    prevYawAt: Date.now(),
+    uavReady: false,
+    uavActiveUntil: 0,
     respawnAt: 0,
     lastDamagedAt: 0,
     weapon: char.defaultWeapon || 'pulse',
@@ -539,12 +558,20 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
       if (!isSameRoom(attacker, victim) || isSameTeam(attacker, victim)) return;
       attacker.kills += 1;
       attacker.streak += 1;
+      if (attacker.streak > 0 && attacker.streak % 3 === 0) {
+        attacker.uavReady = true;
+        if (attacker.ws) send(attacker.ws, { type: 'uav_ready', streak: attacker.streak });
+      }
       if (matchState.mode === 'tdm' && attacker.team) {
         matchState.teamScores[attacker.team] = (matchState.teamScores[attacker.team] || 0) + 1;
       }
       if (!attacker.isBot) {
         const xpGain = 100 + (zone === 'head' ? 50 : 0);
-        const prof = profileStore.recordEvent(attacker.name, { xp: xpGain, kills: 1 });
+        const prof = profileStore.recordEvent(attacker.name, {
+          xp: xpGain,
+          kills: 1,
+          headshots: zone === 'head' ? 1 : 0,
+        });
         if (attacker.ws && prof) send(attacker.ws, { type: 'profile_update', profile: prof });
       }
     }
@@ -610,6 +637,16 @@ function endMatch(winner) {
   matchState.winnerId = winner ? winner.id : null;
   matchState.winnerName = winner ? winner.name : 'DRAW';
   matchState.resetAt = Date.now() + 8000;
+  if (winner) {
+    for (const p of players.values()) {
+      if (p.isBot) continue;
+      const isWinner = p.id === winner.id || (p.team && p.team === winner.id);
+      if (isWinner) {
+        const prof = profileStore.recordEvent(p.name, { xp: 200, wins: 1 });
+        if (p.ws && prof) send(p.ws, { type: 'profile_update', profile: prof });
+      }
+    }
+  }
   broadcast({
     type: 'match_end',
     winnerId: matchState.winnerId,
@@ -1591,6 +1628,22 @@ setInterval(() => {
   for (const recipient of allPlayers) {
     if (!recipient.ws || recipient.ws.readyState !== 1) continue;
     const rc = recipient.roomCode || 'PUBLIC';
+    const hasTeamUav = allPlayers.some(
+      (p) =>
+        (p.roomCode || 'PUBLIC') === rc &&
+        (p.id === recipient.id || isSameTeam(recipient, p)) &&
+        (p.uavActiveUntil || 0) > now
+    );
+    const activeRadarPings = radarPings
+      .filter((rp) => (rp.roomCode || 'PUBLIC') === rc)
+      .map((rp) => ({ id: rp.id, x: rp.x, z: rp.z, team: rp.team }));
+    if (hasTeamUav) {
+      for (const p of allPlayers) {
+        if ((p.roomCode || 'PUBLIC') === rc && p.alive && p.id !== recipient.id && !isSameTeam(recipient, p)) {
+          activeRadarPings.push({ id: p.id, x: +p.x.toFixed(1), z: +p.z.toFixed(1), team: p.team });
+        }
+      }
+    }
     send(recipient.ws, {
       type: 'state',
       t: now,
@@ -1618,9 +1671,8 @@ setInterval(() => {
         owner: z.owner,
         progress: +z.progress.toFixed(2),
       })),
-      radarPings: radarPings
-        .filter((rp) => (rp.roomCode || 'PUBLIC') === rc)
-        .map((rp) => ({ id: rp.id, x: rp.x, z: rp.z, team: rp.team })),
+      radarPings: activeRadarPings,
+      uavActive: hasTeamUav,
       grenades: grenades
         .filter((gr) => {
           if ((gr.roomCode || 'PUBLIC') !== rc) return false;
@@ -1805,6 +1857,16 @@ wss.on('connection', (ws) => {
       syncBotCount(msg.botCount);
     } else if (msg.type === 'set_bot_difficulty' && typeof msg.difficulty === 'string') {
       matchState.botDifficulty = normalizeBotDifficulty(msg.difficulty);
+    } else if (msg.type === 'activate_uav' && player.alive && matchState.phase === 'playing') {
+      if (player.uavReady) {
+        player.uavReady = false;
+        player.uavActiveUntil = Date.now() + 15000;
+        broadcast(
+          { type: 'uav_event', by: player.name, team: player.team, durationSec: 15 },
+          null,
+          player.roomCode || 'PUBLIC'
+        );
+      }
     } else if (msg.type === 'reload' && player.alive && matchState.phase === 'playing') {
       const baseWeapon = WEAPONS[msg.weapon] || WEAPONS[player.weapon] || WEAPONS.pulse;
       const weapon = applyAttachments(baseWeapon, player.attachments || {});
@@ -1842,7 +1904,18 @@ wss.on('connection', (ws) => {
         player.y = ny;
         player.z = nz;
       }
-      player.yaw = Number(msg.yaw) || 0;
+      const nextYaw = Number(msg.yaw) || 0;
+      const yawDt = Math.max(16, nowMs - (player.prevYawAt || nowMs));
+      let yawDelta = Math.abs(nextYaw - (player.prevYaw || nextYaw));
+      while (yawDelta > Math.PI) yawDelta = Math.abs(yawDelta - Math.PI * 2);
+      if (yawDelta > 2.35 && yawDt <= 60) {
+        player.aimSnapStrikes = (player.aimSnapStrikes || 0) + 1;
+      } else {
+        player.aimSnapStrikes = Math.max(0, (player.aimSnapStrikes || 0) - 0.1);
+      }
+      player.prevYaw = nextYaw;
+      player.prevYawAt = nowMs;
+      player.yaw = nextYaw;
       player.pitch = Math.max(-1.56, Math.min(1.56, Number(msg.pitch) || 0));
       player.crouching = !!msg.crouching;
       if (typeof msg.stance === 'string') player.stance = msg.stance;
