@@ -4,6 +4,8 @@ services:
     runtime: node
     plan: free
     rootDir: sector-zero
+    branch: main
+    autoDeployTrigger: commit
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /
