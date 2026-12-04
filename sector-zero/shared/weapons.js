@@ -268,3 +268,15 @@ export const EQUIPMENT = {
     startCount: 1,
   },
 };
+
+export const WEAPON_UNLOCK_LEVELS = Object.freeze({
+  pulse: 1,
+  pistol: 1,
+  rail: 2,
+  plasma: 3,
+});
+
+export function isWeaponUnlocked(weaponId, level = 1) {
+  const req = WEAPON_UNLOCK_LEVELS[weaponId] || 1;
+  return Number(level || 1) >= req;
+}
