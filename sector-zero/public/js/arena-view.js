@@ -142,27 +142,29 @@ export function buildArenaScene(scene, renderer) {
   getSharedGltfLoader(renderer);
   preloadSoldierTemplates(renderer);
 
-  createAtmosphericEnvironment(renderer, scene, '/assets/env/sky.hdr');
-  scene.fog = new THREE.FogExp2(0x787c7e, 0.0085);
+  const envControl = createAtmosphericEnvironment(renderer, scene, '/assets/env/sky.hdr');
+  scene.fog = new THREE.FogExp2(0x88939e, 0.0068);
 
-  const hemi = new THREE.HemisphereLight(0xc2d0de, 0x3b362e, 1.05);
+  const hemi = new THREE.HemisphereLight(0xc8d8e8, 0x3b362e, 1.05);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
-  sun.position.set(26, 32, 16);
+  const sun = new THREE.DirectionalLight(0xfff1dc, 3.1);
+  sun.position.set(28, 36, 18);
+  sun.target.position.set(0, 0, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   const cam = sun.shadow.camera;
-  cam.near = 6;
-  cam.far = 92;
-  cam.left = -32;
-  cam.right = 32;
-  cam.top = 32;
-  cam.bottom = -32;
-  sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.05;
-  sun.shadow.radius = 1.6;
+  cam.near = 4;
+  cam.far = 105;
+  cam.left = -38;
+  cam.right = 38;
+  cam.top = 38;
+  cam.bottom = -38;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.radius = 2.0;
   scene.add(sun);
+  scene.add(sun.target);
 
   const floorMat = createConcreteFloorPBR(14, 14, maxAniso);
   applyExternalPbrMaps(floorMat, '/assets/textures/ground', 14, 14, maxAniso);
@@ -474,11 +476,10 @@ export function buildArenaScene(scene, renderer) {
     pickupMeshes.set(pk.id, { group: g, itemGroup });
   }
 
-  let savedEnv = null;
-
   return {
     setShadowEnabled(enabled) {
       sun.castShadow = enabled;
+      renderer.shadowMap.needsUpdate = true;
     },
     setShadowMapSize(size) {
       if (sun.shadow.mapSize.width === size && sun.shadow.mapSize.height === size) return;
@@ -487,19 +488,14 @@ export function buildArenaScene(scene, renderer) {
         sun.shadow.map.dispose();
         sun.shadow.map = null;
       }
+      renderer.shadowMap.needsUpdate = true;
     },
     setDustVisible(visible) {
       dustPoints.visible = !!visible;
     },
     setIblEnabled(enabled) {
-      if (!enabled && scene.environment) {
-        savedEnv = scene.environment;
-        scene.environment = null;
-        hemi.intensity = 1.65;
-      } else if (enabled && !scene.environment && savedEnv) {
-        scene.environment = savedEnv;
-        hemi.intensity = 1.05;
-      }
+      envControl.setIblEnabled(enabled);
+      hemi.intensity = enabled ? 1.05 : 1.65;
     },
     update(time, dt, pickupStates) {
       dustPoints.rotation.y = time * 0.006;
