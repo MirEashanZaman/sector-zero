@@ -321,27 +321,55 @@ export function createViewmodelRig(camera) {
       const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY - 0.038 * slideBlend;
       const baseZ = -0.42 + 0.095 * adsBlend;
 
-      pivot.position.set(
-        baseX + bobX + breathX + swayX * (1 - adsBlend * 0.72),
-        baseY - bobY + breathY + swayY * (1 - adsBlend * 0.72),
-        baseZ + kickZ
-      );
-
-      let reloadTilt = 0;
+      let reloadPitch = 0;
+      let reloadRoll = 0;
+      let reloadOffY = 0;
+      let reloadOffZ = 0;
       if (isReloading) {
-        reloadTilt = Math.sin(reloadProgress * Math.PI) * -0.58;
-        const magDrop = Math.sin(Math.min(1, reloadProgress * 1.25) * Math.PI);
-        pMag.position.y = -0.115 - magDrop * 0.14;
+        const p = Math.max(0, Math.min(1, reloadProgress));
+        if (p < 0.32) {
+          const t = p / 0.32;
+          const e = Math.sin(t * Math.PI * 0.5);
+          reloadPitch = -0.34 * e;
+          reloadRoll = 0.42 * e;
+          reloadOffY = -0.04 * e;
+          pMag.position.y = -0.115 - e * 0.16;
+        } else if (p < 0.72) {
+          const t = (p - 0.32) / 0.4;
+          const slap = Math.sin(Math.min(1, Math.max(0, (t - 0.55) / 0.35)) * Math.PI);
+          reloadPitch = -0.34 + slap * 0.09;
+          reloadRoll = 0.42 - slap * 0.06;
+          reloadOffY = -0.04 + slap * 0.028;
+          reloadOffZ = -slap * 0.018;
+          pMag.position.y = -0.275 + Math.min(1, t * 1.4) * 0.16;
+        } else {
+          const t = (p - 0.72) / 0.28;
+          const rack = Math.sin(Math.min(1, t * 1.6) * Math.PI);
+          const settle = 1 - t;
+          reloadPitch = -0.34 * settle + rack * 0.08;
+          reloadRoll = 0.42 * settle;
+          reloadOffY = -0.04 * settle;
+          reloadOffZ = rack * 0.036;
+          pBolt.position.z = -0.04 + rack * 0.055;
+          piSlide.position.z = -0.14 + rack * 0.042;
+          pMag.position.y = -0.115;
+        }
       } else {
         pMag.position.y = -0.115;
       }
 
+      pivot.position.set(
+        baseX + bobX + breathX + swayX * (1 - adsBlend * 0.72),
+        baseY - bobY + breathY + swayY * (1 - adsBlend * 0.72) + reloadOffY,
+        baseZ + kickZ + reloadOffZ
+      );
+
       const strafeRoll = -strafeInput * 0.042 * (1 - adsBlend * 0.72);
       const slideRoll = slideBlend * 0.46;
       pivot.rotation.set(
-        kickPitch + reloadTilt + swayY * 1.35,
+        kickPitch + reloadPitch + swayY * 1.35,
         -swayX * 1.55 + slideBlend * 0.26,
-        reloadTilt * 0.32 + strafeRoll + slideRoll
+        reloadRoll + strafeRoll + slideRoll
       );
 
       const activeRig = weaponMixers.get(activeWeapon);
