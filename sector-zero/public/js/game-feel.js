@@ -216,6 +216,27 @@ export class ArenaVFX {
     this.tracers.push({ mesh, ttl, maxTtl: ttl });
   }
 
+  spawnSurfaceImpact(posArr, normalArr, surface = 'concrete', hitPlayer = false) {
+    if (hitPlayer) {
+      this.spawnImpactSparks(posArr, 0xff2a85, 12, normalArr);
+      return;
+    }
+    if (surface === 'metal') {
+      this.spawnImpactSparks(posArr, 0xffdf80, 11, normalArr);
+      this.spawnImpactDecal(posArr, normalArr, 0xffae42);
+    } else if (surface === 'wood') {
+      this.spawnImpactSparks(posArr, 0xb8844c, 6, normalArr);
+      this.spawnSmokePuff(posArr, 2, 0.36, 0x9b7a52);
+      this.spawnImpactDecal(posArr, normalArr, 0x7a522a);
+    } else if (surface === 'dirt' || surface === 'grass') {
+      this.spawnImpactSparks(posArr, 0x8c7758, 5, normalArr);
+      this.spawnSmokePuff(posArr, 3, 0.52, 0x7c6a52);
+    } else {
+      this.spawnImpactSparks(posArr, 0xffd28a, 7, normalArr);
+      this.spawnImpactDecal(posArr, normalArr, 0xff9a44);
+    }
+  }
+
   spawnImpactDecal(posArr, normalArr, colorHex = 0xff9a44) {
     if (!normalArr || this.qualityScale <= 0.5) return;
     const mat = new THREE.ShaderMaterial({
