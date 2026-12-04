@@ -710,6 +710,11 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
           }
         }
       },
+      triggerFire() {
+        const fireAct = rigged.actions.FireUpper || rigged.actions.Fire;
+        if (!fireAct) return;
+        fireAct.reset().setEffectiveWeight(1).play();
+      },
       faceCamera(camera) {
         hpBg.quaternion.copy(camera.quaternion);
         hpFill.quaternion.copy(camera.quaternion);
@@ -1039,6 +1044,12 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
       mixer.update(dt);
       torso.rotation.z = -lean * 0.22;
       head.rotation.x = Math.max(-0.55, Math.min(0.55, pitch || 0));
+    },
+    triggerFire() {
+      if (!activeRig) return;
+      const fireAct = activeRig.actions.FireUpper || activeRig.actions.Fire;
+      if (!fireAct) return;
+      fireAct.reset().setEffectiveWeight(1).play();
     },
     faceCamera(camera) {
       hpBg.quaternion.copy(camera.quaternion);
