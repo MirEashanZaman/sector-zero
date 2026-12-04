@@ -84,9 +84,29 @@ function normalizeKey(callsign) {
     .slice(0, 16) || 'PILOT';
 }
 
+function getCurrentWeekId() {
+  const days = Math.floor(Date.now() / 86400000);
+  return Math.floor((days + 3) / 7);
+}
+
+const WEEKLY_GOALS = Object.freeze([
+  { id: 'kills', label: 'Eliminate 25 Enemies', stat: 'kills', target: 25, rewardXp: 350 },
+  { id: 'headshots', label: 'Score 8 Headshots', stat: 'headshots', target: 8, rewardXp: 300 },
+  { id: 'wins', label: 'Win 3 Matches', stat: 'wins', target: 3, rewardXp: 400 },
+]);
+
+function ensureWeeklyState(rec) {
+  const wk = getCurrentWeekId();
+  if (!rec.weekly || rec.weekly.weekId !== wk) {
+    rec.weekly = { weekId: wk, kills: 0, headshots: 0, wins: 0, claimed: {} };
+  }
+  return rec.weekly;
+}
+
 export class ProfileStore {
   constructor() {
     this.profiles = new Map();
+    this.reports = [];
     this._load();
   }
 
@@ -131,6 +151,15 @@ export class ProfileStore {
   _publicView(rec) {
     const rank = computeRankInfo(rec.xp);
     const kd = rec.deaths > 0 ? +(rec.kills / rec.deaths).toFixed(2) : rec.kills;
+    const wk = ensureWeeklyState(rec);
+    const challenges = WEEKLY_GOALS.map((g) => ({
+      id: g.id,
+      label: g.label,
+      progress: Math.min(g.target, wk[g.stat] || 0),
+      target: g.target,
+      rewardXp: g.rewardXp,
+      completed: (wk[g.stat] || 0) >= g.target,
+    }));
     return {
       callsign: rec.callsign,
       xp: rank.xp,
@@ -139,8 +168,11 @@ export class ProfileStore {
       nextLevelXp: rank.nextLevelXp,
       kills: rec.kills,
       deaths: rec.deaths,
+      headshots: rec.headshots || 0,
       kd,
       wins: rec.wins,
+      challenges,
+      reportCount: rec.reportCount || 0,
       hudLayout: rec.hudLayout || null,
     };
   }
@@ -157,7 +189,10 @@ export class ProfileStore {
         xp: 0,
         kills: 0,
         deaths: 0,
+        headshots: 0,
         wins: 0,
+        reportCount: 0,
+        weekly: { weekId: getCurrentWeekId(), kills: 0, headshots: 0, wins: 0, claimed: {} },
         hudLayout: null,
         createdAt: Date.now(),
       };
@@ -179,7 +214,7 @@ export class ProfileStore {
     return rec ? this._publicView(rec) : null;
   }
 
-  recordEvent(callsign, { xp = 0, kills = 0, deaths = 0, wins = 0 } = {}) {
+  recordEvent(callsign, { xp = 0, kills = 0, deaths = 0, wins = 0, headshots = 0 } = {}) {
     const key = normalizeKey(callsign);
     let rec = this.profiles.get(key);
     if (!rec) {
@@ -190,9 +225,56 @@ export class ProfileStore {
     rec.xp = Math.max(0, (rec.xp || 0) + xp);
     rec.kills = Math.max(0, (rec.kills || 0) + kills);
     rec.deaths = Math.max(0, (rec.deaths || 0) + deaths);
+    rec.headshots = Math.max(0, (rec.headshots || 0) + headshots);
     rec.wins = Math.max(0, (rec.wins || 0) + wins);
+
+    const wk = ensureWeeklyState(rec);
+    wk.kills = (wk.kills || 0) + Math.max(0, kills);
+    wk.headshots = (wk.headshots || 0) + Math.max(0, headshots);
+    wk.wins = (wk.wins || 0) + Math.max(0, wins);
+    for (const g of WEEKLY_GOALS) {
+      if ((wk[g.stat] || 0) >= g.target && !wk.claimed[g.id]) {
+        wk.claimed[g.id] = true;
+        rec.xp += g.rewardXp;
+      }
+    }
+
     this._save();
     return this._publicView(rec);
+  }
+
+  getLeaderboard(limit = 15) {
+    const safeLimit = Math.max(1, Math.min(50, Number(limit) || 15));
+    return [...this.profiles.values()]
+      .sort((a, b) => (b.xp || 0) - (a.xp || 0) || (b.kills || 0) - (a.kills || 0))
+      .slice(0, safeLimit)
+      .map((rec) => this._publicView(rec));
+  }
+
+  reportPlayer({ reporter = 'ANON', target = '', reason = 'unsporting' } = {}) {
+    const repKey = normalizeKey(reporter);
+    const tgtKey = normalizeKey(target);
+    const cleanReason = String(reason || 'unsporting').trim().slice(0, 64) || 'unsporting';
+    if (!tgtKey || repKey === tgtKey) {
+      return { ok: false, error: 'Invalid report target' };
+    }
+    const already = this.reports.some((r) => r.reporter === repKey && r.target === tgtKey);
+    if (!already) {
+      this.reports.push({ reporter: repKey, target: tgtKey, reason: cleanReason, at: Date.now() });
+      if (this.reports.length > 500) this.reports.shift();
+      const rec = this.profiles.get(tgtKey);
+      if (rec) {
+        rec.reportCount = (rec.reportCount || 0) + 1;
+        this._save();
+      }
+    }
+    const totalForTarget = this.reports.filter((r) => r.target === tgtKey).length;
+    return {
+      ok: true,
+      target: tgtKey,
+      reports: totalForTarget,
+      flagged: totalForTarget >= 3,
+    };
   }
 
   saveHudLayout(callsign, hudLayout, pin = '') {
