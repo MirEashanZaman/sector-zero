@@ -10,12 +10,12 @@ Drop downloaded assets into the paths below. Rows marked **Ready** have a loader
 | Ground 2K PBR | `public/assets/textures/ground/{color,normal,roughness,ao}.jpg` | Poly Haven / AmbientCG | CC0 | Ready | 1.5 MB each |
 | Wall 2K PBR | `public/assets/textures/wall/{color,normal,roughness,ao}.jpg` | Poly Haven / AmbientCG | CC0 | Ready | 1.5 MB each |
 | Rigged Soldier | `public/assets/models/soldier.glb` (or `soldier_{vanguard,spectre,titan,chrono}.glb`) | Mixamo (FBX, convert to `.glb` in Blender, then Draco/Meshopt; 15k–30k tris) | Adobe Mixamo Terms (see note) | Ready | 3 MB |
-| Weapons (1P) | `public/assets/models/weapons/{pulse,rail,plasma,pistol}.glb` (M4A1, M24, M32, M19) | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY | Ready | 2 MB each |
-| Environment Props | `public/assets/models/props/{barrier,container,crate,sandbags}.glb` | Quaternius / Kenney / Sketchfab CC0 or CC-BY | CC0 / CC-BY | Ready | 1 MB each |
-| Weapon Audio | `public/assets/audio/shot_{pulse,rail,plasma,pistol}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 300 KB each |
-| Footstep Audio | `public/assets/audio/footstep_{concrete,metal,dirt,grass,wood}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 100 KB each |
-| Tactical Audio | `public/assets/audio/{reload,bullet_crack,heartbeat}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 200 KB each |
-| Equipment Audio | `public/assets/audio/{frag_explode,flashbang,smoke_hiss}.ogg` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 300 KB each |
+| Weapons (1P) | `public/assets/models/weapons/{pulse,scar,smg,shotgun,lmg,rail,plasma,pistol}.glb` | Quaternius (CC0, Meshopt-compressed GLB) | CC0 | Ready | 2 MB each |
+| Environment Props | `public/assets/models/props/{barrier,container,crate,sandbags}.glb` | Quaternius / Kenney / Sketchfab CC0 or CC-BY (Meshopt + WebP GLB) | CC0 / CC-BY | Ready | 1 MB each |
+| Weapon Audio | `public/assets/audio/shot_{pulse,rail,plasma,pistol}.{ogg,m4a}` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 300 KB each |
+| Footstep Audio | `public/assets/audio/footstep_{concrete,metal,dirt,grass,wood}.{ogg,m4a}` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 100 KB each |
+| Tactical Audio | `public/assets/audio/{reload,bullet_crack,heartbeat}.{ogg,m4a}` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 200 KB each |
+| Equipment Audio | `public/assets/audio/{frag_explode,flashbang,smoke_hiss}.{ogg,m4a}` | Freesound (CC0 or CC-BY only) / Sonniss | CC0 / CC-BY / Sonniss license | Ready | 300 KB each |
 
 ## Notes
 
@@ -34,9 +34,18 @@ Add every CC-BY or royalty-free asset as you drop files in:
 | `public/assets/env/sky.hdr` | Poly Haven (2K HDRI) | https://polyhaven.com/hdris | CC0 | 2026-12-04 |
 | `public/assets/textures/ground/{color,normal,roughness,ao}.jpg` | Poly Haven (`clean_asphalt`) | https://polyhaven.com/a/clean_asphalt | CC0 | 2026-12-04 |
 | `public/assets/textures/wall/{color,normal,roughness,ao}.jpg` | Poly Haven (`gravel_embedded_concrete_02`) | https://polyhaven.com/a/gravel_embedded_concrete_02 | CC0 | 2026-12-04 |
-| `public/assets/audio/{shot_pulse,shot_rail,shot_pistol,reload,frag_explode,footstep_concrete}.ogg` | Freesound (CC0 field recordings) | https://freesound.org | CC0 | 2026-12-04 |
-| `public/assets/audio/{shot_plasma,footstep_metal,footstep_dirt,footstep_grass,footstep_wood,bullet_crack,heartbeat,flashbang,smoke_hiss}.ogg` | Sector Zero (FFmpeg procedural DSP synthesis) | In-repo generated | CC0 | 2026-12-04 |
-| `public/assets/models/weapons/{pulse,rail,plasma,pistol}.glb` | Quaternius (`Ultimate Guns Pack`, converted from OBJ+MTL) | https://quaternius.com | CC0 | 2026-12-04 |
-| `public/assets/models/props/{barrier,container,crate}.glb` | Quaternius (`Downtown City MegaKit`, packed to GLB with 512px PBR textures) | https://quaternius.com | CC0 | 2026-12-04 |
-| `public/assets/models/props/sandbags.glb` | Sector Zero (Stacked tactical sandbags GLB) | In-repo generated | CC0 | 2026-12-04 |
-| `public/assets/models/{soldier,soldier_spectre,soldier_titan,soldier_chrono}.glb` | Quaternius (`Ultimate Modular Men` & `Ultimate Modular Women`, rigged 62-bone GLB with 24 animations) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/audio/{shot_pulse,shot_rail,shot_pistol,reload,frag_explode,footstep_concrete}.{ogg,m4a}` | Freesound (CC0 field recordings + AAC mobile fallbacks) | https://freesound.org | CC0 | 2026-12-04 |
+| `public/assets/audio/footstep_metal.{ogg,m4a}` | GiocoSound (`Footstep_Metal_Crouch_5.wav`) | https://freesound.org/people/GiocoSound/sounds/421151/ | CC0 | 2026-12-04 |
+| `public/assets/audio/footstep_dirt.{ogg,m4a}` | HenKonen (`Footsteps Dirt Road 1.wav`) | https://freesound.org/people/HenKonen/sounds/682127/ | CC0 | 2026-12-04 |
+| `public/assets/audio/footstep_grass.{ogg,m4a}` | OwlStorm (`Hard Female Footstep (2)`) | https://freesound.org/people/OwlStorm/sounds/151238/ | CC0 | 2026-12-04 |
+| `public/assets/audio/footstep_wood.{ogg,m4a}` | courter (`Wood Footsteps`) | https://freesound.org/people/courter/sounds/650824/ | CC0 | 2026-12-04 |
+| `public/assets/audio/bullet_crack.{ogg,m4a}` | qubodup (`Real Bullet Flyby Sound`) | https://freesound.org/people/qubodup/sounds/855248/ | CC0 | 2026-12-04 |
+| `public/assets/audio/heartbeat.{ogg,m4a}` | Cloud-10 (`Heartbeat 97 BPM`) | https://freesound.org/people/Cloud-10/sounds/688735/ | CC0 | 2026-12-04 |
+| `public/assets/audio/flashbang.{ogg,m4a}` | craigsmith (`G39-18-Phony Flashbulb.wav`) | https://freesound.org/people/craigsmith/sounds/438635/ | CC0 | 2026-12-04 |
+| `public/assets/audio/smoke_hiss.{ogg,m4a}` | HECKFRICKER (`Gas Meter, Two Perspectives`) | https://freesound.org/people/HECKFRICKER/sounds/723697/ | CC0 | 2026-12-04 |
+| `public/assets/audio/shot_plasma.{ogg,m4a}` | Patrick_Corra (`Random sci-fi sounds`) | https://freesound.org/people/Patrick_Corra/sounds/633234/ | CC0 | 2026-12-04 |
+| `public/assets/models/weapons/{pulse,rail,plasma,pistol}.glb` | Quaternius (`Ultimate Guns Pack`, Meshopt-compressed GLB) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/models/weapons/{scar,smg,shotgun,lmg}.glb` | Quaternius (`Modular Sci-Fi Guns Pack`, Meshopt-compressed GLB) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/models/props/{barrier,container,crate}.glb` | Quaternius (`Downtown City MegaKit`, Meshopt + WebP 512px GLB) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/models/props/sandbags.glb` | Sector Zero (Stacked tactical sandbags, Meshopt GLB) | In-repo generated | CC0 | 2026-12-04 |
+| `public/assets/models/{soldier,soldier_spectre,soldier_titan,soldier_chrono}.glb` | Quaternius (`Ultimate Modular Men` & `Ultimate Modular Women`, rigged 62-bone 24-anim Meshopt GLB) | https://quaternius.com | CC0 | 2026-12-04 |
