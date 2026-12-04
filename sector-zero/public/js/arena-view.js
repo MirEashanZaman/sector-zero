@@ -561,13 +561,20 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   return {
     mapId: activeMap.id,
     dispose() {
-      scene.remove(mapRoot);
-      scene.remove(arenaGroup);
+      const disposeGroup = (obj) => {
+        if (!obj) return;
+        scene.remove(obj);
+        obj.traverse((child) => {
+          if (child.geometry) child.geometry.dispose();
+        });
+      };
+      disposeGroup(mapRoot);
+      disposeGroup(arenaGroup);
+      disposeGroup(rubbleInst);
+      disposeGroup(dustPoints);
       scene.remove(propGroup);
-      scene.remove(rubbleInst);
-      scene.remove(dustPoints);
-      for (const p of padMeshes) scene.remove(p.group);
-      for (const pk of pickupMeshes.values()) scene.remove(pk.group);
+      for (const p of padMeshes) disposeGroup(p.group);
+      for (const pk of pickupMeshes.values()) disposeGroup(pk.group);
     },
     setShadowEnabled(enabled) {
       sun.castShadow = enabled;
