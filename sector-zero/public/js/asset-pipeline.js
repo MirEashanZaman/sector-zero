@@ -189,10 +189,26 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
   });
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
+  if (size.x > size.z * 1.4) {
+    root.rotation.y = Math.PI / 2;
+  }
   const maxDim = Math.max(size.x, size.y, size.z);
-  const desired = weaponId === 'pistol' ? 0.28 : weaponId === 'rail' ? 0.85 : 0.68;
+  const desiredMap = {
+    pistol: 0.28,
+    smg: 0.46,
+    shotgun: 0.72,
+    scar: 0.78,
+    lmg: 0.84,
+    rail: 0.85,
+  };
+  const desired = desiredMap[weaponId] || 0.68;
   if (maxDim > 0.01) {
     root.scale.multiplyScalar(desired / maxDim);
+  }
+  if (size.x > size.z * 1.4) {
+    const boxAfter = new THREE.Box3().setFromObject(root);
+    const center = boxAfter.getCenter(new THREE.Vector3());
+    root.position.set(-center.x, -center.y + 0.02, -center.z - desired * 0.25);
   }
   const mixer = new THREE.AnimationMixer(root);
   const clipMap = mapMocapClips(gltf.animations || []);
