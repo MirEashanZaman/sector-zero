@@ -193,7 +193,10 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
   tryLoad('color.jpg', true, (t) => { material.map = t; });
   tryLoad('normal.jpg', false, (t) => { material.normalMap = t; });
   tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
-  tryLoad('ao.jpg', false, (t) => { material.aoMap = t; });
+  tryLoad('ao.jpg', false, (t) => {
+    t.channel = 0;
+    material.aoMap = t;
+  });
 }
 
 export async function loadOptionalPropGltf(propName, targetSize, renderer = null) {
