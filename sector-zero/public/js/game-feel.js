@@ -217,7 +217,7 @@ export class ArenaVFX {
   }
 
   spawnImpactDecal(posArr, normalArr, colorHex = 0xff9a44) {
-    if (!normalArr) return;
+    if (!normalArr || this.qualityScale <= 0.5) return;
     const mat = new THREE.ShaderMaterial({
       vertexShader: DECAL_VERT,
       fragmentShader: DECAL_FRAG,
