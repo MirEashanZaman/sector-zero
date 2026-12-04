@@ -259,6 +259,15 @@
         <input id="bot-count" type="range" min="0" max="10" value="4" />
       </div>
 
+      <div class="form-group">
+        <label for="bot-difficulty">BOT DIFFICULTY</label>
+        <select id="bot-difficulty">
+          <option value="easy">EASY (Recruit)</option>
+          <option value="medium" selected>MEDIUM (Tactical)</option>
+          <option value="hard">HARD (Veteran)</option>
+        </select>
+      </div>
+
       <button id="btn-play" class="btn-primary">DEPLOY TO ARENA</button>
 
       <div class="controls-grid">
@@ -306,8 +315,16 @@
         <input id="opt-music" type="range" min="0" max="100" step="5" value="55" />
       </div>
       <div class="setting-row">
-        <label for="pause-bot-count">AI Bots (<span id="pause-bot-val">2</span>)</label>
-        <input id="pause-bot-count" type="range" min="0" max="4" step="1" value="2" />
+        <label for="pause-bot-count">AI Bots (<span id="pause-bot-val">4</span>)</label>
+        <input id="pause-bot-count" type="range" min="0" max="10" step="1" value="4" />
+      </div>
+      <div class="setting-row">
+        <label for="pause-bot-difficulty">Bot Difficulty</label>
+        <select id="pause-bot-difficulty">
+          <option value="easy">EASY (Recruit)</option>
+          <option value="medium" selected>MEDIUM (Tactical)</option>
+          <option value="hard">HARD (Veteran)</option>
+        </select>
       </div>
       <div class="setting-row">
         <label for="opt-quality">Graphics Quality</label>
