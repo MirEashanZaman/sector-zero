@@ -87,6 +87,13 @@
       </div>
     </div>
 
+    <div id="uav-pill" class="hidden">[U] UAV READY</div>
+    <div id="tutorial-banner" class="hidden">
+      <div id="tutorial-text">TRAINING 1/4: MOVE WITH W A S D OR JOYSTICK</div>
+      <button id="btn-skip-tutorial" class="btn-secondary room-btn" type="button">SKIP</button>
+    </div>
+    <div id="subtitle-bar" class="hidden"></div>
+
     <div id="respawn-banner" class="hidden">
       <h2>ELIMINATED</h2>
       <p>Respawning in 3 seconds...</p>
@@ -172,7 +179,7 @@
       <div class="modal-card scoreboard-card">
         <h3>SECTOR ZERO SCOREBOARD</h3>
         <table>
-          <thead><tr><th>PILOT</th><th>KILLS</th><th>DEATHS</th></tr></thead>
+          <thead><tr><th>PILOT</th><th>KILLS</th><th>DEATHS</th><th>ACT</th></tr></thead>
           <tbody id="scoreboard-body"></tbody>
         </table>
       </div>
@@ -292,6 +299,10 @@
       </div>
 
       <button id="btn-play" class="btn-primary">DEPLOY TO ARENA</button>
+      <div class="modal-actions" style="margin-top:8px">
+        <button id="btn-open-leaderboard" class="btn-secondary" type="button">LEADERBOARD &amp; CHALLENGES</button>
+        <button id="btn-replay-tutorial" class="btn-secondary" type="button">TRAINING TUTORIAL</button>
+      </div>
 
       <div class="controls-grid">
         <div><kbd>W A S D</kbd> Move</div>
@@ -366,6 +377,27 @@
         <input id="opt-bloom" type="checkbox" />
         <label for="opt-bloom">Post-Processing Bloom</label>
       </div>
+      <div class="setting-row">
+        <label for="opt-colorblind">Colorblind Mode</label>
+        <select id="opt-colorblind">
+          <option value="none" selected>OFF (Default)</option>
+          <option value="deut">DEUTERANOPIA</option>
+          <option value="prot">PROTANOPIA</option>
+          <option value="trit">TRITANOPIA</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <label for="opt-lang">Language</label>
+        <select id="opt-lang">
+          <option value="en" selected>ENGLISH</option>
+          <option value="es">ESPAÑOL</option>
+          <option value="fr">FRANÇAIS</option>
+        </select>
+      </div>
+      <div class="setting-row checkbox-row">
+        <input id="opt-subtitles" type="checkbox" checked />
+        <label for="opt-subtitles">Tactical Audio Subtitles</label>
+      </div>
       <button id="btn-resume" class="btn-primary">RESUME MATCH</button>
       <button id="btn-customize-hud" class="btn-secondary" type="button" style="margin-top:8px">CUSTOMIZE TOUCH HUD</button>
       <div class="modal-actions">
@@ -388,6 +420,19 @@
         <button id="btn-restart-end" class="btn-primary">RESTART MATCH</button>
         <button id="btn-lobby-end" class="btn-secondary">LOBBY / OPERATOR</button>
       </div>
+    </div>
+  </div>
+
+  <div id="screen-leaderboard" class="screen-overlay hidden">
+    <div class="modal-card scoreboard-card">
+      <div class="kicker">SEASON PROGRESSION</div>
+      <h2>WEEKLY CHALLENGES &amp; LEADERBOARD</h2>
+      <div id="weekly-challenges-list" class="challenge-list"></div>
+      <table>
+        <thead><tr><th>RANK</th><th>CALLSIGN</th><th>LVL</th><th>XP</th><th>K/D</th></tr></thead>
+        <tbody id="leaderboard-body"></tbody>
+      </table>
+      <button id="btn-close-leaderboard" class="btn-primary" type="button" style="margin-top:14px">BACK TO LOBBY</button>
     </div>
   </div>
 
