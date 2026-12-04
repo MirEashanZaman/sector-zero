@@ -179,6 +179,7 @@ export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8)
   const normalMap = heightToNormalCanvas(height, size, 3.4, maxAniso);
   const roughnessMap = makeGrayscaleTexture(rough, size, maxAniso);
   const aoMap = makeGrayscaleTexture(ao, size, maxAniso);
+  aoMap.channel = 0;
 
   for (const t of [map, normalMap, roughnessMap, aoMap]) {
     t.repeat.set(repeatX, repeatY);
@@ -298,6 +299,9 @@ export function createPanelPBR({
   map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = maxAniso;
 
+  const metalAoMap = makeGrayscaleTexture(ao, size, maxAniso);
+  metalAoMap.channel = 0;
+
   return new THREE.MeshStandardMaterial({
     map,
     normalMap: heightToNormalCanvas(height, size, 3.0, maxAniso),
@@ -305,7 +309,7 @@ export function createPanelPBR({
     roughnessMap: makeGrayscaleTexture(rough, size, maxAniso),
     roughness: 1.0,
     metalness,
-    aoMap: makeGrayscaleTexture(ao, size, maxAniso),
+    aoMap: metalAoMap,
     aoMapIntensity: 0.72,
   });
 }
@@ -519,14 +523,28 @@ function buildProceduralOvercastSkyTexture() {
 }
 
 export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/env/sky.hdr') {
+  let iblEnabled = true;
+  let currentEnvRT = null;
+  let currentBgTex = null;
+
   const applyEquirect = (tex, isHdr = false) => {
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromEquirectangular(tex);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = isHdr ? 1.0 : 0.88;
-    scene.background = tex;
-    scene.backgroundBlurriness = isHdr ? 0.04 : 0.08;
+    const nextEnvRT = pmrem.fromEquirectangular(tex);
     pmrem.dispose();
+
+    const prevEnvRT = currentEnvRT;
+    const prevBgTex = currentBgTex;
+    currentEnvRT = nextEnvRT;
+    currentBgTex = tex;
+
+    scene.environment = iblEnabled ? currentEnvRT.texture : null;
+    scene.environmentIntensity = isHdr ? 0.95 : 0.85;
+    scene.background = currentBgTex;
+    scene.backgroundIntensity = isHdr ? 0.96 : 0.92;
+    scene.backgroundBlurriness = isHdr ? 0.015 : 0.05;
+
+    if (prevEnvRT && prevEnvRT !== currentEnvRT) prevEnvRT.dispose();
+    if (prevBgTex && prevBgTex !== currentBgTex) prevBgTex.dispose();
   };
 
   const fallback = buildProceduralOvercastSkyTexture();
@@ -543,4 +561,11 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
       () => {}
     );
   }
+
+  return {
+    setIblEnabled(enabled) {
+      iblEnabled = !!enabled;
+      scene.environment = iblEnabled && currentEnvRT ? currentEnvRT.texture : null;
+    },
+  };
 }
