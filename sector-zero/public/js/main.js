@@ -224,6 +224,7 @@ const settings = {
   shakeStrength: 1.0,
   reduceFlashing: false,
   bloomEnabled: false,
+  subtitlesEnabled: true,
   quality: savedQuality,
 };
 
@@ -326,6 +327,36 @@ touchLayout.onCloudSave = (controls) => {
   }).catch(() => {});
 };
 
+let currentProfileChallenges = [];
+let uavReadyState = false;
+let tutorialStep = -1;
+const TUTORIAL_PROMPTS = [
+  'TRAINING 1/4: MOVE WITH W A S D OR JOYSTICK',
+  'TRAINING 2/4: AIM DOWN SIGHTS WITH RIGHT-CLICK OR ADS',
+  'TRAINING 3/4: FIRE WEAPON WITH LEFT-CLICK OR FIRE',
+  'TRAINING 4/4: RELOAD WITH [R] OR RLD BUTTON',
+];
+
+function advanceTutorial(expectedStep) {
+  if (tutorialStep !== expectedStep) return;
+  tutorialStep += 1;
+  if (tutorialStep >= TUTORIAL_PROMPTS.length) {
+    tutorialStep = -1;
+    hud.setTutorialPrompt('');
+    try {
+      localStorage.setItem('sz_tutorial_done_v1', '1');
+    } catch {}
+    hud.showSubtitle('TRAINING COMPLETE — READY FOR COMBAT', settings.subtitlesEnabled, 2600);
+    return;
+  }
+  hud.setTutorialPrompt(TUTORIAL_PROMPTS[tutorialStep]);
+}
+
+function startTutorial() {
+  tutorialStep = 0;
+  hud.setTutorialPrompt(TUTORIAL_PROMPTS[0]);
+}
+
 function syncPlayerProfile(callsign) {
   const clean = (callsign || 'STRIKER').trim() || 'STRIKER';
   fetch('/api/profile/login', {
@@ -336,6 +367,7 @@ function syncPlayerProfile(callsign) {
     .then((r) => (r.ok ? r.json() : null))
     .then((res) => {
       if (res && res.ok && res.profile) {
+        currentProfileChallenges = res.profile.challenges || [];
         hud.updateProfileStats(res.profile);
         hud.updateWeaponUnlocks(res.profile.level, WEAPON_UNLOCK_LEVELS);
         if (res.profile.hudLayout) {
@@ -796,6 +828,12 @@ window.addEventListener('keydown', (e) => {
     switchWeapon('plasma');
   } else if (e.code === 'KeyR') {
     startReload();
+  } else if (e.code === 'KeyU') {
+    if (uavReadyState && player.alive) {
+      uavReadyState = false;
+      hud.setUavReady(false, true);
+      wsSend({ type: 'activate_uav' });
+    }
   } else if (e.code === 'KeyY') {
     if (!player.reloading && !player.isAds) viewmodel.triggerInspect();
   } else if (e.code === 'KeyV') {
@@ -853,6 +891,7 @@ function startReload() {
   player.reloadTimer = w.reloadTime;
   sound.playReload();
   wsSend({ type: 'reload', weapon: w.id });
+  advanceTutorial(3);
 }
 
 function tryTriggerSlide() {
@@ -1114,9 +1153,16 @@ function connectWS() {
     } else if (msg.type === 'flash_burst') {
       vfx.spawnFlashBurst(msg.position);
     } else if (msg.type === 'profile_update' && msg.profile) {
+      currentProfileChallenges = msg.profile.challenges || [];
       hud.updateProfileStats(msg.profile);
       hud.updateWeaponUnlocks(msg.profile.level, WEAPON_UNLOCK_LEVELS);
       if (msg.profile.hudLayout) touchLayout.syncFromCloud(msg.profile.hudLayout);
+    } else if (msg.type === 'uav_ready') {
+      uavReadyState = true;
+      hud.setUavReady(true, false);
+      hud.showSubtitle('UAV RECON READY — PRESS [U]', settings.subtitlesEnabled, 2600);
+    } else if (msg.type === 'uav_event') {
+      hud.showSubtitle(`UAV ONLINE (${msg.by || 'SQUAD'}) — 15s`, settings.subtitlesEnabled, 2600);
     } else if (msg.type === 'ammo_sync') {
       if (msg.weapon && typeof msg.ammo === 'number') {
         player.ammo[msg.weapon] = msg.ammo;
@@ -1142,8 +1188,13 @@ function connectWS() {
       player.vz = 0;
       lastSentPos = { x: rx, y: ry, z: rz };
     } else if (msg.type === 'bomb_event') {
-      if (msg.event === 'planted') sound.playBombPlanted();
-      else if (msg.event === 'defused') sound.playBombDefused();
+      if (msg.event === 'planted') {
+        sound.playBombPlanted();
+        hud.showSubtitle('BOMB PLANTED AT SITE', settings.subtitlesEnabled, 2500);
+      } else if (msg.event === 'defused') {
+        sound.playBombDefused();
+        hud.showSubtitle('BOMB DEFUSED', settings.subtitlesEnabled, 2500);
+      }
     } else if (msg.type === 'flashed') {
       hud.triggerFlashblind(msg.intensity || 0.9, msg.duration || 2.4);
       sound.playFlashbang(msg.intensity || 0.9);
@@ -1265,6 +1316,7 @@ function handleStateSnapshot(msg) {
 
   latestStateMsg = msg;
   if (msg.mode) player.mode = msg.mode;
+  hud.setUavReady(uavReadyState, Boolean(msg.uavActive));
   hud.updateTeamScore(msg.mode, msg.teamScores);
   hud.updateScoreboard(msg.players, player.id);
 
@@ -1422,8 +1474,67 @@ hud.el.btnPlay.addEventListener('click', () => {
   hud.setScreen('playing');
   sound.setMusicMode('combat');
   document.body.classList.add('match-playing');
+  try {
+    if (!localStorage.getItem('sz_tutorial_done_v1')) startTutorial();
+  } catch {}
   if (isTouchDevice) requestMobileFullscreenLandscape();
   requestPlayLock();
+});
+
+hud.el.btnSkipTutorial?.addEventListener('click', () => {
+  tutorialStep = -1;
+  hud.setTutorialPrompt('');
+  try {
+    localStorage.setItem('sz_tutorial_done_v1', '1');
+  } catch {}
+});
+
+hud.el.btnReplayTutorial?.addEventListener('click', () => {
+  sound.playUiClick();
+  try {
+    localStorage.removeItem('sz_tutorial_done_v1');
+  } catch {}
+  hud.el.btnPlay?.click();
+});
+
+hud.el.uavPill?.addEventListener('click', () => {
+  if (uavReadyState && player.alive) {
+    uavReadyState = false;
+    hud.setUavReady(false, true);
+    wsSend({ type: 'activate_uav' });
+  }
+});
+
+hud.el.btnOpenLeaderboard?.addEventListener('click', () => {
+  sound.playUiClick();
+  hud.pushScreen('leaderboard');
+  fetch('/api/leaderboard')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      hud.renderLeaderboardAndChallenges(data?.leaderboard || [], currentProfileChallenges);
+    })
+    .catch(() => {
+      hud.renderLeaderboardAndChallenges([], currentProfileChallenges);
+    });
+});
+
+hud.el.btnCloseLeaderboard?.addEventListener('click', () => {
+  sound.playUiClick();
+  hud.popScreen();
+});
+
+hud.el.scoreboardBody?.addEventListener('click', (e) => {
+  const btn = e.target.closest?.('.report-btn');
+  if (!btn) return;
+  const target = btn.getAttribute('data-report-name');
+  if (!target) return;
+  btn.disabled = true;
+  btn.textContent = 'SENT';
+  fetch('/api/report', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reporter: player.name, target, reason: 'suspicious' }),
+  }).catch(() => {});
 });
 
 hud.el.btnResume.addEventListener('click', () => {
@@ -1516,6 +1627,48 @@ hud.el.reduceFlashCheck.addEventListener('change', () => {
 
 hud.el.bloomCheck?.addEventListener('change', () => {
   settings.bloomEnabled = hud.el.bloomCheck.checked;
+});
+
+try {
+  const savedCb = localStorage.getItem('sz_cb_v1');
+  if (savedCb && hud.el.colorblindSelect) {
+    hud.el.colorblindSelect.value = savedCb;
+    hud.applyColorblindMode(savedCb);
+  }
+  const savedLang = localStorage.getItem('sz_lang_v1');
+  if (savedLang && hud.el.langSelect) {
+    hud.el.langSelect.value = savedLang;
+    hud.applyLanguage(savedLang);
+  }
+  const savedSub = localStorage.getItem('sz_sub_v1');
+  if (savedSub === '0' && hud.el.subtitlesCheck) {
+    hud.el.subtitlesCheck.checked = false;
+    settings.subtitlesEnabled = false;
+  }
+} catch {}
+
+hud.el.colorblindSelect?.addEventListener('change', () => {
+  const mode = hud.el.colorblindSelect.value;
+  hud.applyColorblindMode(mode);
+  try {
+    localStorage.setItem('sz_cb_v1', mode);
+  } catch {}
+});
+
+hud.el.langSelect?.addEventListener('change', () => {
+  const lang = hud.el.langSelect.value;
+  hud.applyLanguage(lang);
+  try {
+    localStorage.setItem('sz_lang_v1', lang);
+  } catch {}
+});
+
+hud.el.subtitlesCheck?.addEventListener('change', () => {
+  settings.subtitlesEnabled = hud.el.subtitlesCheck.checked;
+  if (!settings.subtitlesEnabled) hud.showSubtitle('', false);
+  try {
+    localStorage.setItem('sz_sub_v1', settings.subtitlesEnabled ? '1' : '0');
+  } catch {}
 });
 
 hud.el.qualitySelect?.addEventListener('change', () => {
@@ -1801,6 +1954,8 @@ renderer.setAnimationLoop(() => {
     }
 
     const horizSpeed = Math.hypot(player.vx, player.vz);
+    if (horizSpeed > 1.2) advanceTutorial(0);
+    if (player.isAds) advanceTutorial(1);
     if (player.grounded && player.slideTimer <= 0 && horizSpeed > 1.8) {
       player.stepDist += horizSpeed * dt;
       const stride = player.crouching ? 1.55 : 2.3;
@@ -1854,6 +2009,7 @@ renderer.setAnimationLoop(() => {
       const before = player.ammo[w.id];
       player.ammo[w.id] = fireClock.step(elapsed, mouseDown || pad.fireHeld, before, w.fireRate, (shotIdx) => {
         fireCurrentWeapon(shotIdx);
+        advanceTutorial(2);
       });
       if (player.ammo[w.id] !== before) {
         hud.setWeapon(w, player.ammo[w.id]);
