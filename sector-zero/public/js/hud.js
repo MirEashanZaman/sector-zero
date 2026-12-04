@@ -84,6 +84,7 @@ export class HUDController {
       reduceFlashCheck: document.getElementById('opt-reduce-flash'),
       bloomCheck: document.getElementById('opt-bloom'),
       qualitySelect: document.getElementById('opt-quality'),
+      regionSelect: document.getElementById('region-select'),
       botDifficultySelect: document.getElementById('bot-difficulty'),
       pauseBotSlider: document.getElementById('pause-bot-count'),
       pauseBotVal: document.getElementById('pause-bot-val'),
@@ -338,6 +339,21 @@ export class HUDController {
     if (!this.el.profileStatsBar || !profile) return;
     this.el.profileStatsBar.textContent =
       `RANK ${profile.level} ${profile.rankTitle} • ${profile.xp} XP • K/D ${Number(profile.kd || 0).toFixed(2)}`;
+  }
+
+  updateWeaponUnlocks(level, unlockMap) {
+    const lvl = Number(level || 1);
+    const applySelect = (sel) => {
+      if (!sel) return;
+      for (const opt of sel.options) {
+        const req = unlockMap[opt.value] || 1;
+        if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent;
+        const unlocked = lvl >= req;
+        opt.textContent = unlocked ? opt.dataset.baseLabel : `${opt.dataset.baseLabel} (LVL ${req})`;
+      }
+    };
+    applySelect(this.el.loadoutPrimary);
+    applySelect(this.el.loadoutSecondary);
   }
 
   updateWeaponSlotLabels(primaryId, secondaryId, namesMap) {
