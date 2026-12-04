@@ -1,4 +1,4 @@
-import { ARENA_HALF, ARENA_BOXES, BOMB_SITES } from '/shared/arena.js';
+import { getArenaHalf, ARENA_BOXES, BOMB_SITES, MAP_CALLOUTS } from '/shared/arena.js';
 
 export class MinimapRadar {
   constructor(canvas) {
@@ -12,7 +12,7 @@ export class MinimapRadar {
     const w = this.canvas.width;
     const h = this.canvas.height;
     const half = w * 0.5;
-    const scale = (w * 0.44) / ARENA_HALF;
+    const scale = (w * 0.44) / Math.max(1, getArenaHalf());
 
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = 'rgba(14, 16, 18, 0.82)';
@@ -39,6 +39,17 @@ export class MinimapRadar {
       if (b.style === 'wall') continue;
       const [bx, bz] = toMap(b.min[0], b.min[2]);
       ctx.fillRect(bx, bz, b.size[0] * scale, b.size[2] * scale);
+    }
+
+    if (MAP_CALLOUTS && MAP_CALLOUTS.length > 0) {
+      ctx.fillStyle = 'rgba(220, 216, 204, 0.55)';
+      ctx.font = 'bold 7px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const co of MAP_CALLOUTS) {
+        const [cx, cz] = toMap(co.x, co.z);
+        ctx.fillText(co.label, cx, cz);
+      }
     }
 
     if (mode === 'domination') {
