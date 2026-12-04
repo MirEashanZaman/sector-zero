@@ -84,8 +84,10 @@ export class HUDController {
       reduceFlashCheck: document.getElementById('opt-reduce-flash'),
       bloomCheck: document.getElementById('opt-bloom'),
       qualitySelect: document.getElementById('opt-quality'),
+      botDifficultySelect: document.getElementById('bot-difficulty'),
       pauseBotSlider: document.getElementById('pause-bot-count'),
       pauseBotVal: document.getElementById('pause-bot-val'),
+      pauseBotDifficultySelect: document.getElementById('pause-bot-difficulty'),
     };
 
     this._last = {
