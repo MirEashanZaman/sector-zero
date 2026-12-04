@@ -112,7 +112,29 @@ function hexToRgb(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8) {
+export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8, fastMode = false) {
+  if (fastMode) {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#4c4b47';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = 'rgba(24,24,22,0.45)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, 126, 126);
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(repeatX, repeatY);
+    map.anisotropy = Math.min(2, maxAniso);
+    return new THREE.MeshStandardMaterial({
+      map,
+      roughness: 0.86,
+      metalness: 0.05,
+    });
+  }
   const size = 512;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
@@ -203,7 +225,15 @@ export function createPanelPBR({
   roughness = 0.82,
   variant = 'concrete',
   maxAniso = 4,
+  fastMode = false,
 }) {
+  if (fastMode) {
+    return new THREE.MeshStandardMaterial({
+      color: baseHex,
+      roughness,
+      metalness,
+    });
+  }
   const size = 256;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
@@ -522,10 +552,43 @@ function buildProceduralOvercastSkyTexture() {
   return equirect;
 }
 
-export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/env/sky.hdr') {
-  let iblEnabled = true;
+function buildFastGradientSkyTexture() {
+  const skyC = document.createElement('canvas');
+  skyC.width = 256;
+  skyC.height = 128;
+  const ctx = skyC.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0.0, '#2a3748');
+  grad.addColorStop(0.32, '#4d5f73');
+  grad.addColorStop(0.50, '#9ba4ad');
+  grad.addColorStop(0.55, '#62605b');
+  grad.addColorStop(1.0, '#201f1d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 128);
+  const equirect = new THREE.CanvasTexture(skyC);
+  equirect.colorSpace = THREE.SRGBColorSpace;
+  equirect.mapping = THREE.EquirectangularReflectionMapping;
+  return equirect;
+}
+
+export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/env/sky.hdr', { lowPower = false } = {}) {
+  let iblEnabled = !lowPower;
   let currentEnvRT = null;
   let currentBgTex = null;
+
+  if (lowPower) {
+    const fastSky = buildFastGradientSkyTexture();
+    currentBgTex = fastSky;
+    scene.background = fastSky;
+    scene.backgroundIntensity = 0.94;
+    scene.backgroundBlurriness = 0;
+    scene.environment = null;
+    return {
+      setIblEnabled() {
+        scene.environment = null;
+      },
+    };
+  }
 
   const applyEquirect = (tex, isHdr = false) => {
     const pmrem = new THREE.PMREMGenerator(renderer);
