@@ -6,6 +6,14 @@ export class HUDController {
       matchEnd: document.getElementById('screen-match-end'),
       leaderboardScreen: document.getElementById('screen-leaderboard'),
       respawnBanner: document.getElementById('respawn-banner'),
+      respawnTitle: document.getElementById('respawn-title'),
+      respawnDetail: document.getElementById('respawn-detail'),
+      spectateControls: document.getElementById('spectate-controls'),
+      btnSpecPrev: document.getElementById('btn-spec-prev'),
+      btnSkipKillcam: document.getElementById('btn-skip-killcam'),
+      btnSpecNext: document.getElementById('btn-spec-next'),
+      mapVoteOptions: document.getElementById('map-vote-options'),
+      matchEndCountdown: document.getElementById('match-end-countdown'),
       hud: document.getElementById('hud'),
       hpVal: document.getElementById('hp-val'),
       hpBar: document.getElementById('hp-bar'),
@@ -297,8 +305,19 @@ export class HUDController {
     }
   }
 
-  setRespawning(isDead) {
+  setRespawning(isDead, title = 'ELIMINATED', detail = 'Respawning in 3 seconds...', mode = 'default') {
     this.el.respawnBanner.classList.toggle('hidden', !isDead);
+    if (!isDead) return;
+    if (this.el.respawnTitle) this.el.respawnTitle.textContent = title;
+    if (this.el.respawnDetail) this.el.respawnDetail.textContent = detail;
+    if (this.el.spectateControls) {
+      this.el.spectateControls.classList.toggle('hidden', mode === 'default');
+    }
+    if (this.el.btnSkipKillcam) {
+      this.el.btnSkipKillcam.classList.toggle('hidden', mode !== 'killcam');
+    }
+    if (this.el.btnSpecPrev) this.el.btnSpecPrev.classList.toggle('hidden', mode !== 'spectate');
+    if (this.el.btnSpecNext) this.el.btnSpecNext.classList.toggle('hidden', mode !== 'spectate');
   }
 
   setTimer(seconds) {
@@ -517,8 +536,9 @@ export class HUDController {
     if (this.el.btnResume) this.el.btnResume.textContent = dict.resume;
   }
 
-  showMatchEnd(winnerName, scoreboard, selfId) {
+  showMatchEnd(winnerName, scoreboard, selfId, voteOptions = [], votes = {}) {
     this.el.matchWinner.textContent = `${winnerName} WINS THE ARENA!`;
+    this.renderMapVotes(voteOptions, votes, null);
     this.el.matchEndBody.innerHTML = scoreboard
       .map(
         (p, idx) => `
@@ -531,6 +551,39 @@ export class HUDController {
       )
       .join('');
     this.setScreen('match_end');
+  }
+
+  renderMapVotes(voteOptions = [], votes = {}, myVote = null) {
+    if (!this.el.mapVoteOptions) return;
+    if (voteOptions && voteOptions.length > 0) {
+      this.el.mapVoteOptions.innerHTML = voteOptions
+        .map((opt) => {
+          const count = votes?.[opt.id] || 0;
+          const votedClass = myVote === opt.id ? ' voted' : '';
+          return `
+            <button type="button" class="map-vote-card${votedClass}" data-map-vote="${escapeHtml(opt.id)}">
+              <span class="map-vote-name">${escapeHtml(opt.name)}</span>
+              <span class="map-vote-meta"><span>${escapeHtml(String(opt.timeOfDay || '').toUpperCase())}</span><strong data-vote-count="${escapeHtml(opt.id)}">${count} VOTES</strong></span>
+            </button>`;
+        })
+        .join('');
+    } else if (votes) {
+      for (const [id, count] of Object.entries(votes)) {
+        const card = this.el.mapVoteOptions.querySelector(`[data-map-vote="${id}"]`);
+        const badge = this.el.mapVoteOptions.querySelector(`[data-vote-count="${id}"]`);
+        if (badge) badge.textContent = `${count} VOTES`;
+        if (card && myVote !== null) card.classList.toggle('voted', id === myVote);
+      }
+    }
+  }
+
+  setMatchEndCountdown(secondsLeft) {
+    if (!this.el.matchEndCountdown) return;
+    const s = Math.max(0, Math.ceil(secondsLeft));
+    this.el.matchEndCountdown.textContent =
+      s > 0
+        ? `Next match starts in ${s}s — vote next arena below:`
+        : 'Launching next match...';
   }
 }
 
