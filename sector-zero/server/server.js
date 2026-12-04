@@ -31,6 +31,7 @@ import {
   resolvePlayerCollisions,
 } from '../shared/arena.js';
 import { CHARACTER_ORDER, getCharacter } from '../shared/characters.js';
+import { MAPS, MAP_ORDER } from '../shared/maps.js';
 import { getBotDifficulty, normalizeBotDifficulty } from '../shared/bot-difficulty.js';
 import { decodeMovePacket, encodeReconcilePacket } from '../shared/net-protocol.js';
 import { ProfileStore } from './profiles.js';
@@ -181,7 +182,7 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
-const MAX_KILLS = 15;
+const MAX_KILLS = Math.max(1, Number(process.env.MAX_KILLS) || 15);
 const MATCH_DURATION_SEC = 300;
 const RESPAWN_TIME_SEC = 3.0;
 const MAX_UNLAG_MS = 1000;
@@ -231,6 +232,35 @@ let matchState = {
   mapId: 'compound',
   teamScores: { alpha: 0, bravo: 0 },
 };
+
+const matchVotes = new Map();
+
+function buildVoteSummary() {
+  const counts = {};
+  for (const id of MAP_ORDER) counts[id] = 0;
+  for (const mapId of matchVotes.values()) {
+    if (counts[mapId] !== undefined) counts[mapId] += 1;
+  }
+  return counts;
+}
+
+function buildVoteOptions() {
+  return MAP_ORDER.map((id) => {
+    const m = MAPS[id];
+    return { id: m.id, name: m.name, timeOfDay: m.timeOfDay || 'noon', half: m.half };
+  });
+}
+
+function switchServerMap(nextMapId) {
+  const clean = normalizeMapId(nextMapId);
+  if (matchState.mapId === clean) return false;
+  matchState.mapId = setActiveMap(clean);
+  pickups.length = 0;
+  for (const pk of PICKUP_SPAWNS) pickups.push({ ...pk, active: true, respawnAt: 0 });
+  domZones.length = 0;
+  for (const z of DOMINATION_ZONES) domZones.push({ ...z, owner: null, progress: 0, capturingTeam: null });
+  return true;
+}
 
 let sndState = {
   round: 1,
@@ -612,6 +642,33 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
   }
 
   if (killed) {
+    if (victim.ws && !victim.isBot) {
+      const trail =
+        attacker && Array.isArray(attacker.history)
+          ? attacker.history.slice(-16).map((h) => ({
+              t: h.t,
+              x: +h.x.toFixed(2),
+              y: +h.y.toFixed(2),
+              z: +h.z.toFixed(2),
+              yaw: h.yaw || 0,
+              pitch: h.pitch || 0,
+              crouching: !!h.crouching,
+            }))
+          : [];
+      send(victim.ws, {
+        type: 'killcam',
+        killerId: attacker ? attacker.id : null,
+        killerName: attacker ? attacker.name : 'ARENA',
+        weapon: weaponId,
+        headshot: zone === 'head',
+        damage: Math.round(amount),
+        killerPos: attacker ? [+attacker.x.toFixed(2), +attacker.y.toFixed(2), +attacker.z.toFixed(2)] : null,
+        victimPos: [+victim.x.toFixed(2), +victim.y.toFixed(2), +victim.z.toFixed(2)],
+        respawnInSec: matchState.mode === 'snd' ? 0 : RESPAWN_TIME_SEC,
+        trail,
+      });
+    }
+
     broadcast({
       type: 'kill',
       killerId: attacker ? attacker.id : null,
@@ -637,6 +694,7 @@ function endMatch(winner) {
   matchState.winnerId = winner ? winner.id : null;
   matchState.winnerName = winner ? winner.name : 'DRAW';
   matchState.resetAt = Date.now() + 8000;
+  matchVotes.clear();
   if (winner) {
     for (const p of players.values()) {
       if (p.isBot) continue;
@@ -652,10 +710,31 @@ function endMatch(winner) {
     winnerId: matchState.winnerId,
     winnerName: matchState.winnerName,
     scoreboard: buildScoreboard(),
+    voteOptions: buildVoteOptions(),
+    votes: buildVoteSummary(),
+    resetInSec: 8,
   });
 }
 
+function resolveVotedMap() {
+  if (matchVotes.size === 0) return matchState.mapId;
+  const tally = buildVoteSummary();
+  let bestId = matchState.mapId;
+  let bestCount = -1;
+  for (const id of MAP_ORDER) {
+    const c = tally[id] || 0;
+    if (c > bestCount) {
+      bestCount = c;
+      bestId = id;
+    }
+  }
+  return bestCount > 0 ? bestId : matchState.mapId;
+}
+
 function resetMatch() {
+  const nextMap = resolveVotedMap();
+  matchVotes.clear();
+  switchServerMap(nextMap);
   matchState.phase = 'playing';
   matchState.timeLeft = matchState.mode === 'snd' ? 90 : MATCH_DURATION_SEC;
   matchState.winnerId = null;
@@ -684,7 +763,7 @@ function resetMatch() {
     p.streak = 0;
     respawnPlayer(p);
   }
-  broadcast({ type: 'match_reset' });
+  broadcast({ type: 'match_reset', mapId: matchState.mapId });
 }
 
 function buildScoreboard() {
@@ -1323,7 +1402,7 @@ setInterval(() => {
       }
     }
 
-    p.history.push({ t: now, x: p.x, y: p.y, z: p.z, crouching: !!p.crouching });
+    p.history.push({ t: now, x: p.x, y: p.y, z: p.z, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), crouching: !!p.crouching });
     while (p.history.length > 0 && now - p.history[0].t > 1200) {
       p.history.shift();
     }
@@ -1773,13 +1852,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'join') {
       player.paused = false;
       if (typeof msg.mapId === 'string') {
-        const nextMap = normalizeMapId(msg.mapId);
-        if (matchState.mapId !== nextMap) {
-          matchState.mapId = setActiveMap(nextMap);
-          pickups.length = 0;
-          for (const pk of PICKUP_SPAWNS) pickups.push({ ...pk, active: true, respawnAt: 0 });
-          domZones.length = 0;
-          for (const z of DOMINATION_ZONES) domZones.push({ ...z, owner: null, progress: 0, capturingTeam: null });
+        if (switchServerMap(msg.mapId)) {
           resetMatch();
         }
       }
@@ -1850,6 +1923,10 @@ wss.on('connection', (ws) => {
           detonateAt: nowMs + (cfg.fuseSec - cooked) * 1000,
         });
       }
+    } else if (msg.type === 'vote_map' && matchState.phase === 'ended') {
+      const voted = normalizeMapId(msg.mapId);
+      matchVotes.set(player.id, voted);
+      broadcast({ type: 'map_votes', tally: buildVoteSummary() }, null, player.roomCode || 'PUBLIC');
     } else if (msg.type === 'restart_match') {
       player.paused = false;
       resetMatch();
@@ -1939,6 +2016,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    matchVotes.delete(player.id);
     players.delete(player.id);
   });
 });
