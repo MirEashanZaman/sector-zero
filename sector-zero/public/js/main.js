@@ -35,6 +35,8 @@ import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
 import { HUDController } from './hud.js';
 import { sound } from './audio.js';
 import { QUALITY_BUDGETS } from '/shared/device-tiers.js';
+import { encodeMovePacket, decodeReconcilePacket } from '/shared/net-protocol.js';
+import { WEAPON_UNLOCK_LEVELS } from '/shared/weapons.js';
 import {
   InputManager,
   requestMobileFullscreenLandscape,
@@ -325,6 +327,7 @@ function syncPlayerProfile(callsign) {
     .then((res) => {
       if (res && res.ok && res.profile) {
         hud.updateProfileStats(res.profile);
+        hud.updateWeaponUnlocks(res.profile.level, WEAPON_UNLOCK_LEVELS);
         if (res.profile.hudLayout) {
           touchLayout.syncFromCloud(res.profile.hudLayout);
         }
@@ -842,6 +845,7 @@ function startReload() {
   player.reloadDuration = w.reloadTime;
   player.reloadTimer = w.reloadTime;
   sound.playReload();
+  wsSend({ type: 'reload', weapon: w.id });
 }
 
 function tryTriggerSlide() {
@@ -913,16 +917,35 @@ function isOccludedFromCamera(originArr) {
 let ws = null;
 let latencyMs = 20;
 
-function connectWS() {
+let moveSeq = 0;
+let lastSentPos = { x: 0, y: 0, z: 0 };
+const pendingMoves = [];
+
+function resolveRegionWsUrl() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}`);
+  const region = hud.el.regionSelect?.value || 'auto';
+  const customMap = window.SECTOR_ZERO_REGIONS || {};
+  if (region !== 'auto' && customMap[region]) {
+    return customMap[region];
+  }
+  return `${proto}://${location.host}`;
+}
+
+function connectWS() {
+  ws = new WebSocket(resolveRegionWsUrl());
+  ws.binaryType = 'arraybuffer';
 
   ws.addEventListener('message', (ev) => {
     let msg;
-    try {
-      msg = JSON.parse(ev.data);
-    } catch {
-      return;
+    if (ev.data instanceof ArrayBuffer) {
+      msg = decodeReconcilePacket(ev.data);
+      if (!msg) return;
+    } else {
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
     }
 
     if (msg.type === 'welcome') {
@@ -1059,13 +1082,30 @@ function connectWS() {
     } else if (msg.type === 'profile_update' && msg.profile) {
       hud.updateProfileStats(msg.profile);
       if (msg.profile.hudLayout) touchLayout.syncFromCloud(msg.profile.hudLayout);
+    } else if (msg.type === 'ammo_sync') {
+      if (msg.weapon && typeof msg.ammo === 'number') {
+        player.ammo[msg.weapon] = msg.ammo;
+      }
     } else if (msg.type === 'reconcile') {
-      player.x = msg.x;
-      player.y = msg.y;
-      player.z = msg.z;
+      const ackSeq = Number(msg.ackSeq) || 0;
+      while (pendingMoves.length > 0 && pendingMoves[0].seq <= ackSeq) {
+        pendingMoves.shift();
+      }
+      let rx = msg.x;
+      let ry = msg.y;
+      let rz = msg.z;
+      for (const pm of pendingMoves) {
+        rx += pm.dx;
+        ry += pm.dy;
+        rz += pm.dz;
+      }
+      player.x = rx;
+      player.y = ry;
+      player.z = rz;
       player.vx = 0;
       player.vy = 0;
       player.vz = 0;
+      lastSentPos = { x: rx, y: ry, z: rz };
     } else if (msg.type === 'bomb_event') {
       if (msg.event === 'planted') sound.playBombPlanted();
       else if (msg.event === 'defused') sound.playBombDefused();
@@ -1949,19 +1989,30 @@ renderer.setAnimationLoop(() => {
   netAccum += dt;
   if (matchActive && netAccum >= 0.05) {
     netAccum = 0;
-    wsSend({
-      type: 'move',
-      x: player.x,
-      y: player.y,
-      z: player.z,
-      yaw: player.yaw,
-      pitch: player.pitch,
-      crouching: player.crouching || player.prone,
-      stance: player.prone ? 'prone' : player.crouching ? 'crouch' : 'stand',
-      lean: +player.lean.toFixed(2),
-      grounded: player.grounded,
-      weapon: player.weaponId,
-    });
+    moveSeq = (moveSeq + 1) >>> 0;
+    const dx = player.x - lastSentPos.x;
+    const dy = player.y - lastSentPos.y;
+    const dz = player.z - lastSentPos.z;
+    lastSentPos = { x: player.x, y: player.y, z: player.z };
+    pendingMoves.push({ seq: moveSeq, dx, dy, dz });
+    if (pendingMoves.length > 40) pendingMoves.shift();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        encodeMovePacket({
+          seq: moveSeq,
+          x: player.x,
+          y: player.y,
+          z: player.z,
+          yaw: player.yaw,
+          pitch: player.pitch,
+          crouching: player.crouching || player.prone,
+          stance: player.prone ? 'prone' : player.crouching ? 'crouch' : 'stand',
+          lean: +player.lean.toFixed(2),
+          grounded: player.grounded,
+          weapon: player.weaponId,
+        })
+      );
+    }
   }
   pingAccum += dt;
   if (pingAccum >= 1.5) {
