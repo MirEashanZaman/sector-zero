@@ -55,6 +55,7 @@ export class RecoilOffset {
 }
 
 const DECAL_VERT = `
+  precision highp float;
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -63,6 +64,7 @@ const DECAL_VERT = `
 `;
 
 const DECAL_FRAG = `
+  precision highp float;
   uniform float uAge;
   uniform float uLife;
   uniform vec3 uEmberColor;
@@ -91,6 +93,8 @@ const DECAL_FRAG = `
     col = mix(col, uEmberColor * 1.4, pit * heat * 0.55);
     float alpha = max((pit * 0.95 + dustRing * 0.62), crack * 0.45) * fade;
     gl_FragColor = vec4(col, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
