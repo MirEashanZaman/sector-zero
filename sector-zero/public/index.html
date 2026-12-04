@@ -95,8 +95,13 @@
     <div id="subtitle-bar" class="hidden"></div>
 
     <div id="respawn-banner" class="hidden">
-      <h2>ELIMINATED</h2>
-      <p>Respawning in 3 seconds...</p>
+      <h2 id="respawn-title">ELIMINATED</h2>
+      <p id="respawn-detail">Respawning in 3 seconds...</p>
+      <div id="spectate-controls" class="spectate-controls hidden">
+        <button id="btn-spec-prev" class="btn-secondary room-btn" type="button">PREV [Q]</button>
+        <button id="btn-skip-killcam" class="btn-primary room-btn" type="button">SPECTATE [SPACE]</button>
+        <button id="btn-spec-next" class="btn-secondary room-btn" type="button">NEXT [E]</button>
+      </div>
     </div>
 
     <div class="hud-bottom-left">
@@ -411,7 +416,11 @@
     <div class="modal-card scoreboard-card">
       <div class="kicker">MATCH COMPLETE</div>
       <h2 id="match-winner">WINNER</h2>
-      <p class="subtitle">Next match begins automatically in 8 seconds, or restart immediately:</p>
+      <p id="match-end-countdown" class="subtitle">Next match begins automatically in 8 seconds, or vote next arena:</p>
+      <div id="map-vote-section" class="map-vote-section">
+        <div class="map-vote-label">VOTE NEXT ARENA</div>
+        <div id="map-vote-options" class="map-vote-options"></div>
+      </div>
       <table>
         <thead><tr><th>RANK</th><th>PILOT</th><th>KILLS</th><th>DEATHS</th></tr></thead>
         <tbody id="match-end-body"></tbody>
