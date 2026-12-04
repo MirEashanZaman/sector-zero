@@ -1007,6 +1007,17 @@ function connectWS() {
         if (!msg.isProjectile) {
           vfx.spawnTracer(msg.origin, msg.end, w.color, msg.weapon === 'rail');
           vfx.spawnSurfaceImpact(msg.end, msg.hitNormal, msg.hitSurface || 'concrete', msg.hitPlayer);
+          if (msg.hitPlayer && msg.end && msg.origin) {
+            const hdx = msg.end[0] - msg.origin[0];
+            const hdz = msg.end[2] - msg.origin[2];
+            const hlen = Math.hypot(hdx, hdz) || 1;
+            for (const entry of remotePlayers.values()) {
+              if (Math.hypot(entry.targetX - msg.end[0], entry.targetZ - msg.end[2]) < 1.8) {
+                entry.avatar.triggerHitReact?.(hdx / hlen, hdz / hlen);
+                break;
+              }
+            }
+          }
         }
       } else if (!msg.isProjectile && msg.end) {
         const muzzle = new THREE.Vector3();
@@ -1885,6 +1896,14 @@ renderer.setAnimationLoop(() => {
   const leanX = Math.cos(player.yaw) * leanOffset;
   const leanZ = -Math.sin(player.yaw) * leanOffset;
 
+  const moveSpdCam = Math.hypot(player.vx, player.vz);
+  const sprintBobAmp =
+    player.grounded && !player.isAds && !settings.reduceFlashing && player.slideTimer <= 0 && moveSpdCam > 1.5
+      ? Math.min(1, moveSpdCam / 10)
+      : 0;
+  const camBobY = Math.sin(elapsed * 11.5) * 0.038 * sprintBobAmp;
+  const camBobRoll = Math.cos(elapsed * 5.75) * 0.008 * sprintBobAmp;
+
   if (!matchActive) {
     const orbitAngle = elapsed * 0.22;
     camera.position.set(Math.cos(orbitAngle) * 26, 13, Math.sin(orbitAngle) * 26);
@@ -1893,13 +1912,13 @@ renderer.setAnimationLoop(() => {
   } else if (!player.thirdPerson) {
     camera.position.set(
       player.x + leanX + sh.px,
-      player.y + player.eyeHeight + player.landDip + sh.py,
+      player.y + player.eyeHeight + player.landDip + camBobY + sh.py,
       player.z + leanZ
     );
     camera.rotation.set(
       player.pitch + recoil.pitch + sh.rx + breathY,
       player.yaw + recoil.yaw + sh.ry + breathX,
-      sh.rz + slideRoll + leanRoll
+      sh.rz + slideRoll + leanRoll + camBobRoll
     );
     viewmodel.setVisible(player.alive && !scopeActive);
     if (selfAvatar) selfAvatar.root.visible = false;
