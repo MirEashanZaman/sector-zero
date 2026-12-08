@@ -22,6 +22,11 @@ class SoundEngine {
     this._samplesRequested = false;
     this._heartbeatTimer = null;
     this._heartbeatActive = false;
+    this.lowMemory = false;
+  }
+
+  setLowMemoryMode(enabled) {
+    this.lowMemory = !!enabled;
   }
 
   _preloadOptionalSamples() {
@@ -121,16 +126,20 @@ class SoundEngine {
       this.sfxBus.gain.value = 1.15;
       this.sfxBus.connect(this.masterGain);
 
-      this.reverbNode = this.ctx.createConvolver();
-      this.reverbNode.buffer = this._buildUrbanReverbIR(1.35, 3.4);
-      const revFilter = this.ctx.createBiquadFilter();
-      revFilter.type = 'lowpass';
-      revFilter.frequency.value = 2200;
       this.reverbBus = this.ctx.createGain();
-      this.reverbBus.gain.value = 0.42;
-      this.reverbBus.connect(this.reverbNode);
-      this.reverbNode.connect(revFilter);
-      revFilter.connect(this.masterGain);
+      if (!this.lowMemory) {
+        this.reverbNode = this.ctx.createConvolver();
+        this.reverbNode.buffer = this._buildUrbanReverbIR(1.35, 3.4);
+        const revFilter = this.ctx.createBiquadFilter();
+        revFilter.type = 'lowpass';
+        revFilter.frequency.value = 2200;
+        this.reverbBus.gain.value = 0.42;
+        this.reverbBus.connect(this.reverbNode);
+        this.reverbNode.connect(revFilter);
+        revFilter.connect(this.masterGain);
+      } else {
+        this.reverbBus.gain.value = 0;
+      }
 
       this.ambienceBus = this.ctx.createGain();
       this.ambienceBus.gain.value = 0.2;
