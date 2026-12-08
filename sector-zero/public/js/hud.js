@@ -103,6 +103,9 @@ export class HUDController {
       langSelect: document.getElementById('opt-lang'),
       subtitlesCheck: document.getElementById('opt-subtitles'),
       uavPill: document.getElementById('uav-pill'),
+      supplyPill: document.getElementById('supply-pill'),
+      skinSelect: document.getElementById('skin-select'),
+      camoSelect: document.getElementById('camo-select'),
       tutorialBanner: document.getElementById('tutorial-banner'),
       tutorialText: document.getElementById('tutorial-text'),
       btnSkipTutorial: document.getElementById('btn-skip-tutorial'),
@@ -461,6 +464,43 @@ export class HUDController {
     const show = Boolean(ready || active);
     this.el.uavPill.classList.toggle('hidden', !show);
     this.el.uavPill.textContent = active ? 'UAV ONLINE (SWEEPING)' : '[U] UAV READY';
+  }
+
+  setSupplyReady(ready) {
+    if (!this.el.supplyPill) return;
+    this.el.supplyPill.classList.toggle('hidden', !ready);
+  }
+
+  updateCosmeticUnlocks(level, skins, skinOrder, camos, camoOrder) {
+    const safeLevel = Math.max(1, Number(level) || 1);
+    if (this.el.skinSelect && skins && skinOrder) {
+      for (const opt of this.el.skinSelect.options) {
+        const s = skins[opt.value];
+        if (!s) continue;
+        const unlocked = safeLevel >= s.unlockLevel;
+        opt.disabled = !unlocked;
+        opt.textContent = unlocked
+          ? `Skin: ${s.name}`
+          : `Skin: ${s.name} [LOCKED LVL ${s.unlockLevel}]`;
+      }
+      if (this.el.skinSelect.selectedOptions[0]?.disabled) {
+        this.el.skinSelect.value = skinOrder[0];
+      }
+    }
+    if (this.el.camoSelect && camos && camoOrder) {
+      for (const opt of this.el.camoSelect.options) {
+        const c = camos[opt.value];
+        if (!c) continue;
+        const unlocked = safeLevel >= c.unlockLevel;
+        opt.disabled = !unlocked;
+        opt.textContent = unlocked
+          ? `Camo: ${c.name}`
+          : `Camo: ${c.name} [LOCKED LVL ${c.unlockLevel}]`;
+      }
+      if (this.el.camoSelect.selectedOptions[0]?.disabled) {
+        this.el.camoSelect.value = camoOrder[0];
+      }
+    }
   }
 
   showSubtitle(text, enabled = true, durationMs = 2200) {
