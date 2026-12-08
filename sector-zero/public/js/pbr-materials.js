@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
+let pbrQualityTier = 'medium';
+
+export function setPbrQualityTier(tier) {
+  pbrQualityTier = ['ultra_low', 'low', 'medium', 'high'].includes(tier) ? tier : 'medium';
+}
+
 function hash2D(x, y, seed = 1337) {
   const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -345,7 +351,14 @@ export function createPanelPBR({
 }
 
 export function createTacticalFabricPBR(baseHex = '#3b4236', camoHex = '#2a2f26', maxAniso = 4) {
-  const size = 256;
+  if (pbrQualityTier === 'ultra_low') {
+    return new THREE.MeshStandardMaterial({
+      color: baseHex,
+      roughness: 0.86,
+      metalness: 0.04,
+    });
+  }
+  const size = pbrQualityTier === 'low' ? 128 : 256;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const [r1, g1, b1] = hexToRgb(baseHex);
@@ -403,7 +416,14 @@ export function createTacticalFabricPBR(baseHex = '#3b4236', camoHex = '#2a2f26'
 }
 
 export function createGunmetalPBR(baseHex = '#23262b', maxAniso = 4) {
-  const size = 256;
+  if (pbrQualityTier === 'ultra_low') {
+    return new THREE.MeshStandardMaterial({
+      color: baseHex,
+      roughness: 0.38,
+      metalness: 0.72,
+    });
+  }
+  const size = pbrQualityTier === 'low' ? 128 : 256;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const [bR, bG, bB] = hexToRgb(baseHex);
