@@ -1,4 +1,20 @@
 export const QUALITY_BUDGETS = Object.freeze({
+  ultra_low: Object.freeze({
+    pixelRatioDefault: 0.5,
+    pixelRatioMax: 0.6,
+    pixelRatioMin: 0.38,
+    shadows: false,
+    shadowMapSize: 256,
+    ibl: false,
+    dust: false,
+    gtao: false,
+    bloom: false,
+    cameraFar: 92,
+    vfxScale: 0.22,
+    anisotropyCap: 1,
+    proceduralTexScale: 0.25,
+    maxBotsRecommended: 3,
+  }),
   low: Object.freeze({
     pixelRatioDefault: 0.65,
     pixelRatioMax: 0.78,
@@ -9,9 +25,11 @@ export const QUALITY_BUDGETS = Object.freeze({
     dust: false,
     gtao: false,
     bloom: false,
-    cameraFar: 135,
+    cameraFar: 128,
     vfxScale: 0.4,
     anisotropyCap: 2,
+    proceduralTexScale: 0.5,
+    maxBotsRecommended: 5,
   }),
   medium: Object.freeze({
     pixelRatioDefault: 1.0,
@@ -26,6 +44,8 @@ export const QUALITY_BUDGETS = Object.freeze({
     cameraFar: 185,
     vfxScale: 0.75,
     anisotropyCap: 4,
+    proceduralTexScale: 1.0,
+    maxBotsRecommended: 8,
   }),
   high: Object.freeze({
     pixelRatioDefault: 1.5,
@@ -40,6 +60,8 @@ export const QUALITY_BUDGETS = Object.freeze({
     cameraFar: 240,
     vfxScale: 1.0,
     anisotropyCap: 8,
+    proceduralTexScale: 1.0,
+    maxBotsRecommended: 11,
   }),
 });
 
@@ -52,6 +74,9 @@ export function classifyHardwareTier({
 } = {}) {
   const g = String(gpu || '').toLowerCase();
 
+  if (mem <= 2 || maxTex <= 2048 || /mali-400|mali-t7|mali-t8|adreno.*(3\d\d|4\d\d|50\d)|powervr.*ge8/.test(g)) {
+    return 'ultra_low';
+  }
   if (/swiftshader|llvmpipe|software|basic render|angle.*warp/.test(g) || maxTex < 4096) {
     return 'low';
   }
@@ -63,6 +88,9 @@ export function classifyHardwareTier({
       return mem >= 8 ? 'high' : 'medium';
     }
     if (mem >= 6 && cores >= 8) return 'medium';
+    return 'low';
+  }
+  if (mem <= 4) {
     return 'low';
   }
   if (/rtx|gtx 1[06]|radeon rx|apple m[1-9]|arc a/.test(g) && cores >= 6) {
