@@ -88,6 +88,7 @@
     </div>
 
     <div id="uav-pill" class="hidden">[U] UAV READY</div>
+    <div id="supply-pill" class="hidden">[J] SUPPLY DROP READY</div>
     <div id="tutorial-banner" class="hidden">
       <div id="tutorial-text">TRAINING 1/4: MOVE WITH W A S D OR JOYSTICK</div>
       <button id="btn-skip-tutorial" class="btn-secondary room-btn" type="button">SKIP</button>
@@ -290,6 +291,26 @@
       </div>
 
       <div class="form-group">
+        <label>OPERATOR SKIN &amp; WEAPON CAMO</label>
+        <div class="gunsmith-grid">
+          <select id="skin-select" class="lobby-select">
+            <option value="standard" selected>Skin: Standard Issue (LVL 1)</option>
+            <option value="urban_slate">Skin: Urban Slate (LVL 2)</option>
+            <option value="desert_viper">Skin: Desert Viper (LVL 4)</option>
+            <option value="night_obsidian">Skin: Night Obsidian (LVL 6)</option>
+            <option value="arctic_phantom">Skin: Arctic Phantom (LVL 8)</option>
+          </select>
+          <select id="camo-select" class="lobby-select">
+            <option value="matte_black" selected>Camo: Factory Matte (LVL 1)</option>
+            <option value="woodland_tac">Camo: Woodland Digital (LVL 2)</option>
+            <option value="sandstorm">Camo: Sahara Tan (LVL 3)</option>
+            <option value="tiger_crimson">Camo: Crimson Tiger (LVL 5)</option>
+            <option value="carbon_gold">Camo: Carbon Gold (LVL 7)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
         <label for="bot-count">AI ARENA BOTS: <strong id="bot-count-val">4</strong></label>
         <input id="bot-count" type="range" min="0" max="11" value="4" />
       </div>
@@ -369,7 +390,8 @@
         <label for="opt-quality">Graphics Quality</label>
         <select id="opt-quality">
           <option value="auto" selected>AUTO (Adaptive)</option>
-          <option value="low">LOW (Max FPS)</option>
+          <option value="ultra_low">ULTRA LOW (2GB RAM Phone)</option>
+          <option value="low">LOW (4GB RAM PC / Max FPS)</option>
           <option value="medium">MEDIUM (Balanced 60 FPS)</option>
           <option value="high">HIGH (Full Detail)</option>
         </select>
