@@ -173,6 +173,8 @@ export class ProfileStore {
       wins: rec.wins,
       challenges,
       reportCount: rec.reportCount || 0,
+      skinId: rec.skinId || 'standard',
+      camoId: rec.camoId || 'matte_black',
       hudLayout: rec.hudLayout || null,
     };
   }
@@ -193,6 +195,8 @@ export class ProfileStore {
         wins: 0,
         reportCount: 0,
         weekly: { weekId: getCurrentWeekId(), kills: 0, headshots: 0, wins: 0, claimed: {} },
+        skinId: 'standard',
+        camoId: 'matte_black',
         hudLayout: null,
         createdAt: Date.now(),
       };
@@ -249,6 +253,16 @@ export class ProfileStore {
       .sort((a, b) => (b.xp || 0) - (a.xp || 0) || (b.kills || 0) - (a.kills || 0))
       .slice(0, safeLimit)
       .map((rec) => this._publicView(rec));
+  }
+
+  setCosmetics(callsign, { skinId, camoId } = {}) {
+    const key = normalizeKey(callsign);
+    const rec = this.profiles.get(key);
+    if (!rec) return null;
+    if (typeof skinId === 'string' && skinId) rec.skinId = skinId;
+    if (typeof camoId === 'string' && camoId) rec.camoId = camoId;
+    this._save();
+    return this._publicView(rec);
   }
 
   reportPlayer({ reporter = 'ANON', target = '', reason = 'unsporting' } = {}) {
