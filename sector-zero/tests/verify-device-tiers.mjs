@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { classifyHardwareTier, QUALITY_BUDGETS } from '../shared/device-tiers.js';
 
 const cases = [
+  ['2GB RAM Entry Android Phone (PowerVR GE8320, 4c, 2GB)', { cores: 4, mem: 2, isMobile: true, gpu: 'PowerVR Rogue GE8320', maxTex: 4096 }, 'ultra_low'],
+  ['2GB RAM Entry Android Phone (Adreno 506, 4c, 2GB)', { cores: 4, mem: 2, isMobile: true, gpu: 'Adreno (TM) 506', maxTex: 4096 }, 'ultra_low'],
+  ['4GB RAM Budget Desktop PC (8c, 4GB, UHD 630)', { cores: 8, mem: 4, isMobile: false, gpu: 'ANGLE (Intel(R) UHD Graphics 630)', maxTex: 8192 }, 'low'],
   ['Budget Android Phone (Mali-G52, 4c, 3GB)', { cores: 4, mem: 3, isMobile: true, gpu: 'Mali-G52 MC2', maxTex: 4096 }, 'low'],
   ['Old Integrated Laptop (Intel HD 520, 4c, 4GB)', { cores: 4, mem: 4, isMobile: false, gpu: 'ANGLE (Intel(R) HD Graphics 520)', maxTex: 8192 }, 'low'],
   ['Software Rasterizer (SwiftShader)', { cores: 8, mem: 16, isMobile: false, gpu: 'Google SwiftShader', maxTex: 8192 }, 'low'],
@@ -21,6 +24,15 @@ for (const [label, profile, expected] of cases) {
 }
 
 console.log('\n=== 2. Tiered Performance Budgets ===');
+assert.equal(QUALITY_BUDGETS.ultra_low.shadows, false);
+assert.equal(QUALITY_BUDGETS.ultra_low.ibl, false);
+assert.equal(QUALITY_BUDGETS.ultra_low.gtao, false);
+assert.equal(QUALITY_BUDGETS.ultra_low.bloom, false);
+assert.ok(QUALITY_BUDGETS.ultra_low.pixelRatioDefault <= 0.55);
+assert.ok(QUALITY_BUDGETS.ultra_low.vfxScale <= 0.25);
+assert.ok(QUALITY_BUDGETS.ultra_low.cameraFar < QUALITY_BUDGETS.low.cameraFar);
+assert.ok(QUALITY_BUDGETS.ultra_low.proceduralTexScale < QUALITY_BUDGETS.low.proceduralTexScale);
+
 assert.equal(QUALITY_BUDGETS.low.shadows, false);
 assert.equal(QUALITY_BUDGETS.low.ibl, false);
 assert.equal(QUALITY_BUDGETS.low.gtao, false);
