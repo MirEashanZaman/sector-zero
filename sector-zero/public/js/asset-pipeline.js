@@ -11,7 +11,11 @@ const gltfCache = new Map();
 const pendingCache = new Map();
 
 export function setAssetQualityTier(tier) {
-  assetQualityTier = tier === 'low' || tier === 'high' ? tier : 'medium';
+  assetQualityTier = ['ultra_low', 'low', 'medium', 'high'].includes(tier) ? tier : 'medium';
+}
+
+function isLowAssetTier() {
+  return assetQualityTier === 'low' || assetQualityTier === 'ultra_low';
 }
 
 export function getAssetGltfLoader(renderer = null) {
@@ -74,23 +78,43 @@ export function mapMocapClips(clips) {
 }
 
 export function findRigBones(root) {
-  let spine = null;
-  let head = null;
-  let rightHand = null;
+  const bones = {
+    hips: null,
+    spine: null,
+    head: null,
+    upperArmL: null,
+    lowerArmL: null,
+    handL: null,
+    upperArmR: null,
+    lowerArmR: null,
+    rightHand: null,
+    upperLegL: null,
+    lowerLegL: null,
+    footL: null,
+    upperLegR: null,
+    lowerLegR: null,
+    footR: null,
+  };
   root.traverse((o) => {
     if (!o.isBone) return;
     const n = o.name.toLowerCase();
-    if (!spine && (n.includes('spine2') || n.includes('spine1') || n === 'spine' || n === 'chest' || n === 'torso')) {
-      spine = o;
-    }
-    if (!head && n.includes('head') && !n.includes('end')) {
-      head = o;
-    }
-    if (!rightHand && (n.includes('righthand') || n.includes('hand_r') || n.includes('r_hand') || n === 'wristr' || n === 'handr')) {
-      rightHand = o;
-    }
+    if (!bones.hips && (n === 'hips' || n === 'pelvis')) bones.hips = o;
+    if (!bones.spine && (n.includes('spine2') || n.includes('spine1') || n === 'spine' || n === 'chest' || n === 'torso')) bones.spine = o;
+    if (!bones.head && n.includes('head') && !n.includes('end')) bones.head = o;
+    if (!bones.upperArmL && n === 'upperarm.l') bones.upperArmL = o;
+    if (!bones.lowerArmL && n === 'lowerarm.l') bones.lowerArmL = o;
+    if (!bones.handL && (n === 'wrist.l' || n === 'hand.l' || n === 'lefthand')) bones.handL = o;
+    if (!bones.upperArmR && n === 'upperarm.r') bones.upperArmR = o;
+    if (!bones.lowerArmR && n === 'lowerarm.r') bones.lowerArmR = o;
+    if (!bones.rightHand && (n === 'wrist.r' || n.includes('righthand') || n.includes('hand_r') || n.includes('r_hand') || n === 'wristr' || n === 'handr')) bones.rightHand = o;
+    if (!bones.upperLegL && n === 'upperleg.l') bones.upperLegL = o;
+    if (!bones.lowerLegL && n === 'lowerleg.l') bones.lowerLegL = o;
+    if (!bones.footL && n === 'foot.l') bones.footL = o;
+    if (!bones.upperLegR && n === 'upperleg.r') bones.upperLegR = o;
+    if (!bones.lowerLegR && n === 'lowerleg.r') bones.lowerLegR = o;
+    if (!bones.footR && n === 'foot.r') bones.footR = o;
   });
-  return { spine, head, rightHand };
+  return bones;
 }
 
 const UPPER_BODY_RE = /(spine|chest|torso|neck|head|clavicle|shoulder|upperarm|lowerarm|arm|forearm|wrist|hand|finger|thumb|index|middle|ring|pinky)/i;
@@ -146,7 +170,7 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
 }
 
 export async function preloadSoldierTemplates(renderer = null) {
-  if (assetQualityTier === 'low') return;
+  if (isLowAssetTier()) return;
   const urls =
     assetQualityTier === 'high'
       ? [
@@ -160,7 +184,7 @@ export async function preloadSoldierTemplates(renderer = null) {
 }
 
 export function getCachedSoldierGltf(characterId) {
-  if (assetQualityTier === 'low') return null;
+  if (isLowAssetTier()) return null;
   return (
     gltfCache.get(`/assets/models/soldier_${characterId}.glb`) ||
     gltfCache.get('/assets/models/soldier.glb') ||
@@ -169,7 +193,7 @@ export function getCachedSoldierGltf(characterId) {
 }
 
 export async function loadSoldierGltf(characterId, renderer = null) {
-  if (assetQualityTier === 'low') return null;
+  if (isLowAssetTier()) return null;
   if (assetQualityTier === 'high') {
     const specific = await loadOptionalGltf(`/assets/models/soldier_${characterId}.glb`, renderer);
     if (specific) return specific;
@@ -178,6 +202,7 @@ export async function loadSoldierGltf(characterId, renderer = null) {
 }
 
 export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
+  if (assetQualityTier === 'ultra_low') return null;
   const gltf = await loadOptionalGltf(`/assets/models/weapons/${weaponId}.glb`, renderer);
   if (!gltf) return null;
   const root = SkeletonUtils.clone(gltf.scene);
@@ -216,6 +241,7 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
 }
 
 export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY = 1, maxAniso = 4) {
+  if (assetQualityTier === 'ultra_low') return;
   const texLoader = new THREE.TextureLoader();
   const tryLoad = (file, isColor, onLoaded) => {
     const url = `${folderUrl}/${file}`;
@@ -236,7 +262,7 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
   };
 
   tryLoad('color.jpg', true, (t) => { material.map = t; });
-  if (assetQualityTier !== 'low') {
+  if (!isLowAssetTier()) {
     tryLoad('normal.jpg', false, (t) => { material.normalMap = t; });
     tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
     tryLoad('ao.jpg', false, (t) => {
@@ -247,7 +273,7 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
 }
 
 export async function loadOptionalPropGltf(propName, targetSize, renderer = null) {
-  if (assetQualityTier === 'low') return null;
+  if (isLowAssetTier()) return null;
   const gltf = await loadOptionalGltf(`/assets/models/props/${propName}.glb`, renderer);
   if (!gltf) return null;
   const root = gltf.scene.clone(true);
