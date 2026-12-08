@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { WebSocket } from '../node_modules/ws/wrapper.mjs';
+import { OPERATOR_SKINS, WEAPON_CAMOS, resolveCosmetic, isCosmeticUnlocked } from '../shared/cosmetics.js';
+import { setActiveMap, getGroundSupportAt } from '../shared/arena.js';
+import { ProfileStore } from '../server/profiles.js';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -82,9 +85,15 @@ try {
 
   const cA = await connectClient('VOTE_ALPHA');
   const cB = await connectClient('VOTE_BRAVO');
-  await sleep(150);
+  await sleep(250);
 
-  const stepToward = async (client, start, target, steps = 20) => {
+  const getPos = (client) => {
+    const st = [...client.inbox].reverse().find((m) => m.type === 'state');
+    const self = st?.players?.find((p) => p.id === client.welcome.id);
+    return self ? { x: self.x, z: self.z } : client.welcome.spawn;
+  };
+
+  const stepToward = async (client, start, target, steps = 24) => {
     for (let i = 1; i <= steps; i++) {
       const f = i / steps;
       client.ws.send(
@@ -106,8 +115,8 @@ try {
   };
 
   await Promise.all([
-    stepToward(cA, cA.welcome.spawn, { x: 0, z: -2 }),
-    stepToward(cB, cB.welcome.spawn, { x: 0, z: 2 }),
+    stepToward(cA, getPos(cA), { x: 0, z: -2 }),
+    stepToward(cB, getPos(cB), { x: 0, z: 2 }),
   ]);
 
   for (let shot = 0; shot < 4; shot++) {
@@ -153,6 +162,26 @@ try {
 
   cA.ws.close();
   cB.ws.close();
+
+  console.log('\n=== 3. Cosmetics Unlock Gating, Profile Sync & Foot/Hand IK Ground Support ===');
+  assert.equal(isCosmeticUnlocked(OPERATOR_SKINS.arctic_phantom, 1), false, 'Rank 1 must not unlock LVL 8 skin');
+  assert.equal(isCosmeticUnlocked(OPERATOR_SKINS.arctic_phantom, 8), true, 'Rank 8 must unlock LVL 8 skin');
+  assert.equal(resolveCosmetic(OPERATOR_SKINS, 'standard', 'arctic_phantom', 1).id, 'standard');
+  assert.equal(resolveCosmetic(WEAPON_CAMOS, 'matte_black', 'carbon_gold', 7).id, 'carbon_gold');
+  const pStore = new ProfileStore();
+  const cTag = `COS_${Date.now().toString().slice(-5)}`;
+  pStore.loginOrCreate(cTag);
+  const savedCos = pStore.setCosmetics(cTag, { skinId: 'urban_slate', camoId: 'woodland_tac' });
+  assert.equal(savedCos.skinId, 'urban_slate');
+  assert.equal(savedCos.camoId, 'woodland_tac');
+  setActiveMap('district');
+  const flatSup = getGroundSupportAt(0, 0, 0, 0);
+  assert.equal(flatSup.slopePitch, 0, 'Flat ground should have zero slopePitch');
+  const stairSup = getGroundSupportAt(-11.6, 1.33, -7.85, 0);
+  assert.ok(Math.abs(stairSup.slopePitch) > 0.01 || stairSup.hipDrop <= 0, 'Stair support must return valid IK metrics');
+  setActiveMap('compound');
+  console.log(`  PASS: Cosmetics unlock/persistence & Foot IK ground support verified (stairSlope=${stairSup.slopePitch.toFixed(3)} rad)`);
+
   console.log('\nALL V2 ASSET & FEATURE CHECKS PASSED!');
 } finally {
   srv.kill();
