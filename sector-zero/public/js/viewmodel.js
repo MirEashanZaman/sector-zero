@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createGunmetalPBR, createTacticalFabricPBR } from './pbr-materials.js';
 import { loadOptionalWeaponGltf } from './asset-pipeline.js';
+import { OPERATOR_SKINS, WEAPON_CAMOS } from '/shared/cosmetics.js';
 
 function makeMuzzleFlashTexture() {
   const size = 128;
@@ -218,19 +219,51 @@ export function createViewmodelRig(camera) {
     pistol: { file: 'pistol', scale: [1, 1, 1] },
   };
   const weaponMixers = new Map();
-  for (const [k, m] of Object.entries(models)) {
-    m.visible = false;
-    pivot.add(m);
+  let currentCamo = WEAPON_CAMOS.matte_black;
+  const loadedWeaponRoots = [];
+
+  function applyCamoToObject(obj, camo) {
+    obj.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m || m === opticGlassMat || m === redDotMat || m === darkLensMat || m === gloveMat) continue;
+        if (m.color) m.color.set(camo.primary);
+        if (typeof m.metalness === 'number') m.metalness = camo.metalness;
+        if (typeof m.roughness === 'number') m.roughness = camo.roughness;
+      }
+    });
+  }
+
+  const requestedWeaponGltf = new Set();
+
+  function ensureWeaponGltfLoaded(k) {
+    if (requestedWeaponGltf.has(k) || !models[k]) return;
+    requestedWeaponGltf.add(k);
+    const m = models[k];
     const alias = weaponGltfAlias[k] || { file: k, scale: [1, 1, 1] };
     loadOptionalWeaponGltf(alias.file).then((loaded) => {
       if (!loaded) return;
       while (m.children.length > 0) m.remove(m.children[0]);
       loaded.root.scale.multiply(new THREE.Vector3(...alias.scale));
+      loaded.root.traverse((o) => {
+        if (o.isMesh && o.material) {
+          o.material = Array.isArray(o.material) ? o.material.map((x) => x.clone()) : o.material.clone();
+        }
+      });
+      applyCamoToObject(loaded.root, currentCamo);
       m.add(loaded.root);
+      loadedWeaponRoots.push(loaded.root);
       weaponMixers.set(k, loaded);
     });
   }
+
+  for (const m of Object.values(models)) {
+    m.visible = false;
+    pivot.add(m);
+  }
   pulse.visible = true;
+  ensureWeaponGltfLoaded('pulse');
 
   const flashTex = makeMuzzleFlashTexture();
   const flashMat = new THREE.SpriteMaterial({
@@ -270,15 +303,36 @@ export function createViewmodelRig(camera) {
   let swapTimer = 0;
 
   return {
+    setWeaponCamo(camoId) {
+      const camo = WEAPON_CAMOS[camoId] || WEAPON_CAMOS.matte_black;
+      currentCamo = camo;
+      receiverMat.color.set(camo.primary);
+      receiverMat.metalness = camo.metalness;
+      receiverMat.roughness = camo.roughness;
+      barrelMat.color.set(camo.secondary);
+      polymerMat.color.set(camo.secondary);
+      for (const r of loadedWeaponRoots) applyCamoToObject(r, camo);
+    },
+    setOperatorSkin(skinId) {
+      const skin = OPERATOR_SKINS[skinId] || OPERATOR_SKINS.standard;
+      const freshMat = createTacticalFabricPBR(skin.cloth, skin.camo, 4);
+      rightSleeve.material = freshMat;
+      leftSleeve.material = freshMat;
+    },
     setWeapon(id) {
       if (!models[id]) return;
       activeWeapon = id;
+      ensureWeaponGltfLoaded(id);
       for (const [k, m] of Object.entries(models)) {
         m.visible = k === id;
       }
       kickPitch = -0.34;
       swapTimer = 0.28;
       inspectTimer = 0;
+      const gripZ = id === 'pistol' ? -0.02 : id === 'smg' ? -0.15 : id === 'rail' || id === 'lmg' ? -0.27 : -0.22;
+      const gripX = id === 'pistol' ? 0.0 : -0.02;
+      leftGlove.position.set(gripX, -0.055, gripZ);
+      leftSleeve.position.set(-0.15 + (gripX + 0.02) * 0.6, -0.12, 0.02 + (gripZ + 0.22) * 0.5);
       flashSprite.position.z =
         id === 'rail'
           ? -0.88
