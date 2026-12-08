@@ -29,9 +29,11 @@ import {
   raycastArena,
   raycastPlayerHitbox,
   resolvePlayerCollisions,
+  getFloorHeightAt,
 } from '../shared/arena.js';
 import { CHARACTER_ORDER, getCharacter } from '../shared/characters.js';
 import { MAPS, MAP_ORDER } from '../shared/maps.js';
+import { OPERATOR_SKINS, WEAPON_CAMOS, resolveCosmetic } from '../shared/cosmetics.js';
 import { getBotDifficulty, normalizeBotDifficulty } from '../shared/bot-difficulty.js';
 import { decodeMovePacket, encodeReconcilePacket } from '../shared/net-protocol.js';
 import { ProfileStore } from './profiles.js';
@@ -206,7 +208,9 @@ const projectiles = [];
 const grenades = [];
 const smokeClouds = [];
 const radarPings = [];
+const supplyDrops = [];
 let nextGrenadeId = 1;
+let nextSupplyId = 1;
 const pickups = PICKUP_SPAWNS.map((p) => ({
   ...p,
   active: true,
@@ -426,6 +430,10 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     prevYawAt: Date.now(),
     uavReady: false,
     uavActiveUntil: 0,
+    supplyReady: false,
+    overdriveUntil: 0,
+    skinId: 'standard',
+    camoId: 'matte_black',
     respawnAt: 0,
     lastDamagedAt: 0,
     weapon: char.defaultWeapon || 'pulse',
@@ -562,7 +570,8 @@ function getRewoundPosition(target, rewindTime) {
 
 function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockbackVec = null) {
   if (!victim.alive || matchState.phase !== 'playing') return;
-  let dmg = Math.max(1, Math.round(amount));
+  const overdriveMult = attacker && (attacker.overdriveUntil || 0) > Date.now() ? 1.2 : 1.0;
+  let dmg = Math.max(1, Math.round(amount * overdriveMult));
   victim.lastDamagedAt = Date.now();
   const hadShield = victim.shield > 0;
 
@@ -591,6 +600,10 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
       if (attacker.streak > 0 && attacker.streak % 3 === 0) {
         attacker.uavReady = true;
         if (attacker.ws) send(attacker.ws, { type: 'uav_ready', streak: attacker.streak });
+      }
+      if (attacker.streak > 0 && attacker.streak % 5 === 0) {
+        attacker.supplyReady = true;
+        if (attacker.ws) send(attacker.ws, { type: 'supply_ready', streak: attacker.streak });
       }
       if (matchState.mode === 'tdm' && attacker.team) {
         matchState.teamScores[attacker.team] = (matchState.teamScores[attacker.team] || 0) + 1;
@@ -748,6 +761,7 @@ function resetMatch() {
   grenades.length = 0;
   smokeClouds.length = 0;
   radarPings.length = 0;
+  supplyDrops.length = 0;
   for (const z of domZones) {
     z.owner = null;
     z.progress = 0;
@@ -1362,6 +1376,9 @@ setInterval(() => {
     for (const sm of smokeClouds) {
       sm.expiresAt += dtMs;
     }
+    for (const sd of supplyDrops) {
+      sd.expiresAt += dtMs;
+    }
     return;
   }
 
@@ -1439,6 +1456,52 @@ setInterval(() => {
   for (const pk of pickups) {
     if (!pk.active && now >= pk.respawnAt) {
       pk.active = true;
+    }
+  }
+
+  for (let i = supplyDrops.length - 1; i >= 0; i--) {
+    const sd = supplyDrops[i];
+    if (now >= sd.expiresAt) {
+      supplyDrops.splice(i, 1);
+      continue;
+    }
+    if (sd.y > sd.landingY) {
+      sd.y = Math.max(sd.landingY, sd.y - 7.5 * dt);
+      continue;
+    }
+    let collector = null;
+    for (const p of players.values()) {
+      if (!p.alive || (p.roomCode || 'PUBLIC') !== sd.roomCode) continue;
+      if (Math.hypot(p.x - sd.x, p.y - sd.landingY, p.z - sd.z) <= 2.2) {
+        collector = p;
+        break;
+      }
+    }
+    if (collector) {
+      collector.hp = collector.maxHp;
+      collector.shield = collector.maxShield;
+      collector.overdriveUntil = now + 12000;
+      refillPlayerAmmo(collector);
+      collector.equip = {
+        frag: EQUIPMENT.frag.startCount,
+        smoke: EQUIPMENT.smoke.startCount,
+        flash: EQUIPMENT.flash.startCount,
+      };
+      if (collector.ws) {
+        send(collector.ws, {
+          type: 'supply_collected',
+          hp: collector.hp,
+          shield: collector.shield,
+          equip: collector.equip,
+          overdriveSec: 12,
+        });
+      }
+      broadcast(
+        { type: 'supply_event', kind: 'collected', by: collector.name, id: sd.id },
+        null,
+        sd.roomCode
+      );
+      supplyDrops.splice(i, 1);
     }
   }
 
@@ -1777,6 +1840,9 @@ setInterval(() => {
           name: p.name,
           color: p.color,
           characterId: p.characterId,
+          skinId: p.skinId || 'standard',
+          camoId: p.camoId || 'matte_black',
+          overdrive: (p.overdriveUntil || 0) > now,
           team: p.team,
           isBot: p.isBot,
           x: +p.x.toFixed(3),
@@ -1810,6 +1876,16 @@ setInterval(() => {
         z: +pr.z.toFixed(2),
       })),
       pickups: pickups.map((pk) => ({ id: pk.id, active: pk.active })),
+      supplyDrops: supplyDrops
+        .filter((sd) => sd.roomCode === rc)
+        .map((sd) => ({
+          id: sd.id,
+          x: +sd.x.toFixed(2),
+          y: +sd.y.toFixed(2),
+          landingY: +sd.landingY.toFixed(2),
+          z: +sd.z.toFixed(2),
+          landed: sd.y <= sd.landingY + 0.05,
+        })),
     });
   }
 }, TICK_MS);
@@ -1876,7 +1952,13 @@ wss.on('connection', (ws) => {
         player.name = msg.name.trim().slice(0, 16);
         const loginRes = profileStore.loginOrCreate(player.name);
         if (loginRes.ok && player.ws) {
-          send(player.ws, { type: 'profile_update', profile: loginRes.profile });
+          const lvl = loginRes.profile.level || 1;
+          const reqSkin = msg.skinId || loginRes.profile.skinId || 'standard';
+          const reqCamo = msg.camoId || loginRes.profile.camoId || 'matte_black';
+          player.skinId = resolveCosmetic(OPERATOR_SKINS, 'standard', reqSkin, lvl).id;
+          player.camoId = resolveCosmetic(WEAPON_CAMOS, 'matte_black', reqCamo, lvl).id;
+          const synced = profileStore.setCosmetics(player.name, { skinId: player.skinId, camoId: player.camoId }) || loginRes.profile;
+          send(player.ws, { type: 'profile_update', profile: synced });
         }
       }
       if (typeof msg.characterId === 'string') {
@@ -1944,6 +2026,41 @@ wss.on('connection', (ws) => {
           player.roomCode || 'PUBLIC'
         );
       }
+    } else if (msg.type === 'activate_supply_drop' && player.alive && matchState.phase === 'playing') {
+      if (player.supplyReady) {
+        player.supplyReady = false;
+        const limit = getArenaHalf() - 2.2;
+        const dropX = Math.max(-limit, Math.min(limit, player.x - Math.sin(player.yaw) * 3.0));
+        const dropZ = Math.max(-limit, Math.min(limit, player.z - Math.cos(player.yaw) * 3.0));
+        const landingY = getFloorHeightAt(dropX, dropZ, player.y + 4);
+        const sd = {
+          id: `sd_${nextSupplyId++}`,
+          roomCode: player.roomCode || 'PUBLIC',
+          ownerId: player.id,
+          x: dropX,
+          y: Math.max(18, landingY + 18),
+          landingY,
+          z: dropZ,
+          expiresAt: Date.now() + 45000,
+        };
+        supplyDrops.push(sd);
+        broadcast(
+          { type: 'supply_event', kind: 'called', by: player.name, id: sd.id, x: +sd.x.toFixed(2), landingY: +sd.landingY.toFixed(2), z: +sd.z.toFixed(2) },
+          null,
+          sd.roomCode
+        );
+      }
+    } else if (msg.type === 'set_cosmetics') {
+      const prof = profileStore.getPublic(player.name);
+      const lvl = prof ? prof.level : 1;
+      if (typeof msg.skinId === 'string') {
+        player.skinId = resolveCosmetic(OPERATOR_SKINS, 'standard', msg.skinId, lvl).id;
+      }
+      if (typeof msg.camoId === 'string') {
+        player.camoId = resolveCosmetic(WEAPON_CAMOS, 'matte_black', msg.camoId, lvl).id;
+      }
+      const updated = profileStore.setCosmetics(player.name, { skinId: player.skinId, camoId: player.camoId });
+      if (updated && player.ws) send(player.ws, { type: 'profile_update', profile: updated });
     } else if (msg.type === 'reload' && player.alive && matchState.phase === 'playing') {
       const baseWeapon = WEAPONS[msg.weapon] || WEAPONS[player.weapon] || WEAPONS.pulse;
       const weapon = applyAttachments(baseWeapon, player.attachments || {});
@@ -1965,7 +2082,8 @@ wss.on('connection', (ws) => {
       const nowMs = Date.now();
       const moveDt = Math.max(0.02, Math.min(0.6, (nowMs - (player.lastMoveAt || nowMs)) / 1000));
       const char = getCharacter(player.characterId);
-      const maxAllowedDist = (char.moveSpeed * 2.2 + 16) * moveDt + 2.5;
+      const overdriveSpeed = (player.overdriveUntil || 0) > nowMs ? 1.18 : 1.0;
+      const maxAllowedDist = (char.moveSpeed * 2.2 * overdriveSpeed + 16) * moveDt + 2.5;
       const movedDist = Math.hypot(nx - player.x, ny - player.y, nz - player.z);
       player.lastMoveAt = nowMs;
 
