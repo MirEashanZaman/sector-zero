@@ -31,6 +31,7 @@ import {
   resolvePlayerCollisions,
 } from '/shared/arena.js';
 import { CHARACTER_ORDER, getCharacter } from '/shared/characters.js';
+import { OPERATOR_SKINS, OPERATOR_SKIN_ORDER, WEAPON_CAMOS, WEAPON_CAMO_ORDER } from '/shared/cosmetics.js';
 import { buildArenaScene, createAvatarMesh } from './arena-view.js';
 import { createViewmodelRig } from './viewmodel.js';
 import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
@@ -48,17 +49,16 @@ import { TouchLayoutManager } from './touch-layout.js';
 import { MinimapRadar } from './minimap.js';
 
 const canvas = document.getElementById('game-canvas');
-const isLowEndMobile =
-  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') &&
-  ((navigator.deviceMemory || 4) <= 4 || (navigator.hardwareConcurrency || 4) <= 4);
+const isLowRamDevice =
+  (navigator.deviceMemory || 4) <= 4 || (navigator.hardwareConcurrency || 4) <= 4;
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: !isLowEndMobile,
-  powerPreference: 'high-performance',
+  antialias: !isLowRamDevice,
+  powerPreference: isLowRamDevice ? 'low-power' : 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isLowRamDevice ? 0.65 : 1.0));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.02;
@@ -198,9 +198,10 @@ const detectedTier = detectHardwareTier(renderer.getContext());
 let savedQuality = 'auto';
 try {
   const stored = localStorage.getItem('sz_quality_v1');
-  if (stored && ['auto', 'low', 'medium', 'high'].includes(stored)) savedQuality = stored;
+  if (stored && ['auto', 'ultra_low', 'low', 'medium', 'high'].includes(stored)) savedQuality = stored;
 } catch {}
 const initialEffectiveTier = savedQuality === 'auto' ? detectedTier : savedQuality;
+sound.setLowMemoryMode(initialEffectiveTier === 'ultra_low');
 
 let arenaView = buildArenaScene(scene, renderer, initialEffectiveTier);
 function ensureMapBuilt(mapId) {
@@ -268,6 +269,12 @@ function applyAutoLevel(level) {
   autoLevel = level;
   qualityCooldown = 3;
   const effective = settings.quality === 'auto' ? detectedTier : settings.quality;
+  if (effective === 'ultra_low') {
+    const ultraSteps = [0.5, 0.45, 0.41, 0.38];
+    setDynScale(ultraSteps[Math.min(3, level)]);
+    vfx.setQualityScale(level >= 2 ? 0.18 : 0.22);
+    return;
+  }
   if (effective === 'low') {
     const lowSteps = [0.65, 0.58, 0.52, 0.46];
     setDynScale(lowSteps[Math.min(3, level)]);
@@ -419,6 +426,17 @@ function syncPlayerProfile(callsign) {
         currentProfileChallenges = res.profile.challenges || [];
         hud.updateProfileStats(res.profile);
         hud.updateWeaponUnlocks(res.profile.level, WEAPON_UNLOCK_LEVELS);
+        hud.updateCosmeticUnlocks(res.profile.level || 1, OPERATOR_SKINS, OPERATOR_SKIN_ORDER, WEAPON_CAMOS, WEAPON_CAMO_ORDER);
+        if (res.profile.skinId && hud.el.skinSelect) {
+          selectedSkinId = res.profile.skinId;
+          hud.el.skinSelect.value = selectedSkinId;
+          viewmodel.setOperatorSkin(selectedSkinId);
+        }
+        if (res.profile.camoId && hud.el.camoSelect) {
+          selectedCamoId = res.profile.camoId;
+          hud.el.camoSelect.value = selectedCamoId;
+          viewmodel.setWeaponCamo(selectedCamoId);
+        }
         if (res.profile.hudLayout) {
           touchLayout.syncFromCloud(res.profile.hudLayout);
         }
@@ -515,6 +533,44 @@ let selfAvatar = null;
 const remoteAvatars = new Map();
 const projectileMeshes = new Map();
 const grenadeMeshes = new Map();
+const supplyDropMeshes = new Map();
+let supplyReadyState = false;
+let overdriveUntilMs = 0;
+let selectedSkinId = 'standard';
+let selectedCamoId = 'matte_black';
+try {
+  selectedSkinId = localStorage.getItem('sz_skin_v1') || 'standard';
+  selectedCamoId = localStorage.getItem('sz_camo_v1') || 'matte_black';
+} catch {}
+
+function buildSupplyCrateMesh() {
+  const g = new THREE.Group();
+  const crate = new THREE.Mesh(
+    new THREE.BoxGeometry(1.1, 0.8, 1.1),
+    new THREE.MeshStandardMaterial({ color: 0x4b5a3a, roughness: 0.7, metalness: 0.2 })
+  );
+  crate.position.y = 0.4;
+  crate.castShadow = true;
+  crate.receiveShadow = true;
+  const band = new THREE.Mesh(
+    new THREE.BoxGeometry(1.14, 0.12, 1.14),
+    new THREE.MeshStandardMaterial({ color: 0xd8a354, roughness: 0.5, metalness: 0.4 })
+  );
+  band.position.y = 0.4;
+  const beacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, 6, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xff4b2b, transparent: true, opacity: 0.35, depthWrite: false })
+  );
+  beacon.position.y = 3.6;
+  const chute = new THREE.Mesh(
+    new THREE.SphereGeometry(1.4, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x8a8f78, roughness: 0.9, side: THREE.DoubleSide })
+  );
+  chute.position.y = 3.0;
+  g.add(crate, band, beacon, chute);
+  g.userData = { beacon, chute };
+  return g;
+}
 let latestPickupStates = null;
 let latestStateMsg = null;
 let fragCookStart = 0;
@@ -933,6 +989,12 @@ window.addEventListener('keydown', (e) => {
       hud.setUavReady(false, true);
       wsSend({ type: 'activate_uav' });
     }
+  } else if (e.code === 'KeyJ') {
+    if (supplyReadyState && player.alive) {
+      supplyReadyState = false;
+      hud.setSupplyReady(false);
+      wsSend({ type: 'activate_supply_drop' });
+    }
   } else if (e.code === 'KeyY') {
     if (!player.reloading && !player.isAds) viewmodel.triggerInspect();
   } else if (e.code === 'KeyV') {
@@ -974,7 +1036,7 @@ function rebuildSelfAvatar() {
   if (selfAvatar) {
     scene.remove(selfAvatar.root);
   }
-  selfAvatar = createAvatarMesh(player.name, player.color, player.characterId);
+  selfAvatar = createAvatarMesh(player.name, player.color, player.characterId, selectedSkinId);
   selfAvatar.nameplate.visible = false;
   selfAvatar.hpBg.visible = false;
   selfAvatar.hpFill.visible = false;
@@ -1278,7 +1340,42 @@ function connectWS() {
       currentProfileChallenges = msg.profile.challenges || [];
       hud.updateProfileStats(msg.profile);
       hud.updateWeaponUnlocks(msg.profile.level, WEAPON_UNLOCK_LEVELS);
+      hud.updateCosmeticUnlocks(msg.profile.level || 1, OPERATOR_SKINS, OPERATOR_SKIN_ORDER, WEAPON_CAMOS, WEAPON_CAMO_ORDER);
+      if (msg.profile.skinId && msg.profile.skinId !== selectedSkinId) {
+        selectedSkinId = msg.profile.skinId;
+        if (hud.el.skinSelect) hud.el.skinSelect.value = selectedSkinId;
+        viewmodel.setOperatorSkin(selectedSkinId);
+        rebuildSelfAvatar();
+      }
+      if (msg.profile.camoId && msg.profile.camoId !== selectedCamoId) {
+        selectedCamoId = msg.profile.camoId;
+        if (hud.el.camoSelect) hud.el.camoSelect.value = selectedCamoId;
+        viewmodel.setWeaponCamo(selectedCamoId);
+      }
       if (msg.profile.hudLayout) touchLayout.syncFromCloud(msg.profile.hudLayout);
+    } else if (msg.type === 'supply_ready') {
+      supplyReadyState = true;
+      hud.setSupplyReady(true);
+      hud.showSubtitle('SUPPLY DROP READY — PRESS [J]', settings.subtitlesEnabled, 2600);
+    } else if (msg.type === 'supply_event') {
+      if (msg.kind === 'called') {
+        hud.showSubtitle(`SUPPLY DROP INBOUND (${msg.by || 'SQUAD'})`, settings.subtitlesEnabled, 2600);
+      } else if (msg.kind === 'collected') {
+        hud.showSubtitle(`SUPPLY CRATE SECURED BY ${msg.by || 'SQUAD'}`, settings.subtitlesEnabled, 2200);
+      }
+    } else if (msg.type === 'supply_collected') {
+      player.hp = msg.hp;
+      player.shield = msg.shield;
+      if (msg.equip) player.equip = { ...msg.equip };
+      for (const wid of WEAPON_ORDER) {
+        player.ammo[wid] = getActiveWeapon(wid).magSize;
+      }
+      overdriveUntilMs = performance.now() + (msg.overdriveSec || 12) * 1000;
+      hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
+      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
+      hud.updateTacticalStatus(player.prone ? 'prone' : player.crouching ? 'crouch' : 'stand', player.equip);
+      sound.playPickup('shield');
+      hud.showSubtitle(`OVERDRIVE ACTIVE — +20% DMG / +18% SPEED (${msg.overdriveSec || 12}s)`, settings.subtitlesEnabled, 3000);
     } else if (msg.type === 'uav_ready') {
       uavReadyState = true;
       hud.setUavReady(true, false);
@@ -1416,14 +1513,16 @@ function handleStateSnapshot(msg) {
 
     let entry = remoteAvatars.get(p.id);
     const charId = p.characterId || 'vanguard';
-    if (!entry || entry.characterId !== charId) {
+    const skinId = p.skinId || 'standard';
+    if (!entry || entry.characterId !== charId || entry.skinId !== skinId) {
       if (entry) scene.remove(entry.avatar.root);
-      const avatar = createAvatarMesh(p.name, p.color, charId);
+      const avatar = createAvatarMesh(p.name, p.color, charId, skinId);
       avatar.root.position.set(p.x, p.y, p.z);
       scene.add(avatar.root);
       entry = {
         avatar,
         characterId: charId,
+        skinId,
         name: p.name,
         team: p.team,
         curPos: new THREE.Vector3(p.x, p.y, p.z),
@@ -1445,6 +1544,7 @@ function handleStateSnapshot(msg) {
     entry.lean = p.lean || 0;
     entry.grounded = p.grounded !== false;
     entry.alive = p.alive;
+    entry.weapon = p.weapon || 'pulse';
     entry.avatar.root.visible = true;
     entry.avatar.nameplate.visible = p.alive;
     entry.avatar.hpBg.visible = p.alive;
@@ -1462,7 +1562,36 @@ function handleStateSnapshot(msg) {
   latestStateMsg = msg;
   if (msg.mode) player.mode = msg.mode;
   hud.setUavReady(uavReadyState, Boolean(msg.uavActive));
+  hud.setSupplyReady(supplyReadyState);
   hud.updateTeamScore(msg.mode, msg.teamScores);
+
+  const activeDrops = new Set();
+  for (const sd of msg.supplyDrops || []) {
+    activeDrops.add(sd.id);
+    let dm = supplyDropMeshes.get(sd.id);
+    if (!dm) {
+      dm = { mesh: buildSupplyCrateMesh(), targetY: sd.y };
+      dm.mesh.position.set(sd.x, sd.y, sd.z);
+      scene.add(dm.mesh);
+      supplyDropMeshes.set(sd.id, dm);
+    }
+    dm.mesh.position.x = sd.x;
+    dm.mesh.position.z = sd.z;
+    dm.targetY = sd.y;
+    dm.mesh.userData.chute.visible = !sd.landed;
+  }
+  for (const [id, dm] of supplyDropMeshes.entries()) {
+    if (!activeDrops.has(id)) {
+      scene.remove(dm.mesh);
+      dm.mesh.traverse((o) => {
+        if (o.isMesh) {
+          o.geometry.dispose();
+          o.material.dispose();
+        }
+      });
+      supplyDropMeshes.delete(id);
+    }
+  }
   hud.updateScoreboard(msg.players, player.id);
 
   const activeGrenades = new Set();
@@ -1611,7 +1740,25 @@ hud.el.btnPlay.addEventListener('click', () => {
   const botDifficulty = hud.el.botDifficultySelect?.value || 'medium';
   const mapId = hud.el.mapSelect?.value || 'compound';
   ensureMapBuilt(mapId);
-  wsSend({ type: 'join', name, botCount, botDifficulty, mapId, characterId: player.characterId, mode, roomCode, attachments: player.attachments });
+  selectedSkinId = hud.el.skinSelect?.value || selectedSkinId;
+  selectedCamoId = hud.el.camoSelect?.value || selectedCamoId;
+  viewmodel.setOperatorSkin(selectedSkinId);
+  viewmodel.setWeaponCamo(selectedCamoId);
+  supplyReadyState = false;
+  hud.setSupplyReady(false);
+  wsSend({
+    type: 'join',
+    name,
+    botCount,
+    botDifficulty,
+    mapId,
+    characterId: player.characterId,
+    mode,
+    roomCode,
+    attachments: player.attachments,
+    skinId: selectedSkinId,
+    camoId: selectedCamoId,
+  });
   syncPlayerProfile(name);
   switchWeapon(player.loadout.primary);
   hud.updateTacticalStatus('stand', player.equip);
@@ -1666,6 +1813,33 @@ hud.el.btnOpenLeaderboard?.addEventListener('click', () => {
 hud.el.btnCloseLeaderboard?.addEventListener('click', () => {
   sound.playUiClick();
   hud.popScreen();
+});
+
+hud.el.supplyPill?.addEventListener('click', () => {
+  if (supplyReadyState && player.alive) {
+    supplyReadyState = false;
+    hud.setSupplyReady(false);
+    wsSend({ type: 'activate_supply_drop' });
+  }
+});
+
+hud.el.skinSelect?.addEventListener('change', () => {
+  selectedSkinId = hud.el.skinSelect.value;
+  try {
+    localStorage.setItem('sz_skin_v1', selectedSkinId);
+  } catch {}
+  viewmodel.setOperatorSkin(selectedSkinId);
+  rebuildSelfAvatar();
+  wsSend({ type: 'set_cosmetics', skinId: selectedSkinId });
+});
+
+hud.el.camoSelect?.addEventListener('change', () => {
+  selectedCamoId = hud.el.camoSelect.value;
+  try {
+    localStorage.setItem('sz_camo_v1', selectedCamoId);
+  } catch {}
+  viewmodel.setWeaponCamo(selectedCamoId);
+  wsSend({ type: 'set_cosmetics', camoId: selectedCamoId });
 });
 
 hud.el.btnSkipKillcam?.addEventListener('click', () => {
@@ -2061,6 +2235,7 @@ renderer.setAnimationLoop(() => {
       if (player.prone) maxSpeed = charStats.moveSpeed * 0.36;
       else if (player.isAds) maxSpeed = charStats.moveSpeed * 0.62;
       else if (player.crouching) maxSpeed = charStats.moveSpeed * 0.56;
+      if (performance.now() < overdriveUntilMs) maxSpeed *= 1.15;
 
       if (len > 0) {
         moveX = (moveX / len) * maxSpeed;
@@ -2380,6 +2555,11 @@ renderer.setAnimationLoop(() => {
         alive: player.alive,
         grounded: player.grounded,
         pitch: player.pitch,
+        weaponId: player.weaponId,
+        x: player.x,
+        y: player.y,
+        z: player.z,
+        yaw: player.yaw,
       });
     }
   }
@@ -2430,14 +2610,29 @@ renderer.setAnimationLoop(() => {
       alive: entry.alive,
       grounded: entry.grounded,
       pitch: entry.targetPitch,
+      weaponId: entry.weapon || 'pulse',
+      x: entry.curPos.x,
+      y: entry.curPos.y,
+      z: entry.curPos.z,
+      yaw: entry.avatar.root.rotation.y,
     });
     entry.avatar.faceCamera(camera);
+  }
+
+  const dropLerp = 1 - Math.exp(-10 * dt);
+  for (const dm of supplyDropMeshes.values()) {
+    dm.mesh.position.y += (dm.targetY - dm.mesh.position.y) * dropLerp;
+    if (dm.mesh.userData.beacon) {
+      dm.mesh.userData.beacon.material.opacity = 0.22 + Math.sin(elapsed * 5.0) * 0.14;
+    }
   }
 
   arenaView.update(elapsed, dt, latestPickupStates);
   vfx.update(dt);
   minimapAccum += dt;
-  const minimapInterval = settings.quality === 'high' ? 0.033 : 0.05;
+  const effMinimapTier = settings.quality === 'auto' ? detectedTier : settings.quality;
+  const minimapInterval =
+    effMinimapTier === 'high' ? 0.033 : effMinimapTier === 'medium' ? 0.05 : effMinimapTier === 'low' ? 0.08 : 0.12;
   if (matchActive && latestStateMsg) {
     if (minimapAccum >= minimapInterval) {
       minimapAccum = 0;
