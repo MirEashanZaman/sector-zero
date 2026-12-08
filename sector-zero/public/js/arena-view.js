@@ -5,7 +5,8 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { getArenaHalf, getActiveMap, ARENA_BOXES, JUMP_PADS, PICKUP_SPAWNS } from '/shared/arena.js';
+import { getArenaHalf, getActiveMap, ARENA_BOXES, JUMP_PADS, PICKUP_SPAWNS, getGroundSupportAt } from '/shared/arena.js';
+import { OPERATOR_SKINS } from '/shared/cosmetics.js';
 import {
   createAtmosphericEnvironment,
   createChainLinkMaterial,
@@ -13,6 +14,7 @@ import {
   createGunmetalPBR,
   createPanelPBR,
   createTacticalFabricPBR,
+  setPbrQualityTier,
 } from './pbr-materials.js';
 import {
   setAssetQualityTier,
@@ -139,15 +141,17 @@ function mergeStaticGroupByMaterial(group) {
 }
 
 export function buildArenaScene(scene, renderer, tier = 'medium') {
-  const isLow = tier === 'low';
+  const isUltraLow = tier === 'ultra_low';
+  const isLow = tier === 'low' || isUltraLow;
   const arenaHalf = getArenaHalf();
   const activeMap = getActiveMap();
   const mapRoot = new THREE.Group();
   mapRoot.name = `map_root_${activeMap.id}`;
   scene.add(mapRoot);
 
+  setPbrQualityTier(tier);
   setAssetQualityTier(tier);
-  const maxAniso = isLow ? 2 : Math.min(tier === 'high' ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
+  const maxAniso = isUltraLow ? 1 : isLow ? 2 : Math.min(tier === 'high' ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
   if (!isLow) {
     getSharedGltfLoader(renderer);
     preloadSoldierTemplates(renderer);
@@ -742,16 +746,19 @@ const OPERATOR_CLIPS = buildOperatorAnimationClips();
 const SHARED_FABRIC = {};
 let sharedGunMat = null;
 
-function getKitMaterials(characterId) {
-  if (!SHARED_FABRIC[characterId]) {
+function getKitMaterials(characterId, skinId = 'standard') {
+  const key = `${characterId}_${skinId}`;
+  if (!SHARED_FABRIC[key]) {
     const palettes = {
       vanguard: { cloth: '#3c4538', camo: '#2c3329', vest: '#333830', helmet: '#2f342d' },
       spectre: { cloth: '#2b2e33', camo: '#1f2226', vest: '#24272b', helmet: '#202327' },
       titan: { cloth: '#4a4639', camo: '#363329', vest: '#3c3a32', helmet: '#34332d' },
       chrono: { cloth: '#615644', camo: '#494032', vest: '#4d4436', helmet: '#463f33' },
     };
-    const p = palettes[characterId] || palettes.vanguard;
-    SHARED_FABRIC[characterId] = {
+    const base = palettes[characterId] || palettes.vanguard;
+    const skin = skinId !== 'standard' && OPERATOR_SKINS[skinId] ? OPERATOR_SKINS[skinId] : null;
+    const p = skin || base;
+    SHARED_FABRIC[key] = {
       cloth: createTacticalFabricPBR(p.cloth, p.camo, 4),
       vest: createTacticalFabricPBR(p.vest, '#1f211e', 4),
       helmet: new THREE.MeshStandardMaterial({ color: p.helmet, roughness: 0.62, metalness: 0.14 }),
@@ -770,7 +777,61 @@ function getKitMaterials(characterId) {
   if (!sharedGunMat) {
     sharedGunMat = createGunmetalPBR('#1f2226', 4);
   }
-  return { ...SHARED_FABRIC[characterId], gun: sharedGunMat };
+  return { ...SHARED_FABRIC[key], gun: sharedGunMat };
+}
+
+function applySkinToRiggedRoot(rigRoot, skinId) {
+  const skin = OPERATOR_SKINS[skinId] || OPERATOR_SKINS.standard;
+  const tint = new THREE.Color(skin.tintHex || '#ffffff');
+  rigRoot.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    if (Array.isArray(o.material)) {
+      o.material = o.material.map((m) => {
+        const cl = m.clone();
+        if (cl.color) cl.color.multiply(tint);
+        return cl;
+      });
+    } else {
+      o.material = o.material.clone();
+      if (o.material.color) o.material.color.multiply(tint);
+    }
+  });
+}
+
+function applyRigFootAndHandIK(bones, { x = 0, y = 0, z = 0, yaw = 0, grounded = true, stance = 'stand', weaponId = 'pulse', crouching = false }) {
+  if (!bones) return;
+  const isStandOrCrouch = grounded && stance !== 'prone';
+  if (isStandOrCrouch) {
+    const sup = getGroundSupportAt(x, y, z, yaw);
+    if (bones.hips) bones.hips.position.y += sup.hipDrop;
+    if (bones.footL) bones.footL.rotation.x += -sup.slopePitch * 0.65;
+    if (bones.footR) bones.footR.rotation.x += -sup.slopePitch * 0.65;
+    if (bones.upperLegL && sup.footDeltaL > 0.02) {
+      bones.upperLegL.rotation.x -= sup.footDeltaL * 1.1;
+      if (bones.lowerLegL) bones.lowerLegL.rotation.x += sup.footDeltaL * 1.4;
+    }
+    if (bones.upperLegR && sup.footDeltaR > 0.02) {
+      bones.upperLegR.rotation.x -= sup.footDeltaR * 1.1;
+      if (bones.lowerLegR) bones.lowerLegR.rotation.x += sup.footDeltaR * 1.4;
+    }
+  }
+  if (!crouching && stance !== 'prone') {
+    const gripOffset =
+      weaponId === 'pistol'
+        ? { pitchL: -0.24, yawL: 0.28, elbowL: -0.22 }
+        : weaponId === 'smg'
+          ? { pitchL: -0.1, yawL: 0.16, elbowL: -0.14 }
+          : weaponId === 'rail' || weaponId === 'lmg'
+            ? { pitchL: 0.14, yawL: -0.08, elbowL: 0.12 }
+            : { pitchL: 0, yawL: 0, elbowL: 0 };
+    if (bones.upperArmL) {
+      bones.upperArmL.rotation.x += gripOffset.pitchL;
+      bones.upperArmL.rotation.y += gripOffset.yawL;
+    }
+    if (bones.lowerArmL) {
+      bones.lowerArmL.rotation.x += gripOffset.elbowL;
+    }
+  }
 }
 
 let sharedContactShadowMat = null;
@@ -795,7 +856,7 @@ function getContactShadowMaterial() {
   return sharedContactShadowMat;
 }
 
-export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
+export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinId = 'standard') {
   const root = new THREE.Group();
   const contactDisc = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), getContactShadowMaterial());
   contactDisc.rotation.x = -Math.PI / 2;
@@ -804,6 +865,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   const gltfTemplate = getCachedSoldierGltf(characterId);
   if (gltfTemplate) {
     const rigged = cloneNormalizedSoldier(gltfTemplate, 1.85);
+    applySkinToRiggedRoot(rigged.root, skinId);
     root.add(rigged.root);
 
     const nameplate = makeNameSprite(name);
@@ -838,6 +900,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
     return {
       root,
       characterId,
+      skinId,
       mixer: rigged.mixer,
       hpBg,
       hpFill,
@@ -848,7 +911,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
         hpFill.position.x = -(1 - ratio) * 0.33;
         hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
       },
-      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0 }) {
+      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0 }) {
         if (!alive) {
           if (ragdollT === 0) ragdollRoll = (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.2);
           ragdollT = Math.min(1, ragdollT + dt * 2.8);
@@ -891,6 +954,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
           if (rigged.bones.head) {
             rigged.bones.head.rotation.x += clampedPitch * 0.55 + hitFlinchX * 0.6;
           }
+          applyRigFootAndHandIK(rigged.bones, { x, y, z, yaw, grounded, stance, weaponId, crouching });
         }
       },
       triggerHitReact(dirX = 0, dirZ = -1) {
@@ -915,7 +979,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
 
   const bodyScaleW = isTitan ? 1.15 : isSpectre ? 0.92 : 1.0;
   const legScaleW = isTitan ? 1.12 : isSpectre ? 0.92 : 1.0;
-  const mat = getKitMaterials(characterId);
+  const mat = getKitMaterials(characterId, skinId);
 
   const pelvis = new THREE.Group();
   pelvis.name = 'Pelvis';
@@ -1184,6 +1248,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   const avatarObj = {
     root,
     characterId,
+    skinId,
     mixer,
     hpBg,
     hpFill,
@@ -1194,7 +1259,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
       hpFill.position.x = -(1 - ratio) * 0.33;
       hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
     },
-    updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0 }) {
+    updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0 }) {
       if (activeRig) {
         if (!alive) transitionRigLive('Death', 0.12);
         else if (!grounded) transitionRigLive('Jump', 0.12);
@@ -1216,6 +1281,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
           if (activeRig.bones.head) {
             activeRig.bones.head.rotation.x += clampedPitch * 0.55;
           }
+          applyRigFootAndHandIK(activeRig.bones, { x, y, z, yaw, grounded, stance, weaponId, crouching });
         }
         return;
       }
@@ -1231,6 +1297,13 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
       mixer.update(dt);
       torso.rotation.z = -lean * 0.22;
       head.rotation.x = Math.max(-0.55, Math.min(0.55, pitch || 0));
+      if (alive && grounded && stance !== 'prone') {
+        const sup = getGroundSupportAt(x, y, z, yaw);
+        pelvis.position.y += sup.hipDrop;
+        legL.rotation.x += -sup.slopePitch * 0.45;
+        legR.rotation.x += -sup.slopePitch * 0.45;
+        armL.position.z = weaponId === 'pistol' ? -0.1 : weaponId === 'rail' || weaponId === 'lmg' ? -0.22 : -0.16;
+      }
     },
     triggerFire() {
       if (!activeRig) return;
@@ -1247,6 +1320,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard') {
   loadSoldierGltf(characterId).then((gltf) => {
     if (!gltf) return;
     const rigged = cloneNormalizedSoldier(gltf, 1.85);
+    applySkinToRiggedRoot(rigged.root, skinId);
     root.remove(pelvis);
     root.add(rigged.root);
     activeRig = rigged;
