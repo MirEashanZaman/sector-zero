@@ -257,6 +257,36 @@ export function getSurfaceMaterialAt(x, y, z) {
   return 'concrete';
 }
 
+export function getFloorHeightAt(x, z, maxY = 10) {
+  let best = 0;
+  for (let i = 0; i < ARENA_BOXES.length; i++) {
+    const b = ARENA_BOXES[i];
+    if (b.max[1] > maxY) continue;
+    if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2]) {
+      if (b.max[1] > best) best = b.max[1];
+    }
+  }
+  return best;
+}
+
+export function getGroundSupportAt(x, y, z, yaw = 0) {
+  const step = 0.42;
+  const fx = -Math.sin(yaw) * step;
+  const fz = -Math.cos(yaw) * step;
+  const rx = Math.cos(yaw) * 0.24;
+  const rz = -Math.sin(yaw) * 0.24;
+  const ceiling = y + 0.9;
+  const hFwd = getFloorHeightAt(x + fx, z + fz, ceiling);
+  const hBack = getFloorHeightAt(x - fx, z - fz, ceiling);
+  const hLeft = getFloorHeightAt(x - rx, z - rz, ceiling);
+  const hRight = getFloorHeightAt(x + rx, z + rz, ceiling);
+  const slopePitch = Math.max(-0.48, Math.min(0.48, Math.atan2(hFwd - hBack, step * 2)));
+  const footDeltaL = Math.max(-0.28, Math.min(0.28, hLeft - y));
+  const footDeltaR = Math.max(-0.28, Math.min(0.28, hRight - y));
+  const hipDrop = Math.min(0, Math.min(footDeltaL, footDeltaR)) * 0.55;
+  return { slopePitch, footDeltaL, footDeltaR, hipDrop };
+}
+
 export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT) {
   let grounded = false;
 
