@@ -1680,6 +1680,12 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     let ragdollRoll = 0.22;
     let hitFlinchX = 0;
     let hitFlinchZ = 0;
+    let fireKick = 0;
+    let breathPhase = Math.random() * Math.PI * 2;
+    let wasGrounded = true;
+    let landCompress = 0;
+    let prevYaw = 0;
+    let turnBank = 0;
 
     function transitionRig(clipName, duration = 0.16) {
       const next = rigged.actions[clipName] || rigged.actions.Idle;
@@ -1724,7 +1730,19 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
             rigged.root.rotation.x = 0;
             rigged.root.rotation.z = 0;
           }
-          const targetY = stance === 'prone' ? -0.58 : crouching || stance === 'crouch' ? -0.28 : 0;
+          if (grounded && !wasGrounded) {
+            landCompress = 0.14;
+          }
+          wasGrounded = grounded;
+          landCompress *= Math.exp(-11 * dt);
+          breathPhase += dt * (speed > 2 ? 4.2 : 1.75);
+
+          const dyaw = Math.atan2(Math.sin(yaw - prevYaw), Math.cos(yaw - prevYaw));
+          prevYaw = yaw;
+          const targetBank = Math.max(-0.14, Math.min(0.14, (dyaw / Math.max(0.016, dt)) * 0.025));
+          turnBank += (targetBank - turnBank) * (1 - Math.exp(-10 * dt));
+
+          const targetY = (stance === 'prone' ? -0.58 : crouching || stance === 'crouch' ? -0.28 : 0) - landCompress;
           rigged.root.position.y += (targetY - rigged.root.position.y) * (1 - Math.exp(-12 * dt));
           const targetProneX = stance === 'prone' ? 1.25 : 0;
           rigged.root.rotation.x += (targetProneX - rigged.root.rotation.x) * (1 - Math.exp(-10 * dt));
@@ -1755,14 +1773,19 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
           const flinchDecay = Math.exp(-12 * dt);
           hitFlinchX *= flinchDecay;
           hitFlinchZ *= flinchDecay;
+          fireKick *= Math.exp(-16 * dt);
           const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
           const sprintLean = grounded && speed > 8.0 && !crouching ? 0.14 : 0;
+          const breathPitch = speed < 1.2 ? Math.sin(breathPhase) * 0.018 : 0;
           if (rigged.bones.spine) {
-            rigged.bones.spine.rotation.x += clampedPitch * 0.45 + hitFlinchX + sprintLean;
-            rigged.bones.spine.rotation.z += -lean * 0.25 + hitFlinchZ;
+            rigged.bones.spine.rotation.x += clampedPitch * 0.45 + hitFlinchX + sprintLean + breathPitch + landCompress * 0.85 - fireKick * 0.65;
+            rigged.bones.spine.rotation.z += -lean * 0.25 + hitFlinchZ + turnBank;
+          }
+          if (rigged.bones.upperArmR && fireKick > 0.002) {
+            rigged.bones.upperArmR.rotation.x -= fireKick * 1.1;
           }
           if (rigged.bones.head) {
-            rigged.bones.head.rotation.x += clampedPitch * 0.55 + hitFlinchX * 0.6;
+            rigged.bones.head.rotation.x += clampedPitch * 0.55 + hitFlinchX * 0.6 - fireKick * 0.35;
           }
           if (!isDistant) {
             applyRigFootAndHandIK(rigged.bones, { x, y, z, yaw, grounded, stance, weaponId, crouching });
@@ -1774,6 +1797,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
         hitFlinchZ = Math.max(-0.35, Math.min(0.35, -dirX * 0.24));
       },
       triggerFire() {
+        fireKick = Math.min(0.18, fireKick + 0.11);
         const fireAct = rigged.actions.FireUpper || rigged.actions.Fire;
         if (!fireAct) return;
         fireAct.reset().setEffectiveWeight(1).play();
