@@ -126,7 +126,7 @@ export function createUpperBodyClip(clip) {
   return new THREE.AnimationClip(`${clip.name}_UpperBody`, clip.duration, maskedTracks);
 }
 
-export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
+export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips = null) {
   const root = skeletonUtilsMod ? skeletonUtilsMod.clone(gltf.scene) : gltf.scene.clone(true);
   root.traverse((o) => {
     if (o.isMesh) {
@@ -154,7 +154,11 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
   root.position.y -= boxAfter.min.y;
 
   const mixer = new THREE.AnimationMixer(root);
-  const clipMap = mapMocapClips(gltf.animations || []);
+  const rawClips =
+    Array.isArray(fallbackClips) && fallbackClips.length > 0
+      ? fallbackClips
+      : gltf.animations || [];
+  const clipMap = mapMocapClips(rawClips);
   const actions = {};
   for (const [key, clip] of Object.entries(clipMap)) {
     if (!clip) continue;
@@ -177,19 +181,39 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
   return { root, mixer, actions, bones };
 }
 
+const FEMALE_CLASSES = new Set(['spectre', 'chrono']);
+
 export async function preloadSoldierTemplates(renderer = null) {
   if (assetQualityTier === 'ultra_low') return;
-  await loadOptionalGltf('/assets/models/soldier.glb', renderer);
+  const male = await loadOptionalGltf('/assets/models/soldier.glb', renderer);
+  const female = await loadOptionalGltf('/assets/models/soldier_female.glb', renderer);
+  if (female && male && male.animations?.length) {
+    female.animations = male.animations;
+  }
 }
 
-export function getCachedSoldierGltf() {
+export function getCachedSoldierGltf(characterId) {
   if (assetQualityTier === 'ultra_low') return null;
+  if (FEMALE_CLASSES.has(characterId)) {
+    const f = gltfCache.get('/assets/models/soldier_female.glb');
+    const m = gltfCache.get('/assets/models/soldier.glb');
+    if (f && m && m.animations?.length) f.animations = m.animations;
+    if (f) return f;
+  }
   return gltfCache.get('/assets/models/soldier.glb') || null;
 }
 
 export async function loadSoldierGltf(characterId, renderer = null) {
   if (assetQualityTier === 'ultra_low') return null;
-  return loadOptionalGltf('/assets/models/soldier.glb', renderer);
+  const male = await loadOptionalGltf('/assets/models/soldier.glb', renderer);
+  if (FEMALE_CLASSES.has(characterId)) {
+    const female = await loadOptionalGltf('/assets/models/soldier_female.glb', renderer);
+    if (female) {
+      if (male && male.animations?.length) female.animations = male.animations;
+      return female;
+    }
+  }
+  return male;
 }
 
 export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
