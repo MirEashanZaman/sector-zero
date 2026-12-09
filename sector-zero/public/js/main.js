@@ -31,7 +31,12 @@ import { createViewmodelRig } from './viewmodel.js';
 import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
 import { HUDController } from './hud.js';
 import { sound } from './audio.js';
-import { QUALITY_BUDGETS } from '/shared/device-tiers.js';
+import {
+  QUALITY_BUDGETS,
+  resolveEffectiveQuality,
+  shouldWarnManualOverride,
+  shouldRebuildArenaForTierChange,
+} from '/shared/device-tiers.js';
 import { encodeMovePacket, decodeReconcilePacket } from '/shared/net-protocol.js';
 import { WEAPON_UNLOCK_LEVELS } from '/shared/weapons.js';
 import {
@@ -225,19 +230,25 @@ try {
   const stored = localStorage.getItem('sz_quality_v1');
   if (stored && ['auto', 'ultra_low', 'low', 'medium', 'high', 'ultra', 'cinematic'].includes(stored)) savedQuality = stored;
 } catch {}
-const initialEffectiveTier = savedQuality === 'auto' ? detectedTier : savedQuality;
+const initialEffectiveTier = resolveEffectiveQuality(savedQuality, detectedTier);
+let activeArenaTier = initialEffectiveTier;
 sound.setLowMemoryMode(initialEffectiveTier === 'ultra_low');
 
 let arenaView = buildArenaScene(scene, renderer, initialEffectiveTier);
 const brokenDestructibles = new Set();
-function ensureMapBuilt(mapId) {
-  if (!mapId || mapId === getActiveMapId()) return;
+function rebuildArenaForCurrentMap(tierOverride = null) {
+  const eff = tierOverride || resolveEffectiveQuality(settings.quality, detectedTier);
   arenaView.dispose?.();
   vfx.clearTransient?.();
+  activeArenaTier = eff;
+  arenaView = buildArenaScene(scene, renderer, eff);
+  arenaView.syncBrokenDestructibles?.(Array.from(brokenDestructibles));
+}
+function ensureMapBuilt(mapId) {
+  if (!mapId || mapId === getActiveMapId()) return;
   brokenDestructibles.clear();
   setActiveMap(mapId);
-  const eff = settings.quality === 'auto' ? detectedTier : settings.quality;
-  arenaView = buildArenaScene(scene, renderer, eff);
+  rebuildArenaForCurrentMap();
   sound.setRainAmbience(mapId === 'district' || mapId === 'killhouse');
   applyQualityPreset(settings.quality);
 }
@@ -260,14 +271,18 @@ const settings = {
 
 function applyQualityPreset(level) {
   settings.quality = level;
-  const effective = level === 'auto' ? detectedTier : level;
+  const effective = resolveEffectiveQuality(level, detectedTier);
+  if (shouldRebuildArenaForTierChange(activeArenaTier, effective)) {
+    rebuildArenaForCurrentMap(effective);
+  }
   const budget = QUALITY_BUDGETS[effective] || QUALITY_BUDGETS.medium;
+  const maxGpuTex = renderer.capabilities.maxTextureSize || 2048;
   dynScaleMax = Math.min(window.devicePixelRatio, budget.pixelRatioMax);
   dynScaleMin = budget.pixelRatioMin;
   dynScale = Math.min(window.devicePixelRatio, budget.pixelRatioDefault);
   renderer.setPixelRatio(dynScale);
   renderer.shadowMap.enabled = budget.shadows;
-  if (budget.shadows) arenaView.setShadowMapSize(budget.shadowMapSize);
+  if (budget.shadows) arenaView.setShadowMapSize(Math.min(maxGpuTex, budget.shadowMapSize));
   arenaView.setShadowEnabled(budget.shadows);
   arenaView.setIblEnabled(budget.ibl);
   arenaView.setDustVisible(budget.dust);
@@ -361,14 +376,31 @@ function setDynScale(next) {
   resizePostFx();
 }
 
-window.__szQuality = () => ({
-  displayHz,
-  autoLevel,
-  dynScale,
-  fps: Math.round(lastFps),
-  quality: settings.quality,
-  detectedTier,
-});
+window.__szQuality = () => {
+  const gl = renderer.getContext();
+  let gpuRenderer = 'unknown';
+  try {
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    if (ext) gpuRenderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || 'unknown');
+  } catch {}
+  const effectiveTier = resolveEffectiveQuality(settings.quality, detectedTier);
+  const propStats = arenaView.getLoadedPropStats ? arenaView.getLoadedPropStats() : { tier: activeArenaTier, propInstances: 0, loadedPropNames: [] };
+  return {
+    displayHz,
+    autoLevel,
+    dynScale,
+    fps: Math.round(lastFps),
+    quality: settings.quality,
+    detectedTier,
+    effectiveTier,
+    gpuRenderer,
+    drawCalls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    ...propStats,
+  };
+};
 
 const inputManager = new InputManager();
 const touchLayout = new TouchLayoutManager();
@@ -2128,6 +2160,10 @@ hud.el.qualitySelect?.addEventListener('change', () => {
     localStorage.setItem('sz_quality_v1', val);
   } catch {}
   applyQualityPreset(val);
+  if (shouldWarnManualOverride(val, detectedTier)) {
+    hud.showSubtitle(`WARNING: ${val.toUpperCase()} exceeds detected ${detectedTier.toUpperCase()} GPU — lower Quality if FPS drops`, true);
+    setTimeout(() => hud.showSubtitle('', false), 4500);
+  }
 });
 
 hud.el.bombBanner?.addEventListener('pointerdown', (e) => {
