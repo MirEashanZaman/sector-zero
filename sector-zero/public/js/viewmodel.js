@@ -36,9 +36,30 @@ function makeMuzzleFlashTexture() {
   return tex;
 }
 
+function makeMuzzleSmokeTexture() {
+  const size = 96;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(48, 48, 4, 48, 48, 44);
+  g.addColorStop(0.0, 'rgba(210, 206, 198, 0.48)');
+  g.addColorStop(0.5, 'rgba(150, 146, 140, 0.22)');
+  g.addColorStop(1.0, 'rgba(90, 88, 84, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createViewmodelRig(camera) {
   const pivot = new THREE.Group();
   camera.add(pivot);
+
+  const vmRimLight = new THREE.PointLight(0xfff0dc, 0.52, 2.4, 1.8);
+  vmRimLight.position.set(-0.22, 0.26, -0.18);
+  camera.add(vmRimLight);
 
   const receiverMat = createGunmetalPBR('#1f2226', 4);
   const barrelMat = createGunmetalPBR('#2c3035', 4);
@@ -117,8 +138,10 @@ export function createViewmodelRig(camera) {
   pHoloHoodT.position.set(0, 0.124, -0.06);
   const pHoloGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.034, 0.034), opticGlassMat);
   pHoloGlass.position.set(0, 0.102, -0.06);
-  const pHoloDot = new THREE.Mesh(new THREE.CircleGeometry(0.0022, 10), redDotMat);
+  const pHoloDot = new THREE.Mesh(new THREE.CircleGeometry(0.0018, 10), redDotMat);
   pHoloDot.position.set(0, 0.102, -0.058);
+  const pHoloRing = new THREE.Mesh(new THREE.RingGeometry(0.0075, 0.0092, 18), redDotMat);
+  pHoloRing.position.set(0, 0.102, -0.058);
 
   pulse.add(
     pLower,
@@ -137,7 +160,8 @@ export function createViewmodelRig(camera) {
     pHoloHoodR,
     pHoloHoodT,
     pHoloGlass,
-    pHoloDot
+    pHoloDot,
+    pHoloRing
   );
 
   const rail = new THREE.Group();
@@ -223,14 +247,16 @@ export function createViewmodelRig(camera) {
   const loadedWeaponRoots = [];
 
   function applyCamoToObject(obj, camo) {
+    const isDefault = !camo || camo.id === 'matte_black';
     obj.traverse((o) => {
       if (!o.isMesh || !o.material) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m || m === opticGlassMat || m === redDotMat || m === darkLensMat || m === gloveMat) continue;
-        if (m.color) m.color.set(camo.primary);
-        if (typeof m.metalness === 'number') m.metalness = camo.metalness;
-        if (typeof m.roughness === 'number') m.roughness = camo.roughness;
+        if (!isDefault && m.color) m.color.set(camo.primary);
+        if (typeof m.metalness === 'number') m.metalness = isDefault ? Math.max(0.55, m.metalness) : camo.metalness;
+        if (typeof m.roughness === 'number') m.roughness = isDefault ? Math.min(0.42, Math.max(0.22, m.roughness)) : camo.roughness;
+        if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 1.25;
       }
     });
   }
@@ -279,6 +305,18 @@ export function createViewmodelRig(camera) {
   flashSprite.scale.set(0.32, 0.32, 1);
   pivot.add(flashSprite);
 
+  const muzzleSmokeMat = new THREE.SpriteMaterial({
+    map: makeMuzzleSmokeTexture(),
+    color: 0xd8d4cc,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const muzzleSmokeSprite = new THREE.Sprite(muzzleSmokeMat);
+  muzzleSmokeSprite.position.set(0, 0.04, -0.76);
+  muzzleSmokeSprite.scale.set(0.18, 0.18, 1);
+  pivot.add(muzzleSmokeSprite);
+
   const muzzleLight = new THREE.PointLight(0xffcf8a, 0, 9, 2.0);
   muzzleLight.position.set(0, 0.04, -0.75);
   pivot.add(muzzleLight);
@@ -292,6 +330,7 @@ export function createViewmodelRig(camera) {
   let kickPitch = 0;
   let boltKick = 0;
   let flashTimer = 0;
+  let smokeTimer = 0;
   let bobPhase = 0;
   let breathPhase = 0;
   let adsBlend = 0;
@@ -380,8 +419,11 @@ export function createViewmodelRig(camera) {
       if (activeWeapon === 'plasma') {
         plDrum.rotation.y += Math.PI / 3;
       }
-      flashMat.color.setHex(colorHex || 0xffe4b8);
+      flashMat.color.setHex(0xffe6ba);
       flashTimer = 0.048;
+      smokeTimer = 0.42;
+      muzzleSmokeSprite.position.set(0, 0.04, flashSprite.position.z);
+      muzzleSmokeMat.rotation = Math.random() * Math.PI * 2;
       flashMat.rotation = Math.random() * Math.PI * 2;
       muzzleLight.intensity = activeWeapon === 'pulse' || activeWeapon === 'smg' ? 7.5 : 13.0;
     },
@@ -506,6 +548,16 @@ export function createViewmodelRig(camera) {
       } else {
         flashMat.opacity = 0;
         muzzleLight.intensity = 0;
+      }
+      if (smokeTimer > 0) {
+        smokeTimer = Math.max(0, smokeTimer - dt);
+        const sf = smokeTimer / 0.42;
+        muzzleSmokeMat.opacity = sf * 0.38;
+        const ss = 0.14 + (1 - sf) * 0.24;
+        muzzleSmokeSprite.scale.set(ss, ss, 1);
+        muzzleSmokeSprite.position.y += dt * 0.22;
+      } else {
+        muzzleSmokeMat.opacity = 0;
       }
     },
   };
