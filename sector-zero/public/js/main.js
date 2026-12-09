@@ -207,6 +207,7 @@ let arenaView = buildArenaScene(scene, renderer, initialEffectiveTier);
 function ensureMapBuilt(mapId) {
   if (!mapId || mapId === getActiveMapId()) return;
   arenaView.dispose?.();
+  vfx.clearTransient?.();
   setActiveMap(mapId);
   const eff = settings.quality === 'auto' ? detectedTier : settings.quality;
   arenaView = buildArenaScene(scene, renderer, eff);
@@ -1415,7 +1416,7 @@ function connectWS() {
         hud.showSubtitle('BOMB DEFUSED', settings.subtitlesEnabled, 2500);
       }
     } else if (msg.type === 'flashed') {
-      hud.triggerFlashblind(msg.intensity || 0.9, msg.duration || 2.4);
+      hud.triggerFlashblind(msg.intensity || 0.9, msg.duration || 2.4, settings.reduceFlashing);
       sound.playFlashbang(msg.intensity || 0.9);
       shake.add(0.45);
     } else if (msg.type === 'respawn') {
@@ -2080,12 +2081,11 @@ function fireCurrentWeapon(shotIndex) {
     origin = [player.x, player.y + player.eyeHeight, player.z];
   } else {
     const camPos = camera.position;
-    const camDir = new THREE.Vector3();
-    camera.getWorldDirection(camDir);
-    const hit = raycastArena(camPos.x, camPos.y, camPos.z, camDir.x, camDir.y, camDir.z, w.range);
+    camera.getWorldDirection(_camFwd);
+    const hit = raycastArena(camPos.x, camPos.y, camPos.z, _camFwd.x, _camFwd.y, _camFwd.z, w.range);
     const aimPt = hit
       ? hit.point
-      : [camPos.x + camDir.x * w.range, camPos.y + camDir.y * w.range, camPos.z + camDir.z * w.range];
+      : [camPos.x + _camFwd.x * w.range, camPos.y + _camFwd.y * w.range, camPos.z + _camFwd.z * w.range];
     origin = [player.x, player.y + player.eyeHeight - 0.12, player.z];
     const tx = aimPt[0] - origin[0];
     const ty = aimPt[1] - origin[1];
@@ -2444,7 +2444,8 @@ renderer.setAnimationLoop(() => {
       const backX = Math.sin(kyaw);
       const backZ = Math.cos(kyaw);
       const desiredDist = 2.6;
-      const occ = raycastArena(kx, pivotY, kz, backX, 0.25, backZ, desiredDist);
+      const kcLen = Math.hypot(backX, 0.25, backZ) || 1;
+      const occ = raycastArena(kx, pivotY, kz, backX / kcLen, 0.25 / kcLen, backZ / kcLen, desiredDist);
       const dist = occ ? Math.max(0.55, occ.distance - 0.35) : desiredDist;
       spectateCamGoal.set(kx + backX * dist, Math.max(0.5, pivotY + 0.45), kz + backZ * dist);
       if (!spectateCamReady) {
@@ -2480,7 +2481,8 @@ renderer.setAnimationLoop(() => {
       const pz = targetEntry.curPos.z;
       const bx = Math.sin(tyaw);
       const bz = Math.cos(tyaw);
-      const occ = raycastArena(px, py, pz, bx, 0.2, bz, 4.0);
+      const spLen = Math.hypot(bx, 0.2, bz) || 1;
+      const occ = raycastArena(px, py, pz, bx / spLen, 0.2 / spLen, bz / spLen, 4.0);
       const dist = occ ? Math.max(0.65, occ.distance - 0.35) : 4.0;
       spectateCamGoal.set(px + bx * dist, Math.max(0.5, py + 0.55), pz + bz * dist);
       if (!spectateCamReady) {
