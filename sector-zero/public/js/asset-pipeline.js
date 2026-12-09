@@ -132,6 +132,14 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (typeof m.roughness === 'number') m.roughness = Math.max(0.56, m.roughness);
+          if (typeof m.metalness === 'number') m.metalness = Math.min(0.45, m.metalness);
+          if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 1.1;
+        }
+      }
     }
   });
 
@@ -301,6 +309,14 @@ export async function loadOptionalPropGltf(propName, targetSize, renderer = null
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (typeof m.roughness === 'number') m.roughness = Math.max(0.56, m.roughness);
+          if (typeof m.metalness === 'number') m.metalness = Math.min(0.45, m.metalness);
+          if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 1.1;
+        }
+      }
     }
   });
   const box = new THREE.Box3().setFromObject(root);
