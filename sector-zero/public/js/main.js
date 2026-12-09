@@ -890,8 +890,8 @@ document.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mousedown', (e) => {
-  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
-    const mapChoice = ['compound', 'district', 'outpost', 'aiub'][Number(e.code.slice(-1)) - 1];
+  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
+    const mapChoice = ['compound', 'district', 'outpost', 'aiub', 'killhouse'][Number(e.code.slice(-1)) - 1];
     if (mapChoice) {
       myMapVote = mapChoice;
       hud.renderMapVotes(null, null, myMapVote);
@@ -957,8 +957,8 @@ window.addEventListener('keydown', (e) => {
   }
   keys.add(e.code);
 
-  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
-    const mapChoice = ['compound', 'district', 'outpost', 'aiub'][Number(e.code.slice(-1)) - 1];
+  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
+    const mapChoice = ['compound', 'district', 'outpost', 'aiub', 'killhouse'][Number(e.code.slice(-1)) - 1];
     if (mapChoice) {
       myMapVote = mapChoice;
       hud.renderMapVotes(null, null, myMapVote);
