@@ -83,18 +83,88 @@ export function createViewmodelRig(camera) {
     clearcoat: 1.0,
   });
 
-  const handGroup = new THREE.Group();
-  const rightSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.28, 6, 10), sleeveMat);
-  rightSleeve.rotation.set(Math.PI / 2 - 0.22, 0, -0.14);
-  rightSleeve.position.set(0.04, -0.11, 0.24);
-  const rightGlove = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.075, 0.095), gloveMat);
-  rightGlove.position.set(0.005, -0.065, 0.045);
+  const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.42, metalness: 0.58 });
+  const fingerTipMat = new THREE.MeshStandardMaterial({ color: 0x2e2c28, roughness: 0.92, metalness: 0.04 });
+  const watchDialMat = new THREE.MeshStandardMaterial({
+    color: 0x0c1412,
+    emissive: 0x24e070,
+    emissiveIntensity: 0.9,
+    roughness: 0.15,
+    metalness: 0.4,
+  });
 
-  const leftSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.3, 6, 10), sleeveMat);
+  function makeTacticalHand(isRight) {
+    const h = new THREE.Group();
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.036, 0.076), gloveMat);
+    h.add(palm);
+
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.036, 10), knuckleMat);
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.set(0, -0.004, 0.052);
+    h.add(cuff);
+
+    const knuckleGuard = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.014, 0.022), knuckleMat);
+    knuckleGuard.position.set(0, 0.02, -0.028);
+    h.add(knuckleGuard);
+
+    const fingerOffsets = [-0.021, -0.007, 0.007, 0.021];
+    const fingerLens = [0.034, 0.038, 0.036, 0.029];
+    for (let i = 0; i < 4; i++) {
+      const fx = isRight ? fingerOffsets[i] : -fingerOffsets[i];
+      const isTriggerFinger = isRight && i === 0;
+      const fRoot = new THREE.Group();
+      fRoot.position.set(fx, 0.006, -0.038);
+      fRoot.rotation.x = isTriggerFinger ? -0.35 : -1.05;
+
+      const seg1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.0072, fingerLens[i] * 0.55, 4, 8), gloveMat);
+      seg1.rotation.x = Math.PI / 2;
+      seg1.position.set(0, 0, -fingerLens[i] * 0.35);
+      fRoot.add(seg1);
+
+      const seg2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.0064, fingerLens[i] * 0.45, 4, 8), fingerTipMat);
+      seg2.rotation.x = isTriggerFinger ? Math.PI / 2 - 0.55 : Math.PI / 2 - 0.95;
+      seg2.position.set(0, isTriggerFinger ? -0.008 : -0.015, -fingerLens[i] * 0.85);
+      fRoot.add(seg2);
+      h.add(fRoot);
+    }
+
+    const thumbRoot = new THREE.Group();
+    thumbRoot.position.set(isRight ? -0.032 : 0.032, 0.004, -0.006);
+    thumbRoot.rotation.set(-0.35, isRight ? 0.65 : -0.65, isRight ? -0.3 : 0.3);
+    const thumbSeg1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.0082, 0.022, 4, 8), gloveMat);
+    thumbSeg1.rotation.x = Math.PI / 2;
+    thumbSeg1.position.set(0, 0, -0.016);
+    const thumbSeg2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.0072, 0.018, 4, 8), fingerTipMat);
+    thumbSeg2.rotation.x = Math.PI / 2 - 0.45;
+    thumbSeg2.position.set(0, -0.006, -0.036);
+    thumbRoot.add(thumbSeg1, thumbSeg2);
+    h.add(thumbRoot);
+
+    if (!isRight) {
+      const watchBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.009, 12), knuckleMat);
+      watchBezel.position.set(0.006, 0.034, 0.056);
+      const watchFace = new THREE.Mesh(new THREE.CircleGeometry(0.013, 12), watchDialMat);
+      watchFace.rotation.x = -Math.PI / 2;
+      watchFace.position.set(0.006, 0.039, 0.056);
+      h.add(watchBezel, watchFace);
+    }
+    return h;
+  }
+
+  const handGroup = new THREE.Group();
+  const rightSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.28, 6, 10), sleeveMat);
+  rightSleeve.rotation.set(Math.PI / 2 - 0.22, 0, -0.14);
+  rightSleeve.position.set(0.042, -0.11, 0.24);
+  const rightGlove = makeTacticalHand(true);
+  rightGlove.position.set(0.016, -0.068, 0.052);
+  rightGlove.rotation.set(-0.18, 0.08, -0.22);
+
+  const leftSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.3, 6, 10), sleeveMat);
   leftSleeve.rotation.set(Math.PI / 2 - 0.12, 0.42, 0.28);
-  leftSleeve.position.set(-0.15, -0.12, 0.02);
-  const leftGlove = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.065, 0.095), gloveMat);
-  leftGlove.position.set(-0.02, -0.055, -0.22);
+  leftSleeve.position.set(-0.145, -0.118, 0.02);
+  const leftGlove = makeTacticalHand(false);
+  leftGlove.position.set(-0.024, -0.048, -0.225);
+  leftGlove.rotation.set(0.22, -0.42, 0.58);
 
   handGroup.add(rightSleeve, rightGlove, leftSleeve, leftGlove);
   pivot.add(handGroup);
