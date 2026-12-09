@@ -30,7 +30,7 @@ class SoundEngine {
   }
 
   _preloadOptionalSamples() {
-    if (this._samplesRequested || !this.ctx) return;
+    if (this._samplesRequested || !this.ctx || this.lowMemory) return;
     this._samplesRequested = true;
     const probe = typeof document !== 'undefined' ? document.createElement('audio') : null;
     const canOgg = !probe || !probe.canPlayType || probe.canPlayType('audio/ogg; codecs="vorbis"') !== '';
