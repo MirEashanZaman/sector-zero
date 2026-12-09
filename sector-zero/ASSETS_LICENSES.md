@@ -59,3 +59,10 @@ Add every CC-BY or royalty-free asset as you drop files in:
 | `public/assets/models/props/barrel.glb` | Poly Haven (`barrel_03`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/barrel_03 | CC0 | 2026-12-09 |
 | `public/assets/models/props/military_crate.glb` | Poly Haven (`wooden_military_crate`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/wooden_military_crate | CC0 | 2026-12-09 |
 | `public/assets/models/props/generator.glb` | Poly Haven (`portable_generator`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/portable_generator | CC0 | 2026-12-09 |
+| `public/assets/models/props/desk.glb` | Poly Haven (`SchoolDesk_01`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/SchoolDesk_01 | CC0 | 2026-12-09 |
+| `public/assets/models/props/shelf.glb` | Poly Haven (`Shelf_01`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/Shelf_01 | CC0 | 2026-12-09 |
+| `public/assets/models/props/pipes.glb` | Poly Haven (`modular_industrial_pipes_01`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/modular_industrial_pipes_01 | CC0 | 2026-12-09 |
+| `public/assets/models/props/fence.glb` | Poly Haven (`modular_chainlink_fence`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/modular_chainlink_fence | CC0 | 2026-12-09 |
+| `public/assets/models/props/street_lamp.glb` | Poly Haven (`street_lamp_01`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/street_lamp_01 | CC0 | 2026-12-09 |
+| `public/assets/models/props/shrub.glb` | Poly Haven (`shrub_01`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/shrub_01 | CC0 | 2026-12-09 |
+| `public/assets/env/sky.hdr` (1K update) | Poly Haven (`kloofendal_48d_partly_cloudy_puresky` 1K HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | CC0 | 2026-12-09 |
