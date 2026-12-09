@@ -66,3 +66,8 @@ Add every CC-BY or royalty-free asset as you drop files in:
 | `public/assets/models/props/street_lamp.glb` | Poly Haven (`street_lamp_01`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/street_lamp_01 | CC0 | 2026-12-09 |
 | `public/assets/models/props/shrub.glb` | Poly Haven (`shrub_01`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/shrub_01 | CC0 | 2026-12-09 |
 | `public/assets/env/sky.hdr` (1K update) | Poly Haven (`kloofendal_48d_partly_cloudy_puresky` 1K HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | CC0 | 2026-12-09 |
+| `public/assets/models/props/chair.glb` | Poly Haven (`SchoolChair_01`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/SchoolChair_01 | CC0 | 2026-12-10 |
+| `public/assets/models/props/cart.glb` | Poly Haven (`industrial_storage_cart`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/industrial_storage_cart | CC0 | 2026-12-10 |
+| `public/assets/models/props/ammo_box.glb` | Poly Haven (`ammo_box`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/ammo_box | CC0 | 2026-12-10 |
+| `public/assets/models/props/ceiling_lamp.glb` | Poly Haven (`hanging_industrial_lamp`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/hanging_industrial_lamp | CC0 | 2026-12-10 |
+| `public/assets/models/props/bench.glb` | Poly Haven (`painted_wooden_bench`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/painted_wooden_bench | CC0 | 2026-12-10 |
