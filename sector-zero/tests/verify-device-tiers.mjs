@@ -4,6 +4,8 @@ import { classifyHardwareTier, QUALITY_BUDGETS } from '../shared/device-tiers.js
 const cases = [
   ['2GB RAM Entry Android Phone (PowerVR GE8320, 4c, 2GB)', { cores: 4, mem: 2, isMobile: true, gpu: 'PowerVR Rogue GE8320', maxTex: 4096 }, 'ultra_low'],
   ['2GB RAM Entry Android Phone (Adreno 506, 4c, 2GB)', { cores: 4, mem: 2, isMobile: true, gpu: 'Adreno (TM) 506', maxTex: 4096 }, 'ultra_low'],
+  ['2GB RAM Budget Laptop (Intel Celeron, 2c, 2GB, HD 4000)', { cores: 2, mem: 2, isMobile: false, gpu: 'ANGLE (Intel(R) HD Graphics 4000)', maxTex: 8192 }, 'ultra_low'],
+  ['Legacy Dual-Core Laptop (2c, 4GB, Intel HD 3000)', { cores: 2, mem: 4, isMobile: false, gpu: 'ANGLE (Intel(R) HD Graphics 3000)', maxTex: 8192 }, 'ultra_low'],
   ['4GB RAM Budget Desktop PC (8c, 4GB, UHD 630)', { cores: 8, mem: 4, isMobile: false, gpu: 'ANGLE (Intel(R) UHD Graphics 630)', maxTex: 8192 }, 'low'],
   ['Budget Android Phone (Mali-G52, 4c, 3GB)', { cores: 4, mem: 3, isMobile: true, gpu: 'Mali-G52 MC2', maxTex: 4096 }, 'low'],
   ['Old Integrated Laptop (Intel HD 520, 4c, 4GB)', { cores: 4, mem: 4, isMobile: false, gpu: 'ANGLE (Intel(R) HD Graphics 520)', maxTex: 8192 }, 'low'],
