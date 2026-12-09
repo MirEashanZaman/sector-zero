@@ -1,0 +1,7 @@
+.git
+.agents
+skills-lock.json
+sector-zero/node_modules
+sector-zero/data
+sector-zero/tests
+*.log
