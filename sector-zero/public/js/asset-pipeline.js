@@ -1,11 +1,8 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader, DRACO_GLTF_CONFIG } from 'three/addons/loaders/DRACOLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 let sharedLoader = null;
+let sharedLoaderPromise = null;
+let skeletonUtilsMod = null;
 let sharedTexLoader = null;
 let assetQualityTier = 'medium';
 const gltfCache = new Map();
@@ -20,24 +17,28 @@ function isLowAssetTier() {
   return assetQualityTier === 'low' || assetQualityTier === 'ultra_low';
 }
 
-export function getAssetGltfLoader(renderer = null) {
-  if (!sharedLoader) {
-    sharedLoader = new GLTFLoader()
-      .setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG))
-      .setMeshoptDecoder(MeshoptDecoder);
-    if (renderer) {
-      sharedLoader.setKTX2Loader(new KTX2Loader().detectSupport(renderer));
-    }
+export async function getAssetGltfLoader() {
+  if (sharedLoader) return sharedLoader;
+  if (!sharedLoaderPromise) {
+    sharedLoaderPromise = Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'),
+      import('three/addons/libs/meshopt_decoder.module.js'),
+      import('three/addons/utils/SkeletonUtils.js'),
+    ]).then(([{ GLTFLoader }, { MeshoptDecoder }, skelUtils]) => {
+      skeletonUtilsMod = skelUtils;
+      sharedLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+      return sharedLoader;
+    });
   }
-  return sharedLoader;
+  return sharedLoaderPromise;
 }
 
-export async function loadOptionalGltf(url, renderer = null) {
+export async function loadOptionalGltf(url) {
   if (gltfCache.has(url)) return gltfCache.get(url);
   if (pendingCache.has(url)) return pendingCache.get(url);
 
-  const p = getAssetGltfLoader(renderer)
-    .loadAsync(url)
+  const p = getAssetGltfLoader()
+    .then((loader) => loader.loadAsync(url))
     .then((gltf) => {
       gltfCache.set(url, gltf || null);
       pendingCache.delete(url);
@@ -126,7 +127,7 @@ export function createUpperBodyClip(clip) {
 }
 
 export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
-  const root = SkeletonUtils.clone(gltf.scene);
+  const root = skeletonUtilsMod ? skeletonUtilsMod.clone(gltf.scene) : gltf.scene.clone(true);
   root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -193,7 +194,7 @@ export function getCachedSoldierGltf(characterId) {
 
 export async function loadSoldierGltf(characterId, renderer = null) {
   if (isLowAssetTier()) return null;
-  if (assetQualityTier === 'high') {
+  if (assetQualityTier === 'high' && characterId && characterId !== 'vanguard') {
     const specific = await loadOptionalGltf(`/assets/models/soldier_${characterId}.glb`, renderer);
     if (specific) return specific;
   }
@@ -204,7 +205,7 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
   if (assetQualityTier === 'ultra_low') return null;
   const gltf = await loadOptionalGltf(`/assets/models/weapons/${weaponId}.glb`, renderer);
   if (!gltf) return null;
-  const root = SkeletonUtils.clone(gltf.scene);
+  const root = skeletonUtilsMod ? skeletonUtilsMod.clone(gltf.scene) : gltf.scene.clone(true);
   root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = false;
