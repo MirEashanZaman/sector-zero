@@ -103,6 +103,11 @@ for (const pid of [
   'fence',
   'street_lamp',
   'shrub',
+  'chair',
+  'cart',
+  'ammo_box',
+  'ceiling_lamp',
+  'bench',
 ]) {
   const full = path.join(ASSETS, 'models', 'props', `${pid}.glb`);
   assert.ok(fs.existsSync(full), `Missing prop GLB: ${pid}.glb`);
