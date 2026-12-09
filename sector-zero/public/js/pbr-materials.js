@@ -142,11 +142,14 @@ export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8,
     map.wrapT = THREE.RepeatWrapping;
     map.repeat.set(repeatX, repeatY);
     map.anisotropy = Math.min(2, maxAniso);
-    const mat = new THREE.MeshStandardMaterial({
-      map,
-      roughness: 0.86,
-      metalness: 0.05,
-    });
+    const mat =
+      pbrQualityTier === 'ultra_low'
+        ? new THREE.MeshLambertMaterial({ map })
+        : new THREE.MeshStandardMaterial({
+            map,
+            roughness: 0.86,
+            metalness: 0.05,
+          });
     floorMatCache.set(cacheKey, mat);
     return mat;
   }
@@ -247,11 +250,14 @@ export function createPanelPBR({
   const cacheKey = `${fastMode ? 'f' : pbrQualityTier}_${baseHex}_${metalness}_${roughness}_${variant}_${maxAniso}`;
   if (panelMatCache.has(cacheKey)) return panelMatCache.get(cacheKey);
   if (fastMode) {
-    const mat = new THREE.MeshStandardMaterial({
-      color: baseHex,
-      roughness,
-      metalness,
-    });
+    const mat =
+      pbrQualityTier === 'ultra_low'
+        ? new THREE.MeshLambertMaterial({ color: baseHex })
+        : new THREE.MeshStandardMaterial({
+            color: baseHex,
+            roughness,
+            metalness,
+          });
     panelMatCache.set(cacheKey, mat);
     return mat;
   }
