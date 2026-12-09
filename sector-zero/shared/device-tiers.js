@@ -96,6 +96,9 @@ export function classifyHardwareTier({
   if (/rtx|gtx 1[06]|radeon rx|apple m[1-9]|arc a/.test(g) && cores >= 6) {
     return 'high';
   }
+  if (/intel.*(uhd|iris|hd graphics)|radeon\(tm\) graphics|amd radeon graphics|vega/.test(g)) {
+    return mem >= 8 ? 'medium' : 'low';
+  }
   if (cores <= 4 && mem <= 4) {
     return 'low';
   }
