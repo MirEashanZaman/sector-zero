@@ -6,9 +6,11 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 let sharedLoader = null;
+let sharedTexLoader = null;
 let assetQualityTier = 'medium';
 const gltfCache = new Map();
 const pendingCache = new Map();
+const texCache = new Map();
 
 export function setAssetQualityTier(tier) {
   assetQualityTier = ['ultra_low', 'low', 'medium', 'high'].includes(tier) ? tier : 'medium';
@@ -34,11 +36,8 @@ export async function loadOptionalGltf(url, renderer = null) {
   if (gltfCache.has(url)) return gltfCache.get(url);
   if (pendingCache.has(url)) return pendingCache.get(url);
 
-  const p = fetch(url, { method: 'HEAD' })
-    .then((res) => {
-      if (!res.ok) return null;
-      return getAssetGltfLoader(renderer).loadAsync(url);
-    })
+  const p = getAssetGltfLoader(renderer)
+    .loadAsync(url)
     .then((gltf) => {
       gltfCache.set(url, gltf || null);
       pendingCache.delete(url);
@@ -242,33 +241,47 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
 
 export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY = 1, maxAniso = 4) {
   if (assetQualityTier === 'ultra_low') return;
-  const texLoader = new THREE.TextureLoader();
+  if (!sharedTexLoader) sharedTexLoader = new THREE.TextureLoader();
   const tryLoad = (file, isColor, onLoaded) => {
     const url = `${folderUrl}/${file}`;
-    fetch(url, { method: 'HEAD' })
-      .then((res) => {
-        if (!res.ok) return;
-        texLoader.load(url, (tex) => {
-          if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.RepeatWrapping;
-          tex.repeat.set(repeatX, repeatY);
-          tex.anisotropy = maxAniso;
-          onLoaded(tex);
-          material.needsUpdate = true;
-        });
-      })
-      .catch(() => {});
+    const cacheKey = `${url}_${repeatX}_${repeatY}_${maxAniso}`;
+    if (texCache.has(cacheKey)) {
+      const cached = texCache.get(cacheKey);
+      if (cached) {
+        onLoaded(cached);
+        material.needsUpdate = true;
+      }
+      return;
+    }
+    sharedTexLoader.load(
+      url,
+      (tex) => {
+        if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeatX, repeatY);
+        tex.anisotropy = maxAniso;
+        texCache.set(cacheKey, tex);
+        onLoaded(tex);
+        material.needsUpdate = true;
+      },
+      undefined,
+      () => {
+        texCache.set(cacheKey, null);
+      }
+    );
   };
 
   tryLoad('color.jpg', true, (t) => { material.map = t; });
   if (!isLowAssetTier()) {
     tryLoad('normal.jpg', false, (t) => { material.normalMap = t; });
     tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
-    tryLoad('ao.jpg', false, (t) => {
-      t.channel = 0;
-      material.aoMap = t;
-    });
+    if (assetQualityTier === 'high') {
+      tryLoad('ao.jpg', false, (t) => {
+        t.channel = 0;
+        material.aoMap = t;
+      });
+    }
   }
 }
 
