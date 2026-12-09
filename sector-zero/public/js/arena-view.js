@@ -234,7 +234,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     soldierPreloadTimer = setTimeout(() => {
       getSharedGltfLoader(renderer);
       preloadSoldierTemplates(renderer);
-    }, 800);
+    }, 250);
   }
 
   const tod = activeMap.timeOfDay || 'noon';
