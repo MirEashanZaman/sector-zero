@@ -1361,6 +1361,11 @@ function attachSpecOpsGear(rigged, characterId) {
       ear.position.set(sx * 0.115, 0.01, 0);
       hg.add(ear);
     }
+    const micBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.095, 6), darkGearMat);
+    micBoom.rotation.z = Math.PI / 2.2;
+    micBoom.rotation.y = -0.35;
+    micBoom.position.set(-0.078, -0.025, 0.068);
+    hg.add(micBoom);
 
     if (characterId === 'spectre') {
       const maskMat = new THREE.MeshStandardMaterial({
@@ -1413,17 +1418,54 @@ function attachSpecOpsGear(rigged, characterId) {
     headBone.add(hg);
   }
 
-  if (spineBone && (characterId === 'chrono' || characterId === 'vanguard')) {
+  if (spineBone) {
     const ws = new THREE.Vector3();
     spineBone.getWorldScale(ws);
     const inv = 1 / Math.max(0.001, ws.x);
     const sg = new THREE.Group();
     sg.scale.setScalar(inv);
-    const radio = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.05), darkGearMat);
-    radio.position.set(-0.14, 0.12, -0.15);
-    const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, 0.52, 6), darkGearMat);
-    whip.position.set(-0.14, 0.44, -0.15);
+
+    const vestMat =
+      characterId === 'spectre'
+        ? darkGearMat
+        : characterId === 'chrono'
+          ? tanMat
+          : oliveMat;
+
+    const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.055), vestMat);
+    frontPlate.position.set(0, 0.08, 0.125);
+    const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.32, 0.05), vestMat);
+    rearPlate.position.set(0, 0.08, -0.115);
+    sg.add(frontPlate, rearPlate);
+
+    for (const sx of [-0.1, 0.1]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.045, 0.25), vestMat);
+      strap.position.set(sx, 0.24, 0.005);
+      sg.add(strap);
+    }
+
+    for (const px of [-0.085, 0, 0.085]) {
+      const magPouch = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.135, 0.042), darkGearMat);
+      magPouch.position.set(px, -0.01, 0.165);
+      sg.add(magPouch);
+    }
+
+    const adminPouch = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.075, 0.035), tanMat);
+    adminPouch.position.set(0, 0.155, 0.16);
+    sg.add(adminPouch);
+
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.115), vestMat);
+    pack.position.set(0, 0.06, -0.185);
+    const packTop = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.085, 0.1), darkGearMat);
+    packTop.position.set(0, 0.24, -0.18);
+    sg.add(pack, packTop);
+
+    const radio = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.165, 0.048), darkGearMat);
+    radio.position.set(-0.15, 0.11, -0.145);
+    const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, 0.48, 6), darkGearMat);
+    whip.position.set(-0.15, 0.41, -0.145);
     sg.add(radio, whip);
+
     spineBone.add(sg);
   }
 
@@ -1467,16 +1509,14 @@ function applySkinToRiggedRoot(rigRoot, skinId, characterId = 'vanguard') {
   const tint = new THREE.Color(hex || '#ffffff');
   rigRoot.traverse((o) => {
     if (!o.isMesh || !o.material) return;
-    if (Array.isArray(o.material)) {
-      o.material = o.material.map((m) => {
-        const cl = m.clone();
-        if (cl.color) cl.color.multiply(tint);
-        return cl;
-      });
-    } else {
-      o.material = o.material.clone();
-      if (o.material.color) o.material.color.multiply(tint);
-    }
+    const styleMat = (m) => {
+      const cl = m.clone();
+      if (cl.color) cl.color.multiply(tint);
+      if (typeof cl.roughness === 'number') cl.roughness = Math.max(0.76, cl.roughness);
+      if (typeof cl.metalness === 'number') cl.metalness = Math.min(0.26, cl.metalness);
+      return cl;
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(styleMat) : styleMat(o.material);
   });
 }
 
