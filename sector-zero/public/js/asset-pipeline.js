@@ -170,7 +170,7 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
 }
 
 export async function preloadSoldierTemplates(renderer = null) {
-  if (isLowAssetTier()) return;
+  if (assetQualityTier === 'ultra_low') return;
   const urls =
     assetQualityTier === 'high'
       ? [
@@ -184,7 +184,7 @@ export async function preloadSoldierTemplates(renderer = null) {
 }
 
 export function getCachedSoldierGltf(characterId) {
-  if (isLowAssetTier()) return null;
+  if (assetQualityTier === 'ultra_low') return null;
   return (
     gltfCache.get(`/assets/models/soldier_${characterId}.glb`) ||
     gltfCache.get('/assets/models/soldier.glb') ||
@@ -193,7 +193,7 @@ export function getCachedSoldierGltf(characterId) {
 }
 
 export async function loadSoldierGltf(characterId, renderer = null) {
-  if (isLowAssetTier()) return null;
+  if (assetQualityTier === 'ultra_low') return null;
   if (assetQualityTier === 'high' && characterId && characterId !== 'vanguard') {
     const specific = await loadOptionalGltf(`/assets/models/soldier_${characterId}.glb`, renderer);
     if (specific) return specific;
@@ -241,7 +241,6 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
 }
 
 export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY = 1, maxAniso = 4) {
-  if (assetQualityTier === 'ultra_low') return;
   if (!sharedTexLoader) sharedTexLoader = new THREE.TextureLoader();
   const tryLoad = (file, isColor, onLoaded) => {
     const url = `${folderUrl}/${file}`;
@@ -274,10 +273,10 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
   };
 
   tryLoad('color.jpg', true, (t) => { material.map = t; });
-  if (!isLowAssetTier()) {
+  if (assetQualityTier !== 'ultra_low') {
     tryLoad('normal.jpg', false, (t) => { material.normalMap = t; });
     tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
-    if (assetQualityTier === 'high') {
+    if (assetQualityTier === 'high' || assetQualityTier === 'medium') {
       tryLoad('ao.jpg', false, (t) => {
         t.channel = 0;
         material.aoMap = t;
