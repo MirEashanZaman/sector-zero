@@ -1117,6 +1117,33 @@ function attachSpecOpsGear(rigged, characterId) {
     sg.add(radio, whip);
     spineBone.add(sg);
   }
+
+  const rightHandBone = rigged.bones.rightHand;
+  if (rightHandBone) {
+    const ws = new THREE.Vector3();
+    rightHandBone.getWorldScale(ws);
+    const inv = 1 / Math.max(0.001, ws.x);
+    const rifle = new THREE.Group();
+    rifle.scale.setScalar(inv);
+    rifle.position.set(0.02 * inv, 0.08 * inv, 0.02 * inv);
+    rifle.rotation.set(Math.PI * 0.45, 0, Math.PI * 0.08);
+    const gunMetal = createGunmetalPBR('#1f2328', 4);
+    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.085, 0.34), gunMetal);
+    const hguard = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.062, 0.28), darkGearMat);
+    hguard.position.set(0, 0.012, 0.28);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.3, 10), gunMetal);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.015, 0.52);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.065), tanMat);
+    mag.position.set(0, -0.1, 0.08);
+    mag.rotation.x = -0.22;
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.095, 0.22), darkGearMat);
+    stock.position.set(0, -0.01, -0.24);
+    const holo = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.048, 0.08), darkGearMat);
+    holo.position.set(0, 0.068, 0.04);
+    rifle.add(rec, hguard, barrel, mag, stock, holo);
+    rightHandBone.add(rifle);
+  }
 }
 
 function applySkinToRiggedRoot(rigRoot, skinId, characterId = 'vanguard') {
