@@ -1,10 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   WEAPONS,
   WEAPON_ORDER,
@@ -69,6 +63,7 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 let composer = null;
+let postFxLoading = false;
 let gtaoPass = null;
 let bloomPass = null;
 let filmicGradePass = null;
@@ -76,35 +71,53 @@ let gtaoDesired = false;
 let contextLost = false;
 
 function ensurePostFx() {
-  if (composer) return;
-  composer = new EffectComposer(renderer);
-  const renderPass = new RenderPass(scene, camera);
-  gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
-  gtaoPass.output = GTAOPass.OUTPUT.Default;
-  gtaoPass.updateGtaoMaterial({
-    radius: 0.42,
-    distanceExponent: 1.4,
-    thickness: 1.0,
-    scale: 1.1,
-    samples: 8,
-  });
-  gtaoPass.blendIntensity = 0.58;
-  gtaoPass.enabled = gtaoDesired;
+  if (composer || postFxLoading) return;
+  postFxLoading = true;
+  Promise.all([
+    import('three/addons/postprocessing/EffectComposer.js'),
+    import('three/addons/postprocessing/RenderPass.js'),
+    import('three/addons/postprocessing/GTAOPass.js'),
+    import('three/addons/postprocessing/UnrealBloomPass.js'),
+    import('three/addons/postprocessing/ShaderPass.js'),
+    import('three/addons/postprocessing/OutputPass.js'),
+  ])
+    .then(([ecMod, rpMod, gtaoMod, bloomMod, spMod, opMod]) => {
+      if (composer) return;
+      const { EffectComposer } = ecMod;
+      const { RenderPass } = rpMod;
+      const { GTAOPass } = gtaoMod;
+      const { UnrealBloomPass } = bloomMod;
+      const { ShaderPass } = spMod;
+      const { OutputPass } = opMod;
 
-  bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-    0.16,
-    0.34,
-    1.05
-  );
+      const nextComposer = new EffectComposer(renderer);
+      const renderPass = new RenderPass(scene, camera);
+      gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+      gtaoPass.output = GTAOPass.OUTPUT.Default;
+      gtaoPass.updateGtaoMaterial({
+        radius: 0.42,
+        distanceExponent: 1.4,
+        thickness: 1.0,
+        scale: 1.1,
+        samples: 8,
+      });
+      gtaoPass.blendIntensity = 0.58;
+      gtaoPass.enabled = gtaoDesired;
 
-  filmicGradePass = new ShaderPass({
-    uniforms: {
-      tDiffuse: { value: null },
-      uTime: { value: 0 },
-      uChromatic: { value: 0 },
-    },
-    vertexShader: `
+      bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
+        0.16,
+        0.34,
+        1.05
+      );
+
+      filmicGradePass = new ShaderPass({
+        uniforms: {
+          tDiffuse: { value: null },
+          uTime: { value: 0 },
+          uChromatic: { value: 0 },
+        },
+        vertexShader: `
       precision highp float;
       varying vec2 vUv;
       void main() {
@@ -112,7 +125,7 @@ function ensurePostFx() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
-    fragmentShader: `
+        fragmentShader: `
       precision highp float;
       uniform sampler2D tDiffuse;
       uniform float uTime;
@@ -145,15 +158,20 @@ function ensurePostFx() {
         gl_FragColor = vec4(max(col, 0.0), 1.0);
       }
     `,
-  });
+      });
 
-  const outputPass = new OutputPass();
-  composer.addPass(renderPass);
-  composer.addPass(gtaoPass);
-  composer.addPass(bloomPass);
-  composer.addPass(filmicGradePass);
-  composer.addPass(outputPass);
-  composer.setSize(window.innerWidth, window.innerHeight);
+      const outputPass = new OutputPass();
+      nextComposer.addPass(renderPass);
+      nextComposer.addPass(gtaoPass);
+      nextComposer.addPass(bloomPass);
+      nextComposer.addPass(filmicGradePass);
+      nextComposer.addPass(outputPass);
+      nextComposer.setSize(window.innerWidth, window.innerHeight);
+      composer = nextComposer;
+    })
+    .catch(() => {
+      postFxLoading = false;
+    });
 }
 
 function resizePostFx() {
@@ -166,13 +184,15 @@ function resizePostFx() {
 function renderFrame() {
   if (settings.bloomEnabled || gtaoDesired) {
     ensurePostFx();
-    gtaoPass.enabled = gtaoDesired;
-    filmicGradePass.uniforms.uTime.value = elapsed;
-    filmicGradePass.uniforms.uChromatic.value = Math.min(1, shake.trauma * 1.1);
-    composer.render();
-  } else {
-    renderer.render(scene, camera);
+    if (composer) {
+      gtaoPass.enabled = gtaoDesired;
+      filmicGradePass.uniforms.uTime.value = elapsed;
+      filmicGradePass.uniforms.uChromatic.value = Math.min(1, shake.trauma * 1.1);
+      composer.render();
+      return;
+    }
   }
+  renderer.render(scene, camera);
 }
 
 canvas.addEventListener('webglcontextlost', (e) => {
@@ -282,29 +302,40 @@ function applyAutoLevel(level) {
     vfx.setQualityScale(level >= 2 ? 0.3 : 0.4);
     return;
   }
-  applyQualityPreset(settings.quality);
-  if (level >= 1) {
-    gtaoDesired = false;
-    if (gtaoPass) gtaoPass.enabled = false;
-    settings.bloomEnabled = false;
-    vfx.setQualityScale(0.75);
-    if (hud.el.bloomCheck) hud.el.bloomCheck.checked = false;
+  const budget = QUALITY_BUDGETS[effective] || QUALITY_BUDGETS.medium;
+  const wantPostFx = level === 0;
+  const wantShadows = level < 2 && budget.shadows;
+  const wantDust = level < 2 && budget.dust;
+  const wantIbl = level < 3 && budget.ibl;
+
+  gtaoDesired = wantPostFx && budget.gtao;
+  if (gtaoPass) gtaoPass.enabled = gtaoDesired;
+  settings.bloomEnabled = wantPostFx && budget.bloom;
+  if (hud.el.bloomCheck) hud.el.bloomCheck.checked = settings.bloomEnabled;
+
+  if (renderer.shadowMap.enabled !== wantShadows) {
+    renderer.shadowMap.enabled = wantShadows;
+    arenaView.setShadowEnabled(wantShadows);
   }
-  if (level >= 2) {
-    renderer.shadowMap.enabled = false;
-    arenaView.setShadowEnabled(false);
-    arenaView.setDustVisible(false);
-    vfx.setQualityScale(0.55);
-  }
-  if (level >= 3) {
-    arenaView.setIblEnabled(false);
-    camera.far = 135;
+  arenaView.setDustVisible(wantDust);
+  arenaView.setIblEnabled(wantIbl);
+
+  const nextFar = level >= 3 ? Math.min(budget.cameraFar, 135) : budget.cameraFar;
+  if (camera.far !== nextFar) {
+    camera.far = nextFar;
     camera.updateProjectionMatrix();
-    vfx.setQualityScale(0.4);
-    dynScale = Math.max(0.48, +(dynScaleMin - 0.1).toFixed(2));
-    renderer.setPixelRatio(dynScale);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    resizePostFx();
+  }
+
+  vfx.setQualityScale(level >= 3 ? 0.4 : level === 2 ? 0.55 : level === 1 ? 0.75 : budget.vfxScale);
+
+  const nextScale =
+    level >= 3
+      ? Math.max(0.48, Number((dynScaleMin - 0.1).toFixed(2)))
+      : level === 2
+        ? Math.min(dynScale, Math.max(dynScaleMin, 0.75))
+        : Math.min(window.devicePixelRatio, budget.pixelRatioDefault);
+  if (Math.abs(nextScale - dynScale) > 0.01) {
+    setDynScale(nextScale);
   }
 }
 
@@ -851,8 +882,8 @@ document.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mousedown', (e) => {
-  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
-    const mapChoice = ['compound', 'district', 'outpost'][Number(e.code.slice(-1)) - 1];
+  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
+    const mapChoice = ['compound', 'district', 'outpost', 'aiub'][Number(e.code.slice(-1)) - 1];
     if (mapChoice) {
       myMapVote = mapChoice;
       hud.renderMapVotes(null, null, myMapVote);
@@ -918,8 +949,8 @@ window.addEventListener('keydown', (e) => {
   }
   keys.add(e.code);
 
-  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
-    const mapChoice = ['compound', 'district', 'outpost'][Number(e.code.slice(-1)) - 1];
+  if (hud.currentScreen() === 'match_end' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
+    const mapChoice = ['compound', 'district', 'outpost', 'aiub'][Number(e.code.slice(-1)) - 1];
     if (mapChoice) {
       myMapVote = mapChoice;
       hud.renderMapVotes(null, null, myMapVote);
