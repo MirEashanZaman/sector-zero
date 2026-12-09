@@ -29,6 +29,14 @@ class SoundEngine {
     this.lowMemory = !!enabled;
   }
 
+  setIndoorAcoustics(isIndoor) {
+    if (!this.ctx || !this.reverbBus || this.lowMemory) return;
+    const target = isIndoor ? 0.72 : 0.38;
+    if (this._lastIndoor === !!isIndoor) return;
+    this._lastIndoor = !!isIndoor;
+    this.reverbBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+  }
+
   _preloadOptionalSamples() {
     if (this._samplesRequested || !this.ctx || this.lowMemory) return;
     this._samplesRequested = true;
