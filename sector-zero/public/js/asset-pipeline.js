@@ -99,21 +99,22 @@ export function findRigBones(root) {
   root.traverse((o) => {
     if (!o.isBone) return;
     const n = o.name.toLowerCase();
-    if (!bones.hips && (n === 'hips' || n === 'pelvis' || n.endsWith(':hips'))) bones.hips = o;
-    if (!bones.spine && (n.includes('spine2') || n.includes('spine1') || n === 'spine' || n === 'chest' || n === 'torso')) bones.spine = o;
-    if (!bones.head && n.includes('head') && !n.includes('end')) bones.head = o;
-    if (!bones.upperArmL && (n === 'upperarm.l' || n.endsWith(':leftarm'))) bones.upperArmL = o;
-    if (!bones.lowerArmL && (n === 'lowerarm.l' || n.endsWith(':leftforearm'))) bones.lowerArmL = o;
-    if (!bones.handL && (n === 'wrist.l' || n === 'hand.l' || n.includes('lefthand'))) bones.handL = o;
-    if (!bones.upperArmR && (n === 'upperarm.r' || n.endsWith(':rightarm'))) bones.upperArmR = o;
-    if (!bones.lowerArmR && (n === 'lowerarm.r' || n.endsWith(':rightforearm'))) bones.lowerArmR = o;
-    if (!bones.rightHand && (n === 'wrist.r' || n.includes('righthand') || n.includes('hand_r') || n.includes('r_hand') || n === 'wristr' || n === 'handr')) bones.rightHand = o;
-    if (!bones.upperLegL && (n === 'upperleg.l' || n.endsWith(':leftupleg'))) bones.upperLegL = o;
-    if (!bones.lowerLegL && (n === 'lowerleg.l' || n.endsWith(':leftleg'))) bones.lowerLegL = o;
-    if (!bones.footL && (n === 'foot.l' || n.endsWith(':leftfoot'))) bones.footL = o;
-    if (!bones.upperLegR && (n === 'upperleg.r' || n.endsWith(':rightupleg'))) bones.upperLegR = o;
-    if (!bones.lowerLegR && (n === 'lowerleg.r' || n.endsWith(':rightleg'))) bones.lowerLegR = o;
-    if (!bones.footR && (n === 'foot.r' || n.endsWith(':rightfoot'))) bones.footR = o;
+    const clean = n.replace(/^.*[:|]/, '');
+    if (!bones.hips && (clean === 'hips' || clean === 'pelvis' || clean === 'root_hips')) bones.hips = o;
+    if (!bones.spine && (clean === 'spine2' || clean === 'spine_03' || clean === 'upperchest' || clean === 'spine1' || clean === 'spine_02' || clean === 'chest' || clean === 'spine' || clean === 'torso')) bones.spine = o;
+    if (!bones.head && (clean === 'head' || (clean.includes('head') && !clean.includes('end') && !clean.includes('top')))) bones.head = o;
+    if (!bones.upperArmL && (clean === 'upperarm.l' || clean === 'leftarm' || clean === 'upperarm_l' || clean === 'leftupperarm')) bones.upperArmL = o;
+    if (!bones.lowerArmL && (clean === 'lowerarm.l' || clean === 'leftforearm' || clean === 'lowerarm_l' || clean === 'leftlowerarm')) bones.lowerArmL = o;
+    if (!bones.handL && (clean === 'wrist.l' || clean === 'hand.l' || clean === 'hand_l' || clean === 'l_hand' || clean.includes('lefthand'))) bones.handL = o;
+    if (!bones.upperArmR && (clean === 'upperarm.r' || clean === 'rightarm' || clean === 'upperarm_r' || clean === 'rightupperarm')) bones.upperArmR = o;
+    if (!bones.lowerArmR && (clean === 'lowerarm.r' || clean === 'rightforearm' || clean === 'lowerarm_r' || clean === 'rightlowerarm')) bones.lowerArmR = o;
+    if (!bones.rightHand && (clean === 'wrist.r' || clean === 'hand.r' || clean === 'hand_r' || clean === 'r_hand' || clean === 'wristr' || clean === 'handr' || clean.includes('righthand'))) bones.rightHand = o;
+    if (!bones.upperLegL && (clean === 'upperleg.l' || clean === 'leftupleg' || clean === 'thigh_l' || clean === 'leftupperleg')) bones.upperLegL = o;
+    if (!bones.lowerLegL && (clean === 'lowerleg.l' || clean === 'leftleg' || clean === 'calf_l' || clean === 'leftlowerleg')) bones.lowerLegL = o;
+    if (!bones.footL && (clean === 'foot.l' || clean === 'leftfoot' || clean === 'foot_l')) bones.footL = o;
+    if (!bones.upperLegR && (clean === 'upperleg.r' || clean === 'rightupleg' || clean === 'thigh_r' || clean === 'rightupperleg')) bones.upperLegR = o;
+    if (!bones.lowerLegR && (clean === 'lowerleg.r' || clean === 'rightleg' || clean === 'calf_r' || clean === 'rightlowerleg')) bones.lowerLegR = o;
+    if (!bones.footR && (clean === 'foot.r' || clean === 'rightfoot' || clean === 'foot_r')) bones.footR = o;
   });
   return bones;
 }
@@ -136,9 +137,9 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips 
       if (o.material) {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
-          if (typeof m.roughness === 'number') m.roughness = Math.max(0.56, m.roughness);
-          if (typeof m.metalness === 'number') m.metalness = Math.min(0.45, m.metalness);
-          if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 1.1;
+          if (typeof m.roughness === 'number') m.roughness = Math.max(0.74, m.roughness);
+          if (typeof m.metalness === 'number') m.metalness = Math.min(0.28, m.metalness);
+          if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 0.85;
         }
       }
     }
@@ -320,9 +321,9 @@ export async function loadOptionalPropGltf(propName, targetSize, renderer = null
       if (o.material) {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
-          if (typeof m.roughness === 'number') m.roughness = Math.max(0.56, m.roughness);
-          if (typeof m.metalness === 'number') m.metalness = Math.min(0.45, m.metalness);
-          if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 1.1;
+          if (typeof m.roughness === 'number') m.roughness = Math.max(0.74, m.roughness);
+          if (typeof m.metalness === 'number') m.metalness = Math.min(0.28, m.metalness);
+          if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 0.85;
         }
       }
     }
