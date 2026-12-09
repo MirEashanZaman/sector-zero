@@ -14,8 +14,8 @@ import {
   resolvePlayerCollisions,
 } from '../shared/arena.js';
 
-console.log('=== 1. Multi-Map Integrity (3 Maps: 56m, 96m, 104m) ===');
-assert.equal(MAP_ORDER.length, 3);
+console.log('=== 1. Multi-Map Integrity (4 Maps: 56m, 96m, 104m, 92m AIUB) ===');
+assert.equal(MAP_ORDER.length, 4);
 for (const id of MAP_ORDER) {
   setActiveMap(id);
   assert.equal(getActiveMapId(), id);
@@ -52,6 +52,17 @@ for (let sz = -12.0; sz >= -18.5; sz -= 0.45) {
 }
 assert.ok(sy >= 3.8, `Expected player to climb stairs to 2nd floor (>=3.8m), reached ${sy}`);
 console.log(`  PASS: District 2nd-floor exterior stairs climbable (reached y=${sy.toFixed(2)}m)`);
+
+setActiveMap('aiub');
+const aiubDoorClear = raycastArena(0, 1.5, -14, 0, 0, -1, 6.0);
+assert.equal(aiubDoorClear, null, 'AIUB D-Building doorway must be enterable');
+let ay = 0.1;
+for (let sz = -12.0; sz >= -18.5; sz -= 0.45) {
+  const res = resolvePlayerCollisions(8.4, ay, sz, 0);
+  ay = res.y;
+}
+assert.ok(ay >= 3.8, `Expected player to climb AIUB D-Building stairs (>=3.8m), reached ${ay}`);
+console.log(`  PASS: AIUB D-Building doorway & 2nd-floor stairs verified (reached y=${ay.toFixed(2)}m)`);
 
 setActiveMap('compound');
 console.log('\nALL MULTI-MAP & ENTERABLE BUILDING CHECKS PASSED!');
