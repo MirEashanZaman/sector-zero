@@ -325,9 +325,11 @@ function getRoomDestructibles(roomCode) {
   return st;
 }
 
-function applyDestructibleHit(roomCode, prop, dmg = 1) {
+function applyDestructibleHit(roomCode, prop, rawDamage = 25) {
   const st = getRoomDestructibles(roomCode);
   if (st.broken.has(prop.id)) return null;
+  const matMult = prop.kind === 'glass' ? 1.5 : 1.0;
+  const dmg = Math.max(1, Math.round(rawDamage * matMult));
   const cur = st.hp.has(prop.id) ? st.hp.get(prop.id) : prop.maxHp;
   const next = cur - dmg;
   st.hp.set(prop.id, next);
@@ -1039,8 +1041,12 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     return hitFound;
   }
 
+  const roomCode = shooter.roomCode || 'PUBLIC';
+  const roomDest = getRoomDestructibles(roomCode);
+
   if (weapon.pellets && weapon.pellets > 1) {
     const pelletHits = new Map();
+    const destPelletDmg = new Map();
     let sampleEnd = [origin[0] + dx * weapon.range, origin[1] + dy * weapon.range, origin[2] + dz * weapon.range];
     let sampleNormal = null;
     let sampleSurface = 'concrete';
@@ -1061,6 +1067,12 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
       const rdz = plz / plen;
       const aHit = raycastArena(origin[0], origin[1], origin[2], rdx, rdy, rdz, weapon.range);
       const lim = aHit ? aHit.distance : weapon.range;
+      const dHit = raycastDestructible(origin[0], origin[1], origin[2], rdx, rdy, rdz, lim, roomDest.broken);
+      if (dHit) {
+        const entry = destPelletDmg.get(dHit.prop.id) || { prop: dHit.prop, dmg: 0 };
+        entry.dmg += computeDamageWithFalloff(weapon, dHit.distance, 'body');
+        destPelletDmg.set(dHit.prop.id, entry);
+      }
       const pHit = findBestPlayerHitDir(origin[0], origin[1], origin[2], rdx, rdy, rdz, lim);
       if (pHit) {
         const prev = pelletHits.get(pHit.target.id) || { target: pHit.target, dmg: 0, zone: pHit.zone, dist: pHit.distance };
@@ -1073,6 +1085,9 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
         sampleNormal = aHit.normal;
         sampleSurface = aHit.box?.style === 'pillar' || aHit.box?.style === 'platform' ? 'metal' : 'concrete';
       }
+    }
+    for (const entry of destPelletDmg.values()) {
+      applyDestructibleHit(roomCode, entry.prop, entry.dmg);
     }
     for (const h of pelletHits.values()) {
       applyDamage(shooter, h.target, h.dmg, h.zone, weapon.id, sampleEnd);
@@ -1107,13 +1122,11 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     effDz /= nLen;
   }
 
-  const roomCode = shooter.roomCode || 'PUBLIC';
-  const roomDest = getRoomDestructibles(roomCode);
   const arenaHit = raycastArena(origin[0], origin[1], origin[2], effDx, effDy, effDz, weapon.range);
   const maxDist = arenaHit ? arenaHit.distance : weapon.range;
   const destHit = raycastDestructible(origin[0], origin[1], origin[2], effDx, effDy, effDz, maxDist, roomDest.broken);
   if (destHit) {
-    applyDestructibleHit(roomCode, destHit.prop, 1);
+    applyDestructibleHit(roomCode, destHit.prop, computeDamageWithFalloff(weapon, destHit.distance, 'body'));
   }
 
   function findBestPlayerHit(ox, oy, oz, distLimit) {
@@ -1488,7 +1501,8 @@ function updateBot(bot, dt, now) {
   const nx = bot.x + bot.vx * dt;
   const ny = bot.y + bot.vy * dt;
   const nz = bot.z + bot.vz * dt;
-  const res = resolvePlayerCollisions(nx, ny, nz, bot.vy);
+  const botDestBroken = getRoomDestructibles(bot.roomCode).broken;
+  const res = resolvePlayerCollisions(nx, ny, nz, bot.vy, PLAYER_RADIUS, undefined, botDestBroken);
   bot.x = res.x;
   bot.y = res.y;
   bot.z = res.z;
