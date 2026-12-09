@@ -1,9 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader, DRACO_GLTF_CONFIG } from 'three/addons/loaders/DRACOLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getArenaHalf, getActiveMap, ARENA_BOXES, JUMP_PADS, PICKUP_SPAWNS, getGroundSupportAt } from '/shared/arena.js';
 import { OPERATOR_SKINS } from '/shared/cosmetics.js';
@@ -18,6 +13,7 @@ import {
 } from './pbr-materials.js';
 import {
   setAssetQualityTier,
+  getAssetGltfLoader,
   preloadSoldierTemplates,
   getCachedSoldierGltf,
   loadSoldierGltf,
@@ -26,21 +22,16 @@ import {
   loadOptionalPropGltf,
 } from './asset-pipeline.js';
 
-let sharedGltfLoader = null;
-export function getSharedGltfLoader(renderer = null) {
-  if (!sharedGltfLoader) {
-    sharedGltfLoader = new GLTFLoader()
-      .setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG))
-      .setMeshoptDecoder(MeshoptDecoder);
-    if (renderer) {
-      sharedGltfLoader.setKTX2Loader(new KTX2Loader().detectSupport(renderer));
-    }
-  }
-  return sharedGltfLoader;
+export function getSharedGltfLoader() {
+  return getAssetGltfLoader();
 }
 
-export async function loadAnimatedGltfClone(url, renderer = null) {
-  const gltf = await getSharedGltfLoader(renderer).loadAsync(url);
+export async function loadAnimatedGltfClone(url) {
+  const [loader, SkeletonUtils] = await Promise.all([
+    getAssetGltfLoader(),
+    import('three/addons/utils/SkeletonUtils.js'),
+  ]);
+  const gltf = await loader.loadAsync(url);
   const root = SkeletonUtils.clone(gltf.scene);
   root.traverse((o) => {
     if (o.isMesh) {
