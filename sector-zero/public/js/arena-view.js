@@ -557,6 +557,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const propTimers = [];
   let disposed = false;
 
+  let windFoliageGroup = null;
   if (!isLow) {
     const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
     const bldgMat = new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.88, metalness: 0.14 });
@@ -564,6 +565,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     const bldgInst = new THREE.InstancedMesh(bldgGeom, bldgMat, bldgCount);
     bldgInst.castShadow = false;
     bldgInst.receiveShadow = false;
+    const winMat = new THREE.MeshBasicMaterial({
+      color: tod === 'night_ops' || tod === 'dusk' ? 0xffcb80 : 0x6b7f92,
+      transparent: true,
+      opacity: tod === 'night_ops' || tod === 'dusk' ? 0.65 : 0.28,
+    });
+    const winGeom = new THREE.PlaneGeometry(1.1, 1.4);
     const bd = new THREE.Object3D();
     for (let i = 0; i < bldgCount; i++) {
       const ang = (i / bldgCount) * Math.PI * 2 + 0.13;
@@ -571,17 +578,27 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       const w = 7 + (i % 3) * 4;
       const h = 14 + ((i * 7) % 24);
       const d = 7 + ((i + 1) % 3) * 4;
-      bd.position.set(Math.cos(ang) * dist, h * 0.5 - 0.5, Math.sin(ang) * dist);
+      const bx = Math.cos(ang) * dist;
+      const bz = Math.sin(ang) * dist;
+      bd.position.set(bx, h * 0.5 - 0.5, bz);
       bd.rotation.set(0, ang, 0);
       bd.scale.set(w, h, d);
       bd.updateMatrix();
       bldgInst.setMatrixAt(i, bd.matrix);
+
+      if (i % 2 === 0 && (tod === 'night_ops' || tod === 'dusk')) {
+        const win = new THREE.Mesh(winGeom, winMat);
+        win.position.set(bx - Math.cos(ang) * (w * 0.52), h * 0.55, bz - Math.sin(ang) * (w * 0.52));
+        win.lookAt(0, h * 0.55, 0);
+        mapRoot.add(win);
+      }
     }
     bldgInst.instanceMatrix.needsUpdate = true;
     mapRoot.add(bldgInst);
 
+    windFoliageGroup = new THREE.Group();
     const shrubGeom = new THREE.DodecahedronGeometry(0.65, 0);
-    const shrubMat = new THREE.MeshStandardMaterial({ color: 0x3a4a34, roughness: 0.92, metalness: 0.02 });
+    const shrubMat = new THREE.MeshStandardMaterial({ color: 0x354830, roughness: 0.92, metalness: 0.02 });
     const shrubCount = 28;
     const shrubInst = new THREE.InstancedMesh(shrubGeom, shrubMat, shrubCount);
     shrubInst.castShadow = false;
@@ -598,7 +615,50 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       shrubInst.setMatrixAt(i, sd.matrix);
     }
     shrubInst.instanceMatrix.needsUpdate = true;
-    mapRoot.add(shrubInst);
+    windFoliageGroup.add(shrubInst);
+    mapRoot.add(windFoliageGroup);
+
+    if (tod === 'dusk' || tod === 'night_ops') {
+      const puddleMat = new THREE.MeshPhysicalMaterial({
+        color: 0x1a222b,
+        roughness: 0.05,
+        metalness: 0.85,
+        clearcoat: 1.0,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      });
+      for (let p = 0; p < 10; p++) {
+        const ang = p * 1.9;
+        const rad = 6 + (p % 4) * (arenaHalf * 0.16);
+        const puddle = new THREE.Mesh(new THREE.CircleGeometry(1.4 + (p % 3) * 0.7, 16), puddleMat);
+        puddle.rotation.x = -Math.PI / 2;
+        puddle.position.set(Math.cos(ang) * rad, 0.024, Math.sin(ang) * rad);
+        mapRoot.add(puddle);
+      }
+    }
+
+    if (activeMap.id === 'district' || activeMap.id === 'compound') {
+      const roadLineMat = new THREE.MeshBasicMaterial({ color: 0xc2aa5a, transparent: true, opacity: 0.42 });
+      const dashGeom = new THREE.PlaneGeometry(0.28, 2.4);
+      for (let z = -arenaHalf + 6; z <= arenaHalf - 6; z += 5.2) {
+        const dash = new THREE.Mesh(dashGeom, roadLineMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(0, 0.018, z);
+        mapRoot.add(dash);
+      }
+    }
+
+    if (activeMap.id === 'outpost' || activeMap.id === 'compound') {
+      const pipeMat = createGunmetalPBR('#32373d', maxAniso);
+      const pipeGeom = new THREE.CylinderGeometry(0.18, 0.18, arenaHalf * 1.7, 10);
+      for (const pz of [-arenaHalf * 0.42, arenaHalf * 0.42]) {
+        const pipe = new THREE.Mesh(pipeGeom, pipeMat);
+        pipe.rotation.z = Math.PI / 2;
+        pipe.position.set(0, 6.2, pz);
+        mapRoot.add(pipe);
+      }
+    }
   }
 
   let dustPoints = null;
@@ -854,6 +914,9 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     },
     update(time, dt, pickupStates) {
       if (dustPoints && dustPoints.visible) dustPoints.rotation.y = time * 0.006;
+      if (windFoliageGroup) {
+        windFoliageGroup.rotation.z = Math.sin(time * 1.6) * 0.008;
+      }
       if (rainPoints && rainPositions) {
         for (let i = 0; i < rainPositions.length; i += 3) {
           rainPositions[i + 1] -= 18 * dt;
