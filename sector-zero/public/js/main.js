@@ -1214,6 +1214,7 @@ function connectWS() {
         if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
         ensureMapBuilt(msg.mapId);
       }
+      arenaView.syncBrokenDestructibles?.(msg.brokenDestructibles || []);
       if (msg.botDifficulty) {
         if (hud.el.botDifficultySelect) hud.el.botDifficultySelect.value = msg.botDifficulty;
         if (hud.el.pauseBotDifficultySelect) hud.el.pauseBotDifficultySelect.value = msg.botDifficulty;
@@ -1231,6 +1232,7 @@ function connectWS() {
         if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
         ensureMapBuilt(msg.mapId);
       }
+      arenaView.syncBrokenDestructibles?.([]);
       handleStateSnapshot(msg);
     } else if (msg.type === 'fx_shot') {
       const w = WEAPONS[msg.weapon] || WEAPONS.pulse;
@@ -1278,14 +1280,19 @@ function connectWS() {
 
       if (msg.hitNormal && msg.end) {
         vfx.spawnImpactDecal(msg.end, msg.hitNormal, w.color);
-        const destHit = arenaView.hitDestructible?.(msg.end);
-        if (destHit?.broken) {
-          vfx.spawnImpactSparks(destHit.pos, destHit.kind === 'glass' ? 0xbae6fd : 0xa17a50, 12, msg.hitNormal);
-        }
         if (msg.ricochet) {
           vfx.spawnImpactSparks(msg.end, 0xfef08a, 10, msg.hitNormal);
           sound.playRicochet(msg.end, occluded);
         }
+      }
+    } else if (msg.type === 'fx_destructible') {
+      if (msg.broken) {
+        arenaView.setDestructibleBroken?.(msg.id, true);
+        if (msg.pos) {
+          vfx.spawnImpactSparks(msg.pos, msg.kind === 'glass' ? 0xbae6fd : 0xa17a50, 14);
+        }
+      } else if (msg.pos) {
+        vfx.spawnImpactSparks(msg.pos, msg.kind === 'glass' ? 0xbae6fd : 0xa17a50, 5);
       }
     } else if (msg.type === 'near_miss') {
       sound.playNearMiss(msg.position);
@@ -1532,6 +1539,7 @@ function connectWS() {
         if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
         ensureMapBuilt(msg.mapId);
       }
+      arenaView.syncBrokenDestructibles?.([]);
       hud.setRespawning(false);
       hud.setScreen('playing');
       sound.playMatchStart();
