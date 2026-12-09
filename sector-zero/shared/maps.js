@@ -46,7 +46,7 @@ function makeEnterableBuilding(prefix, cx, cz, w, d, floorH = 4.0) {
   return boxes;
 }
 
-export const MAP_ORDER = ['compound', 'district', 'outpost', 'aiub'];
+export const MAP_ORDER = ['compound', 'district', 'outpost', 'aiub', 'killhouse'];
 
 export const MAPS = {
   compound: {
@@ -324,6 +324,70 @@ export const MAPS = {
       makeBox('aiub_acad_pil_ne', 16, 3.0, -30, 3.0, 6.0, 3.0, 'pillar'),
       makeBox('aiub_acad_pil_sw', -16, 3.0, 30, 3.0, 6.0, 3.0, 'pillar'),
       makeBox('aiub_acad_pil_se', 16, 3.0, 30, 3.0, 6.0, 3.0, 'pillar'),
+    ],
+  },
+  killhouse: {
+    id: 'killhouse',
+    name: 'KILLHOUSE (64m — Night-Ops CQB)',
+    half: 32,
+    wallHeight: 8,
+    timeOfDay: 'night_ops',
+    callouts: [
+      { id: 'cqb_house', label: 'SHOOTHOUSE', x: 0, z: 0 },
+      { id: 'office', label: 'OVERWATCH OFFICE', x: 0, z: -18 },
+      { id: 'cargo_w', label: 'WEST CONTAINERS', x: -18, z: 0 },
+      { id: 'cargo_e', label: 'EAST CONTAINERS', x: 18, z: 0 },
+      { id: 'courtyard', label: 'SOUTH BREACH', x: 0, z: 18 },
+    ],
+    domZones: [
+      { id: 'A', label: 'A', x: -18, y: 0, z: -12, radius: 3.8 },
+      { id: 'B', label: 'B', x: 0, y: 0, z: 0, radius: 4.0 },
+      { id: 'C', label: 'C', x: 18, y: 0, z: 12, radius: 3.8 },
+    ],
+    bombSites: [
+      { id: 'A', label: 'SITE A (SHOOTHOUSE)', x: 0, y: 0, z: 0, radius: 3.6 },
+      { id: 'B', label: 'SITE B (EAST CARGO)', x: 18, y: 0, z: 8, radius: 3.6 },
+    ],
+    jumpPads: [
+      { id: 'kh_pad_w', x: -24, y: 0.08, z: -18, radius: 1.5, boostY: 13.8, boostX: 3.5, boostZ: 0 },
+      { id: 'kh_pad_e', x: 24, y: 0.08, z: 18, radius: 1.5, boostY: 13.8, boostX: -3.5, boostZ: 0 },
+    ],
+    pickups: [
+      { id: 'kh_hp_mid', type: 'health', x: 0, y: 0.9, z: 0, value: 45, respawnTime: 14 },
+      { id: 'kh_shd_office', type: 'shield', x: 0, y: 4.75, z: -18, value: 50, respawnTime: 18 },
+      { id: 'kh_hp_w', type: 'health', x: -20, y: 0.9, z: 12, value: 40, respawnTime: 15 },
+      { id: 'kh_shd_e', type: 'shield', x: 20, y: 0.9, z: -12, value: 45, respawnTime: 16 },
+    ],
+    spawns: [
+      { x: -26, y: 0.1, z: -26, yaw: -Math.PI * 0.75 },
+      { x: 0, y: 0.1, z: -27, yaw: Math.PI },
+      { x: 26, y: 0.1, z: -26, yaw: Math.PI * 0.75 },
+      { x: -26, y: 0.1, z: 26, yaw: -Math.PI * 0.25 },
+      { x: 0, y: 0.1, z: 27, yaw: 0 },
+      { x: 26, y: 0.1, z: 26, yaw: Math.PI * 0.25 },
+      { x: -27, y: 0.1, z: -6, yaw: -Math.PI * 0.5 },
+      { x: 27, y: 0.1, z: 6, yaw: Math.PI * 0.5 },
+      { x: -12, y: 0.1, z: -26, yaw: Math.PI },
+      { x: 12, y: 0.1, z: 26, yaw: 0 },
+    ],
+    boxes: [
+      ...makePerimeter(32, 8),
+      ...makeEnterableBuilding('kh_office', 0, -18, 12, 8, 3.8),
+      makeBox('kh_sh_wall_nw', -5.5, 1.5, -5.5, 4.5, 3.0, 0.7, 'wall'),
+      makeBox('kh_sh_wall_ne', 5.5, 1.5, -5.5, 4.5, 3.0, 0.7, 'wall'),
+      makeBox('kh_sh_wall_sw', -5.5, 1.5, 5.5, 4.5, 3.0, 0.7, 'wall'),
+      makeBox('kh_sh_wall_se', 5.5, 1.5, 5.5, 4.5, 3.0, 0.7, 'wall'),
+      makeBox('kh_sh_mid_w', -7.4, 1.5, 0, 0.7, 3.0, 5.0, 'wall'),
+      makeBox('kh_sh_mid_e', 7.4, 1.5, 0, 0.7, 3.0, 5.0, 'wall'),
+      makeBox('kh_sh_cover_c', 0, 0.6, 0, 2.8, 1.2, 1.0, 'cover'),
+      makeBox('kh_cont_w1', -18, 1.4, -7, 3.0, 2.8, 7.2, 'cover'),
+      makeBox('kh_cont_w2', -18, 1.4, 7, 3.0, 2.8, 7.2, 'cover'),
+      makeBox('kh_cont_e1', 18, 1.4, -7, 3.0, 2.8, 7.2, 'cover'),
+      makeBox('kh_cont_e2', 18, 1.4, 7, 3.0, 2.8, 7.2, 'cover'),
+      makeBox('kh_barricade_s1', -7, 0.65, 16, 4.0, 1.3, 1.0, 'cover'),
+      makeBox('kh_barricade_s2', 7, 0.65, 16, 4.0, 1.3, 1.0, 'cover'),
+      makeBox('kh_tower_sw', -16, 2.2, 20, 4.2, 4.4, 4.2, 'pillar'),
+      makeBox('kh_tower_se', 16, 2.2, 20, 4.2, 4.4, 4.2, 'pillar'),
     ],
   },
 };
