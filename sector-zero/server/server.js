@@ -1570,22 +1570,28 @@ setInterval(() => {
     let nx = gr.x + gr.vx * dt;
     let ny = gr.y + gr.vy * dt;
     let nz = gr.z + gr.vz * dt;
-    if (ny <= 0.14) {
-      ny = 0.14;
+    const floorY = getFloorHeightAt(nx, nz, gr.y + 0.5) + 0.14;
+    if (ny <= floorY) {
+      ny = floorY;
       gr.vy = -gr.vy * 0.42;
       gr.vx *= 0.68;
       gr.vz *= 0.68;
     }
-    const wall = raycastArena(gr.x, gr.y, gr.z, gr.vx, gr.vy, gr.vz, Math.hypot(gr.vx, gr.vy, gr.vz) * dt + 0.2);
+    const grSpd = Math.hypot(gr.vx, gr.vy, gr.vz);
+    const wall =
+      grSpd > 0.01
+        ? raycastArena(gr.x, gr.y, gr.z, gr.vx / grSpd, gr.vy / grSpd, gr.vz / grSpd, grSpd * dt + 0.2)
+        : null;
     if (wall && wall.normal) {
       const dot = gr.vx * wall.normal[0] + gr.vy * wall.normal[1] + gr.vz * wall.normal[2];
       gr.vx = (gr.vx - 2 * dot * wall.normal[0]) * 0.55;
       gr.vy = (gr.vy - 2 * dot * wall.normal[1]) * 0.55;
       gr.vz = (gr.vz - 2 * dot * wall.normal[2]) * 0.55;
     } else {
-      gr.x = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, nx));
+      const arenaHalfNow = getArenaHalf();
+      gr.x = Math.max(-arenaHalfNow + 0.5, Math.min(arenaHalfNow - 0.5, nx));
       gr.y = ny;
-      gr.z = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, nz));
+      gr.z = Math.max(-arenaHalfNow + 0.5, Math.min(arenaHalfNow - 0.5, nz));
     }
 
     if (now >= gr.detonateAt) {
