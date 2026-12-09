@@ -293,6 +293,11 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     ramp: createPanelPBR({ baseHex: '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso, fastMode: isLow }),
   };
   applyExternalPbrMaps(materials.wall, '/assets/textures/wall', 2, 1, maxAniso);
+  applyExternalPbrMaps(materials.pillar, '/assets/textures/pillar', 1, 2, maxAniso);
+  applyExternalPbrMaps(materials.cover, '/assets/textures/metal', 2, 1, maxAniso);
+  applyExternalPbrMaps(materials.platform, '/assets/textures/metal', 3, 3, maxAniso);
+  applyExternalPbrMaps(materials.bridge, '/assets/textures/metal', 3, 1, maxAniso);
+  applyExternalPbrMaps(materials.ramp, '/assets/textures/pillar', 1, 1, maxAniso);
 
   const darkSteelMat = isLow
     ? new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.45, metalness: 0.75 })
@@ -488,6 +493,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       roughness: 0.94,
       metalness: 0.02,
     });
+    applyExternalPbrMaps(lawnMat, '/assets/textures/grass', 6, 6, maxAniso);
     const lawn = new THREE.Mesh(new THREE.PlaneGeometry(24, 22), lawnMat);
     lawn.rotation.x = -Math.PI / 2;
     lawn.position.set(0, 0.02, 0);
@@ -548,33 +554,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
   const propTimers = [];
   let disposed = false;
-  let lowCoverIdx = 0;
-  let propChunkIdx = 0;
-  if (!isLow) {
-    for (const b of ARENA_BOXES) {
-      if (b.style !== 'cover') continue;
-      const propName =
-        b.size[0] >= 3.5
-          ? 'container'
-          : b.size[1] <= 1.2
-            ? lowCoverIdx++ % 2 === 0
-              ? 'sandbags'
-              : 'barrier'
-            : 'crate';
-      const delayMs = 450 + Math.floor(propChunkIdx++ / 3) * 55;
-      const tid = setTimeout(() => {
-        if (disposed || !mapRoot.parent) return;
-        loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
-          if (disposed || !propRoot || !mapRoot.parent) return;
-          const holder = new THREE.Group();
-          holder.position.set(b.center[0], b.min[1], b.center[2]);
-          holder.add(propRoot);
-          propGroup.add(holder);
-        });
-      }, delayMs);
-      propTimers.push(tid);
-    }
-  }
 
   if (!isLow) {
     const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
@@ -769,6 +748,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       roughness: 0.88,
       metalness: 0.06,
     });
+    applyExternalPbrMaps(crateMat, '/assets/textures/wood', 1, 1, maxAniso);
     const glassGeom = new THREE.BoxGeometry(1.4, 1.15, 0.08);
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0x8cc8e6,
