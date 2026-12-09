@@ -1,0 +1,14 @@
+{
+  "name": "sector-zero-root",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "npm --prefix sector-zero test"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "ws": "^8.18.0"
+  }
+}
