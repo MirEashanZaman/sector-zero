@@ -60,6 +60,89 @@ function makeMedkitCrossTexture() {
   return tex;
 }
 
+function makeGrassTurfTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  for (let y = 0; y < 256; y++) {
+    const stripe = (Math.floor(y / 32) % 2 === 0) ? 6 : -6;
+    for (let x = 0; x < 256; x++) {
+      const n = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+      const gVar = Math.abs(n) * 26 - 13 + stripe;
+      const r = Math.max(24, Math.min(90, Math.round(48 + gVar * 0.7)));
+      const g = Math.max(46, Math.min(120, Math.round(78 + gVar)));
+      const b = Math.max(22, Math.min(72, Math.round(40 + gVar * 0.55)));
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(x, y, 2, 2);
+      x += 1;
+    }
+    y += 1;
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  return tex;
+}
+
+function makeGlassPanelTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#1c446e');
+  grad.addColorStop(0.5, '#2b6194');
+  grad.addColorStop(1, '#163554');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = 'rgba(205, 222, 238, 0.55)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 256; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 2);
+  return tex;
+}
+
+function makeWoodCrateTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#5f4934';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 24) {
+    ctx.fillStyle = y % 48 === 0 ? '#69513a' : '#56412d';
+    ctx.fillRect(0, y, 128, 22);
+    ctx.fillStyle = '#2e2217';
+    ctx.fillRect(0, y + 22, 128, 2);
+  }
+  ctx.strokeStyle = '#3b2c1d';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 118, 118);
+  ctx.beginPath();
+  ctx.moveTo(10, 10);
+  ctx.lineTo(118, 118);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeHazardStripeTexture() {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -157,17 +240,17 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const tod = activeMap.timeOfDay || 'noon';
   const todLighting =
     tod === 'dusk'
-      ? { fog: 0x6b6068, sky: 0xd8a88c, gnd: 0x322b29, sunCol: 0xffb882, sunInt: isLow ? 2.1 : 2.8, sunPos: [42, 22, -26] }
+      ? { fog: 0x554c54, sky: 0xc29378, gnd: 0x26201e, sunCol: 0xffa86a, sunInt: isLow ? 2.6 : 3.3, sunPos: [42, 20, -26] }
       : tod === 'dawn'
-        ? { fog: 0x7d8a98, sky: 0xb8cde4, gnd: 0x363430, sunCol: 0xffe0b8, sunInt: isLow ? 2.2 : 2.9, sunPos: [-38, 24, 24] }
-        : { fog: 0x88939e, sky: 0xc8d8e8, gnd: 0x3b362e, sunCol: 0xfff1dc, sunInt: isLow ? 2.4 : 3.1, sunPos: [28, 36, 18] };
+        ? { fog: 0x677584, sky: 0xa6bed8, gnd: 0x2a2824, sunCol: 0xffd6a6, sunInt: isLow ? 2.7 : 3.4, sunPos: [-38, 22, 24] }
+        : { fog: 0x7b8794, sky: 0xb6cae0, gnd: 0x2c2822, sunCol: 0xffe9ce, sunInt: isLow ? 2.8 : 3.5, sunPos: [28, 34, 18] };
 
   const envControl = createAtmosphericEnvironment(renderer, scene, isLow ? null : '/assets/env/sky.hdr', {
     lowPower: isLow,
   });
-  scene.fog = new THREE.FogExp2(todLighting.fog, arenaHalf > 35 ? 0.0048 : 0.0068);
+  scene.fog = new THREE.FogExp2(todLighting.fog, arenaHalf > 35 ? 0.0056 : 0.0074);
 
-  const hemi = new THREE.HemisphereLight(todLighting.sky, todLighting.gnd, isLow ? 1.65 : 1.05);
+  const hemi = new THREE.HemisphereLight(todLighting.sky, todLighting.gnd, isLow ? 0.95 : 0.62);
   mapRoot.add(hemi);
 
   const sun = new THREE.DirectionalLight(todLighting.sunCol, todLighting.sunInt);
@@ -400,14 +483,18 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   scene.add(propGroup);
 
   if (activeMap.id === 'aiub') {
-    const lawnMat = new THREE.MeshStandardMaterial({ color: 0x3b6e3c, roughness: 0.92, metalness: 0.02 });
+    const lawnMat = new THREE.MeshStandardMaterial({
+      map: makeGrassTurfTexture(),
+      roughness: 0.94,
+      metalness: 0.02,
+    });
     const lawn = new THREE.Mesh(new THREE.PlaneGeometry(24, 22), lawnMat);
     lawn.rotation.x = -Math.PI / 2;
     lawn.position.set(0, 0.02, 0);
-    lawn.receiveShadow = true;
+    lawn.receiveShadow = !isLow;
     mapRoot.add(lawn);
 
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xe6ece8, transparent: true, opacity: 0.65 });
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xd8dfd9, transparent: true, opacity: 0.45 });
     const centerRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.8, 28), lineMat);
     centerRing.rotation.x = -Math.PI / 2;
     centerRing.position.set(0, 0.03, 0);
@@ -415,38 +502,48 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
     const globeGroup = new THREE.Group();
     globeGroup.position.set(0, 4.25, -24);
-    const globeMat = new THREE.MeshStandardMaterial({
-      color: 0x2b6cb0,
-      roughness: 0.22,
-      metalness: 0.58,
+    const globeMat = new THREE.MeshPhysicalMaterial({
+      map: makeGlassPanelTexture(),
+      roughness: 0.14,
+      metalness: 0.62,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
     });
-    const globeSphere = new THREE.Mesh(new THREE.SphereGeometry(3.8, isUltraLow ? 10 : 18, isUltraLow ? 8 : 14), globeMat);
+    const globeSphere = new THREE.Mesh(new THREE.SphereGeometry(3.8, isUltraLow ? 12 : 24, isUltraLow ? 10 : 18), globeMat);
     globeSphere.position.y = 4.2;
     globeSphere.castShadow = !isLow;
     globeGroup.add(globeSphere);
 
-    const ringMat = new THREE.MeshStandardMaterial({ color: 0xdce4ee, roughness: 0.35, metalness: 0.72 });
-    const eqRing = new THREE.Mesh(new THREE.TorusGeometry(3.92, 0.14, 8, isUltraLow ? 18 : 32), ringMat);
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0xbac4ce, roughness: 0.32, metalness: 0.82 });
+    const eqRing = new THREE.Mesh(new THREE.TorusGeometry(3.92, 0.14, 8, isUltraLow ? 18 : 36), ringMat);
     eqRing.rotation.x = Math.PI / 2;
     eqRing.position.y = 4.2;
     globeGroup.add(eqRing);
 
-    const merRing = new THREE.Mesh(new THREE.TorusGeometry(3.92, 0.12, 8, isUltraLow ? 18 : 32), ringMat);
+    const merRing = new THREE.Mesh(new THREE.TorusGeometry(3.92, 0.12, 8, isUltraLow ? 18 : 36), ringMat);
     merRing.position.y = 4.2;
     globeGroup.add(merRing);
 
-    const baseColMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.3 });
+    const baseColMat = new THREE.MeshStandardMaterial({ color: 0x333c46, roughness: 0.72, metalness: 0.35 });
     for (const [cx, cz] of [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 2.4, 8), baseColMat);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 2.4, 10), baseColMat);
       col.position.set(cx, 1.2, cz);
       globeGroup.add(col);
     }
     mapRoot.add(globeGroup);
 
-    const gateBeamMat = new THREE.MeshStandardMaterial({ color: 0x1e4e8c, roughness: 0.45, metalness: 0.35 });
+    const gateBeamMat = createPanelPBR({
+      baseHex: '#24476e',
+      metalness: 0.28,
+      roughness: 0.62,
+      variant: 'concrete',
+      maxAniso,
+      fastMode: isLow,
+    });
     const gateBeam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.3, 13.6), gateBeamMat);
     gateBeam.position.set(32, 7.0, 0);
     gateBeam.castShadow = !isLow;
+    gateBeam.receiveShadow = !isLow;
     mapRoot.add(gateBeam);
   }
   const propTimers = [];
@@ -667,14 +764,19 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const destructibleMeshes = new Map();
   if (!isUltraLow) {
     const crateGeom = new THREE.BoxGeometry(0.78, 0.78, 0.78);
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x6f553b, roughness: 0.88, metalness: 0.05 });
+    const crateMat = new THREE.MeshStandardMaterial({
+      map: makeWoodCrateTexture(),
+      roughness: 0.88,
+      metalness: 0.06,
+    });
     const glassGeom = new THREE.BoxGeometry(1.4, 1.15, 0.08);
-    const glassMat = new THREE.MeshStandardMaterial({
+    const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0x8cc8e6,
-      roughness: 0.12,
-      metalness: 0.15,
+      roughness: 0.08,
+      metalness: 0.12,
+      clearcoat: 1.0,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.36,
     });
     for (const dp of DESTRUCTIBLE_PROPS) {
       const isGlass = dp.kind === 'glass';
@@ -742,7 +844,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     },
     setIblEnabled(enabled) {
       envControl.setIblEnabled(enabled);
-      hemi.intensity = enabled ? 1.05 : 1.65;
+      hemi.intensity = enabled ? 0.62 : 0.95;
     },
     update(time, dt, pickupStates) {
       if (dustPoints && dustPoints.visible) dustPoints.rotation.y = time * 0.006;
