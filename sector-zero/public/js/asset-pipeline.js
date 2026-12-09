@@ -98,21 +98,21 @@ export function findRigBones(root) {
   root.traverse((o) => {
     if (!o.isBone) return;
     const n = o.name.toLowerCase();
-    if (!bones.hips && (n === 'hips' || n === 'pelvis')) bones.hips = o;
+    if (!bones.hips && (n === 'hips' || n === 'pelvis' || n.endsWith(':hips'))) bones.hips = o;
     if (!bones.spine && (n.includes('spine2') || n.includes('spine1') || n === 'spine' || n === 'chest' || n === 'torso')) bones.spine = o;
     if (!bones.head && n.includes('head') && !n.includes('end')) bones.head = o;
-    if (!bones.upperArmL && n === 'upperarm.l') bones.upperArmL = o;
-    if (!bones.lowerArmL && n === 'lowerarm.l') bones.lowerArmL = o;
-    if (!bones.handL && (n === 'wrist.l' || n === 'hand.l' || n === 'lefthand')) bones.handL = o;
-    if (!bones.upperArmR && n === 'upperarm.r') bones.upperArmR = o;
-    if (!bones.lowerArmR && n === 'lowerarm.r') bones.lowerArmR = o;
+    if (!bones.upperArmL && (n === 'upperarm.l' || n.endsWith(':leftarm'))) bones.upperArmL = o;
+    if (!bones.lowerArmL && (n === 'lowerarm.l' || n.endsWith(':leftforearm'))) bones.lowerArmL = o;
+    if (!bones.handL && (n === 'wrist.l' || n === 'hand.l' || n.includes('lefthand'))) bones.handL = o;
+    if (!bones.upperArmR && (n === 'upperarm.r' || n.endsWith(':rightarm'))) bones.upperArmR = o;
+    if (!bones.lowerArmR && (n === 'lowerarm.r' || n.endsWith(':rightforearm'))) bones.lowerArmR = o;
     if (!bones.rightHand && (n === 'wrist.r' || n.includes('righthand') || n.includes('hand_r') || n.includes('r_hand') || n === 'wristr' || n === 'handr')) bones.rightHand = o;
-    if (!bones.upperLegL && n === 'upperleg.l') bones.upperLegL = o;
-    if (!bones.lowerLegL && n === 'lowerleg.l') bones.lowerLegL = o;
-    if (!bones.footL && n === 'foot.l') bones.footL = o;
-    if (!bones.upperLegR && n === 'upperleg.r') bones.upperLegR = o;
-    if (!bones.lowerLegR && n === 'lowerleg.r') bones.lowerLegR = o;
-    if (!bones.footR && n === 'foot.r') bones.footR = o;
+    if (!bones.upperLegL && (n === 'upperleg.l' || n.endsWith(':leftupleg'))) bones.upperLegL = o;
+    if (!bones.lowerLegL && (n === 'lowerleg.l' || n.endsWith(':leftleg'))) bones.lowerLegL = o;
+    if (!bones.footL && (n === 'foot.l' || n.endsWith(':leftfoot'))) bones.footL = o;
+    if (!bones.upperLegR && (n === 'upperleg.r' || n.endsWith(':rightupleg'))) bones.upperLegR = o;
+    if (!bones.lowerLegR && (n === 'lowerleg.r' || n.endsWith(':rightleg'))) bones.lowerLegR = o;
+    if (!bones.footR && (n === 'foot.r' || n.endsWith(':rightfoot'))) bones.footR = o;
   });
   return bones;
 }
