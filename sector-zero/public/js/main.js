@@ -229,10 +229,12 @@ const initialEffectiveTier = savedQuality === 'auto' ? detectedTier : savedQuali
 sound.setLowMemoryMode(initialEffectiveTier === 'ultra_low');
 
 let arenaView = buildArenaScene(scene, renderer, initialEffectiveTier);
+const brokenDestructibles = new Set();
 function ensureMapBuilt(mapId) {
   if (!mapId || mapId === getActiveMapId()) return;
   arenaView.dispose?.();
   vfx.clearTransient?.();
+  brokenDestructibles.clear();
   setActiveMap(mapId);
   const eff = settings.quality === 'auto' ? detectedTier : settings.quality;
   arenaView = buildArenaScene(scene, renderer, eff);
@@ -1214,6 +1216,8 @@ function connectWS() {
         if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
         ensureMapBuilt(msg.mapId);
       }
+      brokenDestructibles.clear();
+      for (const bid of msg.brokenDestructibles || []) brokenDestructibles.add(bid);
       arenaView.syncBrokenDestructibles?.(msg.brokenDestructibles || []);
       if (msg.botDifficulty) {
         if (hud.el.botDifficultySelect) hud.el.botDifficultySelect.value = msg.botDifficulty;
@@ -1232,6 +1236,7 @@ function connectWS() {
         if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
         ensureMapBuilt(msg.mapId);
       }
+      brokenDestructibles.clear();
       arenaView.syncBrokenDestructibles?.([]);
       handleStateSnapshot(msg);
     } else if (msg.type === 'fx_shot') {
@@ -1287,6 +1292,7 @@ function connectWS() {
       }
     } else if (msg.type === 'fx_destructible') {
       if (msg.broken) {
+        brokenDestructibles.add(msg.id);
         arenaView.setDestructibleBroken?.(msg.id, true);
         if (msg.pos) {
           vfx.spawnImpactSparks(msg.pos, msg.kind === 'glass' ? 0xbae6fd : 0xa17a50, 14);
@@ -1539,6 +1545,7 @@ function connectWS() {
         if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
         ensureMapBuilt(msg.mapId);
       }
+      brokenDestructibles.clear();
       arenaView.syncBrokenDestructibles?.([]);
       hud.setRespawning(false);
       hud.setScreen('playing');
@@ -2344,7 +2351,8 @@ renderer.setAnimationLoop(() => {
       player.z + player.vz * dt,
       player.vy,
       undefined,
-      bodyHeight
+      bodyHeight,
+      brokenDestructibles
     );
     player.x = res.x;
     player.y = res.y;
@@ -2497,7 +2505,11 @@ renderer.setAnimationLoop(() => {
         kx = tr[i0].x + (tr[i1].x - tr[i0].x) * frac;
         ky = tr[i0].y + (tr[i1].y - tr[i0].y) * frac;
         kz = tr[i0].z + (tr[i1].z - tr[i0].z) * frac;
-        kyaw = tr[i0].yaw || 0;
+        const y0 = tr[i0].yaw || 0;
+        let dyaw = (tr[i1].yaw || 0) - y0;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        kyaw = y0 + dyaw * frac;
       }
       const pivotY = ky + 1.55;
       const backX = Math.sin(kyaw);
