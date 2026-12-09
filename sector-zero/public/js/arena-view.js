@@ -140,7 +140,10 @@ function mergeStaticGroupByMaterial(group) {
   }
 }
 
+let activeArenaTier = 'medium';
+
 export function buildArenaScene(scene, renderer, tier = 'medium') {
+  activeArenaTier = tier;
   const isUltraLow = tier === 'ultra_low';
   const isLow = tier === 'low' || isUltraLow;
   const arenaHalf = getArenaHalf();
@@ -152,9 +155,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   setPbrQualityTier(tier);
   setAssetQualityTier(tier);
   const maxAniso = isUltraLow ? 1 : isLow ? 2 : Math.min(tier === 'high' ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
+  let soldierPreloadTimer = null;
   if (!isLow) {
-    getSharedGltfLoader(renderer);
-    preloadSoldierTemplates(renderer);
+    soldierPreloadTimer = setTimeout(() => {
+      getSharedGltfLoader(renderer);
+      preloadSoldierTemplates(renderer);
+    }, 1200);
   }
 
   const tod = activeMap.timeOfDay || 'noon';
@@ -193,7 +199,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   mapRoot.add(sun.target);
 
   const floorRepeat = Math.max(14, Math.round(arenaHalf * 0.5));
-  const floorMat = createConcreteFloorPBR(floorRepeat, floorRepeat, maxAniso, isLow);
+  const floorMat = createConcreteFloorPBR(floorRepeat, floorRepeat, maxAniso, true);
   applyExternalPbrMaps(floorMat, '/assets/textures/ground', floorRepeat, floorRepeat, maxAniso);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(arenaHalf * 2, arenaHalf * 2),
@@ -205,7 +211,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   mapRoot.add(floor);
 
   const materials = {
-    wall: createPanelPBR({ baseHex: '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: isLow }),
+    wall: createPanelPBR({ baseHex: '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: true }),
     pillar: createPanelPBR({ baseHex: '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
     cover: createPanelPBR({ baseHex: '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso, fastMode: isLow }),
     platform: createPanelPBR({ baseHex: '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso, fastMode: isLow }),
@@ -230,8 +236,8 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     const geom = new THREE.BoxGeometry(b.size[0], b.size[1], b.size[2]);
     const mesh = new THREE.Mesh(geom, materials[b.style] || materials.cover);
     mesh.position.set(b.center[0], b.center[1], b.center[2]);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = !isLow;
+    mesh.receiveShadow = !isLow;
     mesh.name = b.id;
     arenaGroup.add(mesh);
 
@@ -396,32 +402,85 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   const propGroup = new THREE.Group();
   scene.add(propGroup);
+
+  if (activeMap.id === 'aiub') {
+    const lawnMat = new THREE.MeshStandardMaterial({ color: 0x3b6e3c, roughness: 0.92, metalness: 0.02 });
+    const lawn = new THREE.Mesh(new THREE.PlaneGeometry(24, 22), lawnMat);
+    lawn.rotation.x = -Math.PI / 2;
+    lawn.position.set(0, 0.02, 0);
+    lawn.receiveShadow = true;
+    mapRoot.add(lawn);
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xe6ece8, transparent: true, opacity: 0.65 });
+    const centerRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.8, 28), lineMat);
+    centerRing.rotation.x = -Math.PI / 2;
+    centerRing.position.set(0, 0.03, 0);
+    mapRoot.add(centerRing);
+
+    const globeGroup = new THREE.Group();
+    globeGroup.position.set(0, 4.25, -24);
+    const globeMat = new THREE.MeshStandardMaterial({
+      color: 0x2b6cb0,
+      roughness: 0.22,
+      metalness: 0.58,
+    });
+    const globeSphere = new THREE.Mesh(new THREE.SphereGeometry(3.8, isUltraLow ? 10 : 18, isUltraLow ? 8 : 14), globeMat);
+    globeSphere.position.y = 4.2;
+    globeSphere.castShadow = !isLow;
+    globeGroup.add(globeSphere);
+
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0xdce4ee, roughness: 0.35, metalness: 0.72 });
+    const eqRing = new THREE.Mesh(new THREE.TorusGeometry(3.92, 0.14, 8, isUltraLow ? 18 : 32), ringMat);
+    eqRing.rotation.x = Math.PI / 2;
+    eqRing.position.y = 4.2;
+    globeGroup.add(eqRing);
+
+    const merRing = new THREE.Mesh(new THREE.TorusGeometry(3.92, 0.12, 8, isUltraLow ? 18 : 32), ringMat);
+    merRing.position.y = 4.2;
+    globeGroup.add(merRing);
+
+    const baseColMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.3 });
+    for (const [cx, cz] of [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 2.4, 8), baseColMat);
+      col.position.set(cx, 1.2, cz);
+      globeGroup.add(col);
+    }
+    mapRoot.add(globeGroup);
+
+    const gateBeamMat = new THREE.MeshStandardMaterial({ color: 0x1e4e8c, roughness: 0.45, metalness: 0.35 });
+    const gateBeam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.3, 13.6), gateBeamMat);
+    gateBeam.position.set(32, 7.0, 0);
+    gateBeam.castShadow = !isLow;
+    mapRoot.add(gateBeam);
+  }
   const propTimers = [];
   let disposed = false;
   let lowCoverIdx = 0;
   let propChunkIdx = 0;
-  for (const b of ARENA_BOXES) {
-    if (b.style !== 'cover') continue;
-    const propName =
-      b.size[0] >= 3.5
-        ? 'container'
-        : b.size[1] <= 1.2
-          ? lowCoverIdx++ % 2 === 0
-            ? 'sandbags'
-            : 'barrier'
-          : 'crate';
-    const delayMs = Math.floor(propChunkIdx++ / 3) * 40;
-    const tid = setTimeout(() => {
-      if (disposed || !mapRoot.parent) return;
-      loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
-        if (disposed || !propRoot || !mapRoot.parent) return;
-        const holder = new THREE.Group();
-        holder.position.set(b.center[0], b.min[1], b.center[2]);
-        holder.add(propRoot);
-        propGroup.add(holder);
-      });
-    }, delayMs);
-    propTimers.push(tid);
+  if (tier === 'high') {
+    for (const b of ARENA_BOXES) {
+      if (b.style !== 'cover') continue;
+      const propName =
+        b.size[0] >= 3.5
+          ? 'container'
+          : b.size[1] <= 1.2
+            ? lowCoverIdx++ % 2 === 0
+              ? 'sandbags'
+              : 'barrier'
+            : 'crate';
+      const delayMs = 600 + Math.floor(propChunkIdx++ / 3) * 60;
+      const tid = setTimeout(() => {
+        if (disposed || !mapRoot.parent) return;
+        loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
+          if (disposed || !propRoot || !mapRoot.parent) return;
+          const holder = new THREE.Group();
+          holder.position.set(b.center[0], b.min[1], b.center[2]);
+          holder.add(propRoot);
+          propGroup.add(holder);
+        });
+      }, delayMs);
+      propTimers.push(tid);
+    }
   }
 
   if (!isLow) {
@@ -529,7 +588,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
 
   const padMeshes = [];
-  const padGrateMat = createPanelPBR({ baseHex: '#4b4e52', metalness: 0.78, roughness: 0.45, variant: 'grate', maxAniso });
+  const padGrateMat = createPanelPBR({ baseHex: '#4b4e52', metalness: 0.78, roughness: 0.45, variant: 'grate', maxAniso, fastMode: isLow });
   const padIndicatorMat = new THREE.MeshStandardMaterial({
     color: 0xd49b38,
     emissive: 0xc27b1a,
@@ -610,8 +669,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     mapId: activeMap.id,
     dispose() {
       disposed = true;
+      if (soldierPreloadTimer) clearTimeout(soldierPreloadTimer);
       for (const tid of propTimers) clearTimeout(tid);
       propTimers.length = 0;
+      envControl.dispose?.();
       const disposeGroup = (obj) => {
         if (!obj) return;
         scene.remove(obj);
@@ -810,7 +871,8 @@ function applySkinToRiggedRoot(rigRoot, skinId) {
 
 function applyRigFootAndHandIK(bones, { x = 0, y = 0, z = 0, yaw = 0, grounded = true, stance = 'stand', weaponId = 'pulse', crouching = false }) {
   if (!bones) return;
-  const isStandOrCrouch = grounded && stance !== 'prone';
+  const runFootIk = activeArenaTier !== 'ultra_low' && activeArenaTier !== 'low';
+  const isStandOrCrouch = runFootIk && grounded && stance !== 'prone';
   if (isStandOrCrouch) {
     const sup = getGroundSupportAt(x, y, z, yaw);
     if (bones.hips) bones.hips.position.y += sup.hipDrop;
@@ -845,6 +907,10 @@ function applyRigFootAndHandIK(bones, { x = 0, y = 0, z = 0, yaw = 0, grounded =
 }
 
 let sharedContactShadowMat = null;
+const SHARED_CONTACT_DISC_GEOM = new THREE.PlaneGeometry(0.95, 0.95);
+const SHARED_HP_BG_GEOM = new THREE.PlaneGeometry(0.68, 0.045);
+const SHARED_HP_FILL_GEOM = new THREE.PlaneGeometry(0.66, 0.032);
+const SHARED_HP_BG_MAT = new THREE.MeshBasicMaterial({ color: 0x16181a, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
 function getContactShadowMaterial() {
   if (sharedContactShadowMat) return sharedContactShadowMat;
   const c = document.createElement('canvas');
@@ -868,7 +934,7 @@ function getContactShadowMaterial() {
 
 export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinId = 'standard') {
   const root = new THREE.Group();
-  const contactDisc = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), getContactShadowMaterial());
+  const contactDisc = new THREE.Mesh(SHARED_CONTACT_DISC_GEOM, getContactShadowMaterial());
   contactDisc.rotation.x = -Math.PI / 2;
   contactDisc.position.y = 0.025;
   root.add(contactDisc);
@@ -880,13 +946,10 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
 
     const nameplate = makeNameSprite(name);
     nameplate.position.set(0, 2.18, 0);
-    const hpBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.68, 0.045),
-      new THREE.MeshBasicMaterial({ color: 0x16181a, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
-    );
+    const hpBg = new THREE.Mesh(SHARED_HP_BG_GEOM, SHARED_HP_BG_MAT);
     hpBg.position.set(0, 2.02, 0);
     const hpFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.66, 0.032),
+      SHARED_HP_FILL_GEOM,
       new THREE.MeshBasicMaterial({ color: 0xd6d2c6, side: THREE.DoubleSide })
     );
     hpFill.position.set(0, 2.02, 0.008);
@@ -1209,13 +1272,10 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
 
   const nameplate = makeNameSprite(name);
   nameplate.position.set(0, 2.18, 0);
-  const hpBg = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.68, 0.045),
-    new THREE.MeshBasicMaterial({ color: 0x16181a, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
-  );
+  const hpBg = new THREE.Mesh(SHARED_HP_BG_GEOM, SHARED_HP_BG_MAT);
   hpBg.position.set(0, 2.02, 0);
   const hpFill = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.66, 0.032),
+    SHARED_HP_FILL_GEOM,
     new THREE.MeshBasicMaterial({ color: 0xd6d2c6, side: THREE.DoubleSide })
   );
   hpFill.position.set(0, 2.02, 0.008);
@@ -1307,7 +1367,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       mixer.update(dt);
       torso.rotation.z = -lean * 0.22;
       head.rotation.x = Math.max(-0.55, Math.min(0.55, pitch || 0));
-      if (alive && grounded && stance !== 'prone') {
+      if (alive && grounded && stance !== 'prone' && activeArenaTier !== 'ultra_low' && activeArenaTier !== 'low') {
         const sup = getGroundSupportAt(x, y, z, yaw);
         pelvis.position.y += sup.hipDrop;
         legL.rotation.x += -sup.slopePitch * 0.45;
