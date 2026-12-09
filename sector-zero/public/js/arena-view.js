@@ -252,7 +252,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   });
   scene.fog = new THREE.FogExp2(todLighting.fog, tod === 'night_ops' ? 0.014 : arenaHalf > 35 ? 0.0056 : 0.0074);
 
-  const hemi = new THREE.HemisphereLight(todLighting.sky, todLighting.gnd, tod === 'night_ops' ? 0.42 : isLow ? 0.95 : 0.62);
+  const hemi = new THREE.HemisphereLight(todLighting.sky, todLighting.gnd, tod === 'night_ops' ? 0.58 : isLow ? 1.1 : 0.95);
   mapRoot.add(hemi);
 
   const sun = new THREE.DirectionalLight(todLighting.sunCol, todLighting.sunInt);
@@ -727,24 +727,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         cone.position.set(lx, 5.2, lz);
         mapRoot.add(cone);
       }
-    }
-  }
-
-  if (tier === 'high') {
-    const shaftGeom = new THREE.PlaneGeometry(5.5, 22);
-    const shaftMat = new THREE.MeshBasicMaterial({
-      color: todLighting.sunCol,
-      transparent: true,
-      opacity: 0.042,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-    for (let i = 0; i < 4; i++) {
-      const shaft = new THREE.Mesh(shaftGeom, shaftMat);
-      shaft.position.set(-arenaHalf * 0.45 + i * (arenaHalf * 0.3), 10.5, -arenaHalf * 0.2 + (i % 2) * arenaHalf * 0.4);
-      shaft.rotation.set(0.24, 0.35 + i * 0.25, -0.32);
-      mapRoot.add(shaft);
     }
   }
 
@@ -1417,35 +1399,52 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
         hpFill.position.x = -(1 - ratio) * 0.33;
         hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
       },
-      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0 }) {
+      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, camDist = 0 }) {
+        const isDistant = camDist > 48;
+        if (nameplate) nameplate.visible = camDist < 68;
+        if (hpBg) hpBg.visible = camDist < 68;
+        if (hpFill) hpFill.visible = camDist < 68;
+
         if (!alive) {
           if (ragdollT === 0) ragdollRoll = (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.2);
           ragdollT = Math.min(1, ragdollT + dt * 2.8);
           const ease = 1 - Math.pow(1 - ragdollT, 3);
           rigged.root.position.z = ease * 0.42;
+          rigged.root.rotation.x = -ease * 1.42;
           rigged.root.rotation.z = ease * ragdollRoll;
           transitionRig('Death', 0.1);
         } else {
           if (ragdollT > 0) {
             ragdollT = 0;
             rigged.root.position.z = 0;
+            rigged.root.rotation.x = 0;
             rigged.root.rotation.z = 0;
           }
+          const targetY = stance === 'prone' ? -0.58 : crouching || stance === 'crouch' ? -0.28 : 0;
+          rigged.root.position.y += (targetY - rigged.root.position.y) * (1 - Math.exp(-12 * dt));
+          const targetProneX = stance === 'prone' ? 1.25 : 0;
+          rigged.root.rotation.x += (targetProneX - rigged.root.rotation.x) * (1 - Math.exp(-10 * dt));
+
           if (!grounded) {
-            transitionRig('Jump', 0.12);
+            transitionRig(rigged.actions.Jump ? 'Jump' : 'Idle', 0.12);
           } else if (stance === 'prone') {
-            transitionRig(rigged.actions.Prone ? 'Prone' : 'Crouch', 0.18);
+            transitionRig(rigged.actions.Prone ? 'Prone' : 'Idle', 0.18);
           } else if (crouching || stance === 'crouch') {
-            transitionRig('Crouch', 0.14);
-          } else if (speed > 1.2) {
+            transitionRig(rigged.actions.Crouch ? 'Crouch' : speed > 0.8 && rigged.actions.Walk ? 'Walk' : 'Idle', 0.14);
+          } else if (speed > 4.6) {
             transitionRig('Run', 0.14);
+          } else if (speed > 0.8 && rigged.actions.Walk) {
+            transitionRig('Walk', 0.16);
           } else {
             transitionRig('Idle', 0.2);
           }
         }
 
         if (rigged.actions.Run) {
-          rigged.actions.Run.timeScale = Math.max(0.7, Math.min(1.5, speed / 7.5));
+          rigged.actions.Run.timeScale = Math.max(0.75, Math.min(1.55, speed / 7.2));
+        }
+        if (rigged.actions.Walk) {
+          rigged.actions.Walk.timeScale = Math.max(0.7, Math.min(1.4, speed / 3.4));
         }
         rigged.mixer.update(dt);
         if (alive) {
@@ -1453,14 +1452,17 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
           hitFlinchX *= flinchDecay;
           hitFlinchZ *= flinchDecay;
           const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
+          const sprintLean = grounded && speed > 8.0 && !crouching ? 0.14 : 0;
           if (rigged.bones.spine) {
-            rigged.bones.spine.rotation.x += clampedPitch * 0.45 + hitFlinchX;
+            rigged.bones.spine.rotation.x += clampedPitch * 0.45 + hitFlinchX + sprintLean;
             rigged.bones.spine.rotation.z += -lean * 0.25 + hitFlinchZ;
           }
           if (rigged.bones.head) {
             rigged.bones.head.rotation.x += clampedPitch * 0.55 + hitFlinchX * 0.6;
           }
-          applyRigFootAndHandIK(rigged.bones, { x, y, z, yaw, grounded, stance, weaponId, crouching });
+          if (!isDistant) {
+            applyRigFootAndHandIK(rigged.bones, { x, y, z, yaw, grounded, stance, weaponId, crouching });
+          }
         }
       },
       triggerHitReact(dirX = 0, dirZ = -1) {
