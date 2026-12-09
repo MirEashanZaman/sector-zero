@@ -85,7 +85,7 @@ export function classifyHardwareTier({
   if (/swiftshader|llvmpipe|software|basic render|angle.*warp/.test(g) || maxTex < 4096) {
     return 'low';
   }
-  if (/intel.*(hd graphics|uhd graphics [0-5]|iris 5)|mali-t|mali-g5|adreno.*(3\d\d|4\d\d|5\d\d|61\d)|powervr/.test(g)) {
+  if (/\bintel.*(\bhd graphics|uhd graphics [0-5]|iris 5)|mali-t|mali-g5|adreno.*(3\d\d|4\d\d|5\d\d|61\d)|powervr/.test(g)) {
     return 'low';
   }
   if (isMobile) {
