@@ -59,8 +59,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, isUltraLowBoot ? 0.5 : 
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = isUltraLowBoot ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.04;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.14, 240);
@@ -1236,8 +1236,6 @@ function connectWS() {
         if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
         ensureMapBuilt(msg.mapId);
       }
-      brokenDestructibles.clear();
-      arenaView.syncBrokenDestructibles?.([]);
       handleStateSnapshot(msg);
     } else if (msg.type === 'fx_shot') {
       const w = WEAPONS[msg.weapon] || WEAPONS.pulse;
@@ -2644,7 +2642,7 @@ renderer.setAnimationLoop(() => {
     !player.crouching &&
     !player.prone &&
     player.slideTimer <= 0 &&
-    !firingHeld &&
+    !mouseDown &&
     curSpeed > 7.2;
   viewmodel.update(dt, {
     moveSpeed: curSpeed,
