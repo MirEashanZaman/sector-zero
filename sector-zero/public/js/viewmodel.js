@@ -558,7 +558,36 @@ export function createViewmodelRig(camera) {
       let reloadOffZ = 0;
       if (isReloading) {
         const p = Math.max(0, Math.min(1, reloadProgress));
-        if (p < 0.32) {
+        if (activeWeapon === 'shotgun') {
+          const shellWave = Math.sin(p * Math.PI * 6);
+          const settle = p > 0.8 ? (1 - p) / 0.2 : 1;
+          reloadPitch = (0.28 + Math.max(0, shellWave) * 0.08) * settle;
+          reloadRoll = -0.58 * settle;
+          reloadOffY = (-0.03 + Math.max(0, shellWave) * 0.022) * settle;
+          reloadOffZ = p > 0.82 ? Math.sin(((p - 0.82) / 0.18) * Math.PI) * 0.055 : 0;
+        } else if (activeWeapon === 'rail') {
+          const boltPulse = p > 0.62 ? Math.sin(((p - 0.62) / 0.38) * Math.PI) : 0;
+          const settle = p > 0.85 ? (1 - p) / 0.15 : 1;
+          reloadPitch = (-0.22 * settle) + boltPulse * 0.14;
+          reloadRoll = 0.28 * settle - boltPulse * 0.16;
+          reloadOffY = -0.05 * settle;
+          reloadOffZ = boltPulse * 0.048;
+          rBoltHandle.rotation.z = Math.PI / 2.4 - boltPulse * 0.7;
+        } else if (activeWeapon === 'plasma') {
+          const settle = p > 0.82 ? (1 - p) / 0.18 : 1;
+          reloadPitch = -0.18 * settle;
+          reloadRoll = 0.72 * settle;
+          reloadOffY = -0.045 * settle;
+          plDrum.rotation.y += dt * 7.5;
+        } else if (activeWeapon === 'pistol') {
+          const snap = p > 0.65 ? Math.sin(((p - 0.65) / 0.35) * Math.PI) : 0;
+          const settle = p > 0.8 ? (1 - p) / 0.2 : 1;
+          reloadPitch = -0.45 * settle + snap * 0.16;
+          reloadRoll = 0.36 * settle;
+          reloadOffY = -0.06 * settle;
+          reloadOffZ = snap * 0.032;
+          piSlide.position.z = -0.14 + snap * 0.048;
+        } else if (p < 0.32) {
           const t = p / 0.32;
           const e = Math.sin(t * Math.PI * 0.5);
           reloadPitch = -0.34 * e;
@@ -587,6 +616,7 @@ export function createViewmodelRig(camera) {
         }
       } else {
         pMag.position.y = -0.115;
+        rBoltHandle.rotation.z = Math.PI / 2.4;
       }
 
       pivot.position.set(
