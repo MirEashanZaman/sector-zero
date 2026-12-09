@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { classifyHardwareTier, QUALITY_BUDGETS } from '../shared/device-tiers.js';
+import {
+  classifyHardwareTier,
+  QUALITY_BUDGETS,
+  resolveEffectiveQuality,
+  shouldWarnManualOverride,
+  shouldRebuildArenaForTierChange,
+  isHighDetailTier,
+} from '../shared/device-tiers.js';
 
 const cases = [
   ['2GB RAM Entry Android Phone (PowerVR GE8320, 4c, 2GB)', { cores: 4, mem: 2, isMobile: true, gpu: 'PowerVR Rogue GE8320', maxTex: 4096 }, 'ultra_low'],
@@ -57,5 +64,26 @@ assert.equal(QUALITY_BUDGETS.high.vfxScale, 1.0);
 assert.ok(QUALITY_BUDGETS.low.cameraFar < QUALITY_BUDGETS.medium.cameraFar);
 assert.ok(QUALITY_BUDGETS.medium.cameraFar < QUALITY_BUDGETS.high.cameraFar);
 console.log('  PASS: LOW, MEDIUM, and HIGH budgets strictly monotonic & bounded');
+
+console.log('\n=== 3. Manual Quality Override Precedence & Safety Warnings ===');
+assert.equal(resolveEffectiveQuality('auto', 'low'), 'low');
+assert.equal(resolveEffectiveQuality('high', 'low'), 'high');
+assert.equal(resolveEffectiveQuality('ultra', 'ultra_low'), 'ultra');
+assert.equal(resolveEffectiveQuality('cinematic', 'medium'), 'cinematic');
+assert.equal(resolveEffectiveQuality('low', 'high'), 'low');
+assert.equal(resolveEffectiveQuality('invalid_tier', 'medium'), 'medium');
+assert.equal(isHighDetailTier('high'), true);
+assert.equal(isHighDetailTier('ultra'), true);
+assert.equal(isHighDetailTier('cinematic'), true);
+assert.equal(isHighDetailTier('medium'), false);
+assert.equal(shouldWarnManualOverride('high', 'low'), true);
+assert.equal(shouldWarnManualOverride('ultra', 'medium'), true);
+assert.equal(shouldWarnManualOverride('auto', 'low'), false);
+assert.equal(shouldWarnManualOverride('medium', 'high'), false);
+assert.equal(shouldRebuildArenaForTierChange('low', 'high'), true);
+assert.equal(shouldRebuildArenaForTierChange('ultra_low', 'medium'), true);
+assert.equal(shouldRebuildArenaForTierChange('high', 'low'), true);
+assert.equal(shouldRebuildArenaForTierChange('high', 'ultra'), false);
+console.log('  PASS: Manual preset precedence, high-detail tiers, warnings, and arena rebuild rules verified');
 
 console.log('\nALL DEVICE-TIER & ADAPTIVE QUALITY CHECKS PASSED!');
