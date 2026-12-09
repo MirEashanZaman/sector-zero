@@ -664,8 +664,60 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     pickupMeshes.set(pk.id, { group: g, itemGroup });
   }
 
+  const destructibles = [];
+  if (!isUltraLow) {
+    const crateGeom = new THREE.BoxGeometry(0.78, 0.78, 0.78);
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x6f553b, roughness: 0.88, metalness: 0.05 });
+    const glassGeom = new THREE.BoxGeometry(1.4, 1.15, 0.06);
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x8cc8e6,
+      roughness: 0.12,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.38,
+    });
+    let dCount = 0;
+    for (const b of ARENA_BOXES) {
+      if (b.style !== 'cover' || dCount >= 8) continue;
+      const isGlass = dCount % 2 === 1;
+      const m = new THREE.Mesh(isGlass ? glassGeom : crateGeom, isGlass ? glassMat : crateMat);
+      const px = b.center[0] + (dCount % 4 < 2 ? b.size[0] * 0.5 + 0.45 : -(b.size[0] * 0.5 + 0.45));
+      const py = isGlass ? b.max[1] + 0.58 : b.min[1] + 0.39;
+      const pz = b.center[2];
+      m.position.set(px, py, pz);
+      m.castShadow = !isLow && !isGlass;
+      m.receiveShadow = !isLow;
+      mapRoot.add(m);
+      destructibles.push({
+        mesh: m,
+        pos: [px, py, pz],
+        hp: isGlass ? 1 : 2,
+        broken: false,
+        kind: isGlass ? 'glass' : 'wood',
+      });
+      dCount += 1;
+    }
+  }
+
   return {
     mapId: activeMap.id,
+    hitDestructible(point) {
+      if (!point || destructibles.length === 0) return null;
+      for (const d of destructibles) {
+        if (d.broken) continue;
+        const dist = Math.hypot(point[0] - d.pos[0], point[1] - d.pos[1], point[2] - d.pos[2]);
+        if (dist <= 1.25) {
+          d.hp -= 1;
+          if (d.hp <= 0) {
+            d.broken = true;
+            d.mesh.visible = false;
+            return { broken: true, kind: d.kind, pos: d.pos };
+          }
+          return { broken: false, kind: d.kind, pos: d.pos };
+        }
+      }
+      return null;
+    },
     dispose() {
       disposed = true;
       if (soldierPreloadTimer) clearTimeout(soldierPreloadTimer);
