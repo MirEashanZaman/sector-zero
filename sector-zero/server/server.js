@@ -309,6 +309,7 @@ const grenades = [];
 const smokeClouds = [];
 const radarPings = [];
 const supplyDrops = [];
+let recentGunfire = null;
 let nextGrenadeId = 1;
 let nextSupplyId = 1;
 const pickups = PICKUP_SPAWNS.map((p) => ({
@@ -895,6 +896,16 @@ function buildScoreboard() {
 }
 
 function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
+  if (!shooter.isBot) {
+    recentGunfire = {
+      x: shooter.x,
+      z: shooter.z,
+      at: Date.now(),
+      roomCode: shooter.roomCode || 'PUBLIC',
+      team: shooter.team,
+      shooterId: shooter.id,
+    };
+  }
   if (!shooter.alive || matchState.phase !== 'playing') return;
   const baseWeapon = WEAPONS[weaponId] || WEAPONS.pulse;
   const weapon = applyAttachments(baseWeapon, shooter.attachments || {});
@@ -1251,12 +1262,27 @@ function updateBot(bot, dt, now) {
     ai.lastSeenAt = now;
   } else {
     ai.targetId = null;
+    if (
+      recentGunfire &&
+      now - recentGunfire.at < 2600 &&
+      recentGunfire.shooterId !== bot.id &&
+      recentGunfire.roomCode === (bot.roomCode || 'PUBLIC') &&
+      (matchState.mode === 'ffa' || recentGunfire.team !== bot.team)
+    ) {
+      const hearDist = Math.hypot(recentGunfire.x - bot.x, recentGunfire.z - bot.z);
+      if (hearDist < 28 && (!ai.lastKnownPos || now - (ai.lastSeenAt || 0) > 1200)) {
+        ai.lastKnownPos = { x: recentGunfire.x, z: recentGunfire.z };
+        ai.lastSeenAt = now;
+      }
+    }
   }
 
   let moveX = 0;
   let moveZ = 0;
   const char = getCharacter(bot.characterId);
   const botSpeed = char.moveSpeed * diffCfg.moveSpeedScale;
+  const isReloading = now < (ai.reloadUntil || 0);
+  const isLowHp = bot.hp < char.maxHp * 0.36;
 
   let seekPickup = null;
   if (bot.hp < diffCfg.pickupHpThreshold) {
@@ -1293,10 +1319,15 @@ function updateBot(bot, dt, now) {
     const rightZ = fwdX;
 
     let fwdFactor = 0;
-    if (d > 17) fwdFactor = 0.75;
-    else if (d < 9) fwdFactor = -0.65;
+    if (isLowHp || isReloading) {
+      fwdFactor = -0.85;
+    } else if (d > 17) {
+      fwdFactor = 0.75;
+    } else if (d < 9) {
+      fwdFactor = -0.65;
+    }
 
-    bot.crouching = diffCfg.crouchInCombat && d >= 10 && d <= 22 && bot.grounded;
+    bot.crouching = !isLowHp && !isReloading && diffCfg.crouchInCombat && d >= 10 && d <= 22 && bot.grounded;
     bot.stance = bot.crouching ? 'crouch' : 'stand';
     const combatSpeed = bot.crouching ? botSpeed * 0.65 : botSpeed;
 
@@ -1308,6 +1339,31 @@ function updateBot(bot, dt, now) {
     const dx = ai.lastKnownPos.x - bot.x;
     const dz = ai.lastKnownPos.z - bot.z;
     const d = Math.hypot(dx, dz);
+    if (
+      matchState.botDifficulty !== 'easy' &&
+      d >= 8 &&
+      d <= 22 &&
+      now - (ai.lastSeenAt || 0) < 1800 &&
+      now > (ai.nextGrenadeAt || 0)
+    ) {
+      const cfg = EQUIPMENT.frag;
+      ai.nextGrenadeAt = now + (matchState.botDifficulty === 'hard' ? 14000 : 20000);
+      const invD = 1 / (d || 1);
+      grenades.push({
+        id: `g_${nextGrenadeId++}`,
+        kind: cfg.id,
+        ownerId: bot.id,
+        roomCode: bot.roomCode || 'PUBLIC',
+        x: bot.x,
+        y: bot.y + 1.4,
+        z: bot.z,
+        vx: dx * invD * cfg.throwSpeed * 0.85,
+        vy: 4.8,
+        vz: dz * invD * cfg.throwSpeed * 0.85,
+        gravity: cfg.gravity,
+        detonateAt: now + cfg.fuseSec * 1000,
+      });
+    }
     if (d < 2.0) {
       ai.lastKnownPos = null;
     } else {
@@ -1408,7 +1464,7 @@ function updateBot(bot, dt, now) {
     else if (bestDist < 11) bot.weapon = 'plasma';
     else bot.weapon = 'pulse';
 
-    if (now - ai.spottedAt > diffCfg.reactionMs && now >= ai.nextShotAt) {
+    if (!isReloading && now - ai.spottedAt > diffCfg.reactionMs && now >= ai.nextShotAt) {
       const w = WEAPONS[bot.weapon];
       const intervalMs = (1000 / w.fireRate) * diffCfg.fireIntervalScale;
       ai.nextShotAt = now + intervalMs;
@@ -1423,6 +1479,11 @@ function updateBot(bot, dt, now) {
       const origin = [bot.x, bot.y + PLAYER_EYE_HEIGHT, bot.z];
       handleFire(bot, origin, dir, bot.weapon, 0);
       ai.shotsFiredAtTarget += 1;
+      ai.magShots = (ai.magShots || 0) + 1;
+      if (ai.magShots >= (w.magSize ? Math.min(w.magSize, 18) : 14)) {
+        ai.magShots = 0;
+        ai.reloadUntil = now + 1350;
+      }
     }
   } else if (Math.hypot(bot.vx, bot.vz) > 0.6) {
     const moveYaw = Math.atan2(-bot.vx, -bot.vz);
