@@ -24,10 +24,22 @@ for (const charId of CHARACTER_ORDER) {
   const ehp = ch.maxHp + ch.maxShield;
   console.log(`  [${ch.name}] ${ehp} EHP (${ch.maxHp} HP + ${ch.maxShield} SHD)`);
   for (const w of Object.values(WEAPONS)) {
-    const body = computeTTK(ehp, computeDamageWithFalloff(w, 15, 'body'), w.fireRate);
-    const head = computeTTK(ehp, computeDamageWithFalloff(w, 15, 'head'), w.fireRate);
+    const pellets = w.pellets || 1;
+    const dist = pellets > 1 ? 7 : 15;
+    const hitPellets = pellets > 1 ? Math.max(1, Math.round(pellets * 0.75)) : 1;
+    const bodyDmg = computeDamageWithFalloff(w, dist, 'body') * hitPellets;
+    const headDmg = computeDamageWithFalloff(w, dist, 'head') * hitPellets;
+    const body = computeTTK(ehp, bodyDmg, w.fireRate);
+    const head = computeTTK(ehp, headDmg, w.fireRate);
+    if (charId === 'vanguard' && w.id === 'shotgun') {
+      assert.ok(body.shots <= 3 && body.ttk <= 1.7, `Shotgun CQB TTK out of range: ${body.shots} shots (${body.ttk}s)`);
+    }
+    if (charId === 'spectre' && w.id === 'rail') {
+      assert.equal(body.shots, 2, 'Railgun should 2-shot body Spectre');
+      assert.equal(head.shots, 1, 'Railgun should 1-shot headshot Spectre');
+    }
     console.log(
-      `    ${w.id.padEnd(7)} | body: ${body.shots} shots (${body.ttk.toFixed(2)}s) | head: ${head.shots} shots (${head.ttk.toFixed(2)}s)`
+      `    ${w.id.padEnd(7)} (${dist}m${pellets > 1 ? ` ${hitPellets}/${pellets}p` : ''}) | body: ${body.shots} shots (${body.ttk.toFixed(2)}s) | head: ${head.shots} shots (${head.ttk.toFixed(2)}s)`
     );
   }
 }
