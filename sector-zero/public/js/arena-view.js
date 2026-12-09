@@ -649,10 +649,24 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   if (tod === 'night_ops') {
     floorMat.roughness = 0.32;
     floorMat.metalness = 0.22;
+    const coneGeom = new THREE.ConeGeometry(5.5, 11, 14, 1, true);
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: 0xffd596,
+      transparent: true,
+      opacity: 0.055,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
     for (const [lx, lz] of [[-14, -14], [14, 14]]) {
       const flood = new THREE.PointLight(0xffcf88, 26, 32, 1.6);
       flood.position.set(lx, 10.5, lz);
       mapRoot.add(flood);
+      if (!isLow) {
+        const cone = new THREE.Mesh(coneGeom, coneMat);
+        cone.position.set(lx, 5.2, lz);
+        mapRoot.add(cone);
+      }
     }
   }
 
