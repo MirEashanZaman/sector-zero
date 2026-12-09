@@ -294,6 +294,7 @@ export function createViewmodelRig(camera) {
   let breathPhase = 0;
   let adsBlend = 0;
   let slideBlend = 0;
+  let sprintBlend = 0;
   let swayX = 0;
   let swayY = 0;
   let dipY = 0;
@@ -359,8 +360,20 @@ export function createViewmodelRig(camera) {
       dipY = Math.max(-0.085, -Math.min(1, impactSpeed / 16) * 0.08);
     },
     triggerShot(colorHex) {
-      kickZ = activeWeapon === 'pulse' ? 0.048 : 0.135;
-      kickPitch = activeWeapon === 'pulse' ? 0.065 : 0.195;
+      const kickMap = {
+        pulse: [0.048, 0.065],
+        scar: [0.072, 0.11],
+        smg: [0.036, 0.048],
+        shotgun: [0.155, 0.24],
+        lmg: [0.058, 0.082],
+        rail: [0.14, 0.21],
+        plasma: [0.12, 0.17],
+        pistol: [0.052, 0.095],
+      };
+      const [kz, kp] = kickMap[activeWeapon] || [0.06, 0.09];
+      kickZ = kz;
+      kickPitch = kp;
+      sprintBlend = 0;
       boltKick = 0.055;
       if (activeWeapon === 'plasma') {
         plDrum.rotation.y += Math.PI / 3;
@@ -368,7 +381,7 @@ export function createViewmodelRig(camera) {
       flashMat.color.setHex(colorHex || 0xffe4b8);
       flashTimer = 0.048;
       flashMat.rotation = Math.random() * Math.PI * 2;
-      muzzleLight.intensity = activeWeapon === 'pulse' ? 7.5 : 13.0;
+      muzzleLight.intensity = activeWeapon === 'pulse' || activeWeapon === 'smg' ? 7.5 : 13.0;
     },
     getMuzzleWorldPos(targetVec) {
       flashSprite.getWorldPosition(targetVec);
@@ -378,7 +391,7 @@ export function createViewmodelRig(camera) {
       ejectMarker.getWorldPosition(targetVec);
       return targetVec;
     },
-    update(dt, { moveSpeed, strafeInput = 0, grounded, isAds, isReloading, reloadProgress, isSliding = false, holdingBreath = false, swayAmp = 0.0022 }) {
+    update(dt, { moveSpeed, strafeInput = 0, grounded, isAds, isReloading, reloadProgress, isSliding = false, isSprinting = false, holdingBreath = false, swayAmp = 0.0022 }) {
       const decay = 1 - Math.exp(-17 * dt);
       kickZ += (0 - kickZ) * decay;
       kickPitch += (0 - kickPitch) * decay;
@@ -399,6 +412,8 @@ export function createViewmodelRig(camera) {
       const targetAds = isAds && !isReloading && !isSliding ? 1 : 0;
       adsBlend += (targetAds - adsBlend) * (1 - Math.exp(-15 * dt));
       slideBlend += ((isSliding ? 1 : 0) - slideBlend) * (1 - Math.exp(-12 * dt));
+      const targetSprint = isSprinting && !isAds && !isReloading && !isSliding && swapTimer <= 0 ? 1 : 0;
+      sprintBlend += (targetSprint - sprintBlend) * (1 - Math.exp(-10 * dt));
 
       breathPhase += dt * (isAds ? 1.55 : 1.85);
       const breathMult = isAds ? (holdingBreath ? 0.18 : 1.35) : 1.0;
@@ -419,9 +434,9 @@ export function createViewmodelRig(camera) {
       const inspPitch = inspNorm * 0.16;
 
       const adsY = activeWeapon === 'pulse' || activeWeapon === 'scar' ? -0.102 : activeWeapon === 'rail' ? -0.105 : -0.12;
-      const baseX = 0.21 * (1 - adsBlend) - 0.045 * slideBlend - inspNorm * 0.08;
-      const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY + swapDip - 0.038 * slideBlend + inspNorm * 0.04;
-      const baseZ = -0.42 + 0.095 * adsBlend + inspNorm * 0.05;
+      const baseX = 0.21 * (1 - adsBlend) - 0.045 * slideBlend - 0.032 * sprintBlend - inspNorm * 0.08;
+      const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY + swapDip - 0.038 * slideBlend - 0.028 * sprintBlend + inspNorm * 0.04;
+      const baseZ = -0.42 + 0.095 * adsBlend + 0.024 * sprintBlend + inspNorm * 0.05;
 
       let reloadPitch = 0;
       let reloadRoll = 0;
@@ -469,9 +484,9 @@ export function createViewmodelRig(camera) {
       const strafeRoll = -strafeInput * 0.042 * (1 - adsBlend * 0.72);
       const slideRoll = slideBlend * 0.46;
       pivot.rotation.set(
-        kickPitch + reloadPitch + inspPitch + swayY * 1.35,
-        -swayX * 1.55 + slideBlend * 0.26 + inspYaw,
-        reloadRoll + inspRoll + strafeRoll + slideRoll
+        kickPitch + reloadPitch + inspPitch + swayY * 1.35 - sprintBlend * 0.14,
+        -swayX * 1.55 + slideBlend * 0.26 + sprintBlend * 0.34 + inspYaw,
+        reloadRoll + inspRoll + strafeRoll + slideRoll + sprintBlend * 0.18
       );
 
       const activeRig = weaponMixers.get(activeWeapon);
