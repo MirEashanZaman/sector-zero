@@ -80,6 +80,9 @@ function sanitizeRoomCode(code) {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
+const THREE_ROOT = fs.existsSync(path.join(ROOT, 'node_modules', 'three'))
+  ? path.join(ROOT, 'node_modules', 'three')
+  : path.resolve(ROOT, '..', 'node_modules', 'three');
 const PORT = Number(process.env.PORT || 3000);
 
 const MIME = {
@@ -98,6 +101,7 @@ const MIME = {
   '.ktx2': 'image/ktx2',
   '.wasm': 'application/wasm',
   '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
   '.mp3': 'audio/mpeg',
 };
 
@@ -144,7 +148,7 @@ const server = http.createServer(async (req, res) => {
   } else if (urlPath.startsWith('/shared/')) {
     filePath = path.join(ROOT, urlPath.slice(1));
   } else if (urlPath.startsWith('/vendor/three/')) {
-    filePath = path.join(ROOT, 'node_modules', 'three', urlPath.slice('/vendor/three/'.length));
+    filePath = path.join(THREE_ROOT, urlPath.slice('/vendor/three/'.length));
   } else {
     filePath = path.join(ROOT, 'public', urlPath.slice(1));
   }
@@ -153,7 +157,7 @@ const server = http.createServer(async (req, res) => {
   const allowedRoots = [
     path.join(ROOT, 'public') + path.sep,
     path.join(ROOT, 'shared') + path.sep,
-    path.join(ROOT, 'node_modules', 'three') + path.sep,
+    THREE_ROOT + path.sep,
   ];
   if (!allowedRoots.some((prefix) => resolved.startsWith(prefix))) {
     res.writeHead(403, SECURITY_HEADERS);
