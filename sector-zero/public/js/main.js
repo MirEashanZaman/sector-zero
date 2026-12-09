@@ -223,7 +223,7 @@ const detectedTier = detectHardwareTier(renderer.getContext());
 let savedQuality = 'auto';
 try {
   const stored = localStorage.getItem('sz_quality_v1');
-  if (stored && ['auto', 'ultra_low', 'low', 'medium', 'high'].includes(stored)) savedQuality = stored;
+  if (stored && ['auto', 'ultra_low', 'low', 'medium', 'high', 'ultra', 'cinematic'].includes(stored)) savedQuality = stored;
 } catch {}
 const initialEffectiveTier = savedQuality === 'auto' ? detectedTier : savedQuality;
 sound.setLowMemoryMode(initialEffectiveTier === 'ultra_low');
@@ -238,6 +238,7 @@ function ensureMapBuilt(mapId) {
   setActiveMap(mapId);
   const eff = settings.quality === 'auto' ? detectedTier : settings.quality;
   arenaView = buildArenaScene(scene, renderer, eff);
+  sound.setRainAmbience(mapId === 'district' || mapId === 'killhouse');
   applyQualityPreset(settings.quality);
 }
 const viewmodel = createViewmodelRig(camera);
@@ -277,6 +278,13 @@ function applyQualityPreset(level) {
   vfx.setQualityScale(budget.vfxScale);
   camera.updateProjectionMatrix();
   if (hud.el.bloomCheck) hud.el.bloomCheck.checked = settings.bloomEnabled;
+  if (hud.el.shadowsCheck) hud.el.shadowsCheck.checked = budget.shadows;
+  if (hud.el.aoCheck) hud.el.aoCheck.checked = budget.gtao;
+  if (hud.el.resScaleSlider) {
+    const pct = Math.max(50, Math.min(150, Math.round(dynScale * 100)));
+    hud.el.resScaleSlider.value = String(pct);
+    if (hud.el.resScaleVal) hud.el.resScaleVal.textContent = `${pct}%`;
+  }
   renderer.setSize(window.innerWidth, window.innerHeight);
   resizePostFx();
 }
@@ -2042,6 +2050,20 @@ hud.el.reduceFlashCheck.addEventListener('change', () => {
 
 hud.el.bloomCheck?.addEventListener('change', () => {
   settings.bloomEnabled = hud.el.bloomCheck.checked;
+});
+hud.el.shadowsCheck?.addEventListener('change', () => {
+  const on = hud.el.shadowsCheck.checked;
+  renderer.shadowMap.enabled = on;
+  arenaView.setShadowEnabled(on);
+});
+hud.el.aoCheck?.addEventListener('change', () => {
+  gtaoDesired = hud.el.aoCheck.checked;
+  if (gtaoPass) gtaoPass.enabled = gtaoDesired;
+});
+hud.el.resScaleSlider?.addEventListener('input', () => {
+  const pct = Number(hud.el.resScaleSlider.value);
+  if (hud.el.resScaleVal) hud.el.resScaleVal.textContent = `${pct}%`;
+  setDynScale(Math.max(0.45, Math.min(2.0, pct / 100)));
 });
 
 try {
