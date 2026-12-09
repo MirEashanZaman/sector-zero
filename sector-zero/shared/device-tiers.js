@@ -1,3 +1,28 @@
+export const QUALITY_ORDER = Object.freeze(['ultra_low', 'low', 'medium', 'high', 'ultra', 'cinematic']);
+
+export function isHighDetailTier(tier) {
+  return tier === 'high' || tier === 'ultra' || tier === 'cinematic';
+}
+
+export function resolveEffectiveQuality(requested, detected) {
+  const safeDetected = QUALITY_ORDER.includes(detected) ? detected : 'medium';
+  if (!requested || requested === 'auto') return safeDetected;
+  return QUALITY_ORDER.includes(requested) ? requested : safeDetected;
+}
+
+export function shouldWarnManualOverride(requested, detected) {
+  if (!requested || requested === 'auto') return false;
+  const reqIdx = QUALITY_ORDER.indexOf(requested);
+  const detIdx = QUALITY_ORDER.indexOf(detected);
+  return reqIdx >= 0 && detIdx >= 0 && reqIdx > detIdx;
+}
+
+export function shouldRebuildArenaForTierChange(prevTier, nextTier) {
+  if (!prevTier || !nextTier || prevTier === nextTier) return false;
+  const bucket = (t) => (t === 'ultra_low' ? 0 : t === 'low' ? 1 : t === 'medium' ? 2 : 3);
+  return bucket(prevTier) !== bucket(nextTier);
+}
+
 export const QUALITY_BUDGETS = Object.freeze({
   ultra_low: Object.freeze({
     pixelRatioDefault: 0.5,
