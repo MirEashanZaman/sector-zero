@@ -10,6 +10,8 @@ import {
   DOMINATION_ZONES,
   BOMB_SITES,
   MAP_CALLOUTS,
+  DESTRUCTIBLE_PROPS,
+  raycastDestructible,
   raycastArena,
   resolvePlayerCollisions,
 } from '../shared/arena.js';
@@ -63,6 +65,32 @@ for (let sz = -12.0; sz >= -18.5; sz -= 0.45) {
 }
 assert.ok(ay >= 3.8, `Expected player to climb AIUB D-Building stairs (>=3.8m), reached ${ay}`);
 console.log(`  PASS: AIUB D-Building doorway & 2nd-floor stairs verified (reached y=${ay.toFixed(2)}m)`);
+
+assert.ok(DESTRUCTIBLE_PROPS.length >= 4, 'Expected shared destructible props on AIUB');
+const sampleDest = DESTRUCTIBLE_PROPS[0];
+const destRayHit = raycastDestructible(
+  sampleDest.center[0],
+  sampleDest.center[1],
+  sampleDest.center[2] + 3.0,
+  0,
+  0,
+  -1,
+  10,
+  new Set()
+);
+assert.equal(destRayHit?.prop?.id, sampleDest.id, 'Exact ray-AABB must hit intact destructible prop');
+const destRayBroken = raycastDestructible(
+  sampleDest.center[0],
+  sampleDest.center[1],
+  sampleDest.center[2] + 3.0,
+  0,
+  0,
+  -1,
+  10,
+  new Set([sampleDest.id])
+);
+assert.equal(destRayBroken, null, 'Broken destructible prop must not intercept bullets');
+console.log(`  PASS: Server-authoritative destructible ray-AABB verified (${DESTRUCTIBLE_PROPS.length} props)`);
 
 setActiveMap('compound');
 console.log('\nALL MULTI-MAP & ENTERABLE BUILDING CHECKS PASSED!');
