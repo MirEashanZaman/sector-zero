@@ -146,8 +146,22 @@ const MIME = {
   '.mp3': 'audio/mpeg',
 };
 
+const SCANNER_PATH_RE = /(\/\.|wp-|\.(php|sql|bak|zip|tar|gz|rar|7z|env|yml|yaml|ini|key|pem|log|db|sqlite|tfvars|xml|conf)$)/i;
+
 const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
+
+  if (urlPath === '/favicon.ico') {
+    res.writeHead(204, { ...SECURITY_HEADERS, 'Cache-Control': 'public, max-age=604800' });
+    res.end();
+    return;
+  }
+
+  if (SCANNER_PATH_RE.test(urlPath) && !urlPath.startsWith('/.well-known/')) {
+    res.writeHead(404, SECURITY_HEADERS);
+    res.end();
+    return;
+  }
 
   if (urlPath === '/api/profile/login' && req.method === 'POST') {
     const body = await readJsonBody(req);
@@ -218,7 +232,7 @@ const server = http.createServer(async (req, res) => {
       ? 'public, max-age=604800, immutable'
       : ext === '.html'
         ? 'no-cache'
-        : 'public, max-age=300';
+        : 'public, max-age=3600';
     if (req.headers['if-none-match'] === entry.etag) {
       res.writeHead(304, {
         ...SECURITY_HEADERS,
