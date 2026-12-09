@@ -1272,13 +1272,16 @@ function connectWS() {
         vfx.spawnTracer([muzzle.x, muzzle.y, muzzle.z], msg.end, w.color, msg.weapon === 'rail');
         const surfMat = msg.hitPlayer ? null : getSurfaceMaterialAt(msg.end[0], msg.end[1], msg.end[2]);
         const impactCol = msg.hitPlayer
-          ? 0xff2a85
+          ? 0x7a1218
           : surfMat === 'metal'
             ? 0xffb84d
             : surfMat === 'grass' || surfMat === 'dirt'
               ? 0x7d6b4c
               : 0xd2cdc2;
-        vfx.spawnImpactSparks(msg.end, impactCol, msg.hitPlayer ? 10 : 7, msg.hitNormal);
+        vfx.spawnImpactSparks(msg.end, impactCol, msg.hitPlayer ? 9 : 7, msg.hitNormal);
+        if (msg.hitPlayer) {
+          vfx.spawnSmokePuff(msg.end, 2, 0.34, 0x5c0e14);
+        }
       }
 
       if (msg.hitNormal && msg.end) {
