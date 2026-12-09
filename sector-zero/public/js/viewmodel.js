@@ -46,18 +46,20 @@ export function createViewmodelRig(camera) {
   const tanPolymerMat = new THREE.MeshStandardMaterial({ color: 0x6b604c, roughness: 0.82, metalness: 0.08 });
   const sleeveMat = createTacticalFabricPBR('#3c4538', '#2c3329', 4);
   const gloveMat = new THREE.MeshStandardMaterial({ color: 0x242320, roughness: 0.88, metalness: 0.05 });
-  const opticGlassMat = new THREE.MeshStandardMaterial({
+  const opticGlassMat = new THREE.MeshPhysicalMaterial({
     color: 0x162426,
-    roughness: 0.12,
-    metalness: 0.2,
+    roughness: 0.08,
+    metalness: 0.15,
     transparent: true,
-    opacity: 0.26,
+    opacity: 0.28,
+    clearcoat: 1.0,
   });
   const redDotMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
-  const darkLensMat = new THREE.MeshStandardMaterial({
+  const darkLensMat = new THREE.MeshPhysicalMaterial({
     color: 0x0b1014,
-    roughness: 0.1,
+    roughness: 0.06,
     metalness: 0.45,
+    clearcoat: 1.0,
   });
 
   const handGroup = new THREE.Group();
