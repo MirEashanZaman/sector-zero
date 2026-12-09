@@ -228,7 +228,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   setPbrQualityTier(tier);
   setAssetQualityTier(tier);
-  const maxAniso = isUltraLow ? 1 : isLow ? 2 : Math.min(tier === 'high' ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
+  const isHighDetail = tier === 'high' || tier === 'ultra' || tier === 'cinematic';
+  const targetAniso = isUltraLow ? 1 : isLow ? 2 : tier === 'ultra' || tier === 'cinematic' ? 16 : tier === 'high' ? 8 : 4;
+  const maxAniso = Math.min(targetAniso, renderer.capabilities.getMaxAnisotropy());
+  const loadedPropNames = new Set();
   let soldierPreloadTimer = null;
   if (!isUltraLow) {
     soldierPreloadTimer = setTimeout(() => {
@@ -260,7 +263,9 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   sun.position.set(todLighting.sunPos[0], todLighting.sunPos[1], todLighting.sunPos[2]);
   sun.target.position.set(0, 0, 0);
   sun.castShadow = !isLow;
-  sun.shadow.mapSize.set(tier === 'high' ? 2048 : 1024, tier === 'high' ? 2048 : 1024);
+  const maxGpuTex = renderer.capabilities.maxTextureSize || 2048;
+  const targetShadowSz = Math.min(maxGpuTex, tier === 'cinematic' ? 4096 : isHighDetail ? 2048 : 1024);
+  sun.shadow.mapSize.set(targetShadowSz, targetShadowSz);
   const cam = sun.shadow.camera;
   const shadowSpan = Math.min(64, arenaHalf + 10);
   cam.near = 4;
@@ -269,9 +274,9 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   cam.right = shadowSpan;
   cam.top = shadowSpan;
   cam.bottom = -shadowSpan;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.035;
-  sun.shadow.radius = 2.0;
+  sun.shadow.bias = -0.00035;
+  sun.shadow.normalBias = 0.028;
+  sun.shadow.radius = isHighDetail ? 2.4 : 1.6;
   mapRoot.add(sun);
   mapRoot.add(sun.target);
 
@@ -822,6 +827,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             inst.rotation.y = p.ry;
             propGroup.add(inst);
           }
+          loadedPropNames.add(propName);
         });
       }, delayMs);
       propTimers.push(tid);
@@ -1103,6 +1109,14 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   return {
     mapId: activeMap.id,
+    tier,
+    getLoadedPropStats() {
+      return {
+        tier,
+        propInstances: propGroup.children.length,
+        loadedPropNames: Array.from(loadedPropNames).sort(),
+      };
+    },
     setDestructibleBroken(id, broken = true) {
       const m = destructibleMeshes.get(id);
       if (m) m.visible = !broken;
