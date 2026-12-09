@@ -1296,7 +1296,8 @@ function connectWS() {
         brokenDestructibles.add(msg.id);
         arenaView.setDestructibleBroken?.(msg.id, true);
         if (msg.pos) {
-          vfx.spawnImpactSparks(msg.pos, msg.kind === 'glass' ? 0xbae6fd : 0xa17a50, 14);
+          vfx.spawnImpactSparks(msg.pos, msg.kind === 'glass' ? 0xbae6fd : 0xa17a50, 12);
+          vfx.spawnDebris(msg.pos, msg.kind || 'wood', 11);
         }
       } else if (msg.pos) {
         vfx.spawnImpactSparks(msg.pos, msg.kind === 'glass' ? 0xbae6fd : 0xa17a50, 5);
@@ -1306,6 +1307,7 @@ function connectWS() {
       shake.add(0.08);
     } else if (msg.type === 'fx_explosion') {
       vfx.spawnExplosion(msg.position, msg.radius);
+      vfx.spawnDebris(msg.position, 'concrete', 10);
       sound.playExplosion(msg.position, isOccludedFromCamera(msg.position));
       const d = Math.hypot(
         msg.position[0] - player.x,
