@@ -651,19 +651,69 @@ function buildFastGradientSkyTexture() {
   return equirect;
 }
 
-export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/env/sky.hdr', { lowPower = false } = {}) {
+export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/env/sky.hdr', { lowPower = false, timeOfDay = 'noon' } = {}) {
   let iblEnabled = !lowPower;
   let currentEnvRT = null;
   let currentBgTex = null;
   let hdrTimer = null;
   let envDisposed = false;
 
+  const skyPalette =
+    timeOfDay === 'night_ops'
+      ? { top: 0x0b1322, mid: 0x1b2b42, hor: 0x2f435a, gnd: 0x0d1219, sun: 0x7ea8e8 }
+      : timeOfDay === 'dusk'
+        ? { top: 0x24344d, mid: 0x586278, hor: 0xd99b72, gnd: 0x26201e, sun: 0xffb878 }
+        : timeOfDay === 'dawn'
+          ? { top: 0x2d4a6e, mid: 0x6f8ea8, hor: 0xe6c8a8, gnd: 0x2b2824, sun: 0xffe4bc }
+          : { top: 0x2c5686, mid: 0x769ec4, hor: 0xcfdbe6, gnd: 0x353330, sun: 0xfff2dc };
+
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uTop: { value: new THREE.Color(skyPalette.top) },
+      uMid: { value: new THREE.Color(skyPalette.mid) },
+      uHor: { value: new THREE.Color(skyPalette.hor) },
+      uGnd: { value: new THREE.Color(skyPalette.gnd) },
+      uSunCol: { value: new THREE.Color(skyPalette.sun) },
+      uSunDir: { value: new THREE.Vector3(0.65, 0.28, -0.45).normalize() },
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        vec4 clipPos = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0);
+        gl_Position = vec4(clipPos.xy, clipPos.w * 0.9999, clipPos.w);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTop;
+      uniform vec3 uMid;
+      uniform vec3 uHor;
+      uniform vec3 uGnd;
+      uniform vec3 uSunCol;
+      uniform vec3 uSunDir;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = d.y;
+        vec3 col = h >= 0.0
+          ? mix(mix(uHor, uMid, smoothstep(0.0, 0.28, h)), uTop, smoothstep(0.22, 0.85, h))
+          : mix(uHor, uGnd, smoothstep(0.0, -0.18, h));
+        float sunAmt = max(dot(d, uSunDir), 0.0);
+        col += uSunCol * (pow(sunAmt, 24.0) * 0.42 + pow(sunAmt, 4.0) * 0.14);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(180, 24, 16), skyMat);
+  skyDome.frustumCulled = false;
+  skyDome.renderOrder = -10;
+  scene.add(skyDome);
+  scene.background = new THREE.Color(skyPalette.hor);
+
   if (lowPower) {
-    const fastSky = buildFastGradientSkyTexture();
-    currentBgTex = fastSky;
-    scene.background = fastSky;
-    scene.backgroundIntensity = 0.94;
-    scene.backgroundBlurriness = 0;
     scene.environment = null;
     return {
       setIblEnabled() {
@@ -671,6 +721,9 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
       },
       dispose() {
         envDisposed = true;
+        scene.remove(skyDome);
+        skyDome.geometry.dispose();
+        skyMat.dispose();
       },
     };
   }
@@ -687,10 +740,7 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
     currentBgTex = tex;
 
     scene.environment = iblEnabled ? currentEnvRT.texture : null;
-    scene.environmentIntensity = isHdr ? 0.95 : 0.85;
-    scene.background = currentBgTex;
-    scene.backgroundIntensity = isHdr ? 0.98 : 0.94;
-    scene.backgroundBlurriness = 0;
+    scene.environmentIntensity = isHdr ? 1.05 : 0.88;
 
     if (prevEnvRT && prevEnvRT !== currentEnvRT) prevEnvRT.dispose();
     if (prevBgTex && prevBgTex !== currentBgTex && prevBgTex !== cachedOvercastSky && prevBgTex !== cachedFastSky) {
@@ -722,7 +772,7 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
           );
         })
         .catch(() => {});
-    }, 1600);
+    }, 350);
   }
 
   return {
@@ -733,6 +783,9 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
     dispose() {
       envDisposed = true;
       if (hdrTimer) clearTimeout(hdrTimer);
+      scene.remove(skyDome);
+      skyDome.geometry.dispose();
+      skyMat.dispose();
       if (currentEnvRT) {
         currentEnvRT.dispose();
         currentEnvRT = null;
