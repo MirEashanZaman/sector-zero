@@ -411,6 +411,21 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         hvac.castShadow = true;
         hvac.receiveShadow = true;
         arenaGroup.add(hvac);
+        const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.22, 10), darkSteelMat);
+        vent.position.set(hvac.position.x, b.max[1] + 1.02, hvac.position.z);
+        arenaGroup.add(vent);
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 2.2, 6), galvRailMat);
+        mast.position.set(b.center[0] - b.size[0] * 0.28, b.max[1] + 1.32, b.center[2] + b.size[2] * 0.24);
+        arenaGroup.add(mast);
+      }
+      if (!isLow && b.size[1] >= 4.6) {
+        const belt = new THREE.Mesh(
+          new THREE.BoxGeometry(b.size[0] + 0.28, 0.2, b.size[2] + 0.28),
+          concreteCapMat
+        );
+        belt.position.set(b.center[0], b.min[1] + 3.4, b.center[2]);
+        belt.receiveShadow = true;
+        arenaGroup.add(belt);
       }
     } else if (b.style === 'wall') {
       const coping = new THREE.Mesh(
@@ -421,36 +436,90 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       coping.receiveShadow = true;
       arenaGroup.add(coping);
       const isPerimeter = Math.abs(b.center[0]) > arenaHalf - 2 || Math.abs(b.center[2]) > arenaHalf - 2;
-      if (!isLow && !isPerimeter && b.size[1] >= 3.2) {
+      if (!isLow && isPerimeter) {
         const longX = b.size[0] >= b.size[2];
         const span = longX ? b.size[0] : b.size[2];
-        if (span >= 4.5) {
-          const winCount = Math.min(3, Math.max(1, Math.floor((span - 1.4) / 2.6)));
-          const wy = b.min[1] + Math.min(b.size[1] * 0.56, 2.35);
-          for (let wi = 0; wi < winCount; wi++) {
-            const offset = winCount === 1 ? 0 : -((winCount - 1) * 1.15) + wi * 2.3;
-            const frameGeom = longX
-              ? new THREE.BoxGeometry(1.42, 1.18, b.size[2] + 0.14)
-              : new THREE.BoxGeometry(b.size[0] + 0.14, 1.18, 1.42);
-            const frame = new THREE.Mesh(frameGeom, darkSteelMat);
-            frame.position.set(
-              longX ? b.center[0] + offset : b.center[0],
-              wy,
-              longX ? b.center[2] : b.center[2] + offset
-            );
-            arenaGroup.add(frame);
-            const paneGeom = longX
-              ? new THREE.BoxGeometry(1.22, 0.98, b.size[2] + 0.18)
-              : new THREE.BoxGeometry(b.size[0] + 0.18, 0.98, 1.22);
-            const pane = new THREE.Mesh(paneGeom, archGlassMat);
-            pane.position.copy(frame.position);
-            arenaGroup.add(pane);
-            const sillGeom = longX
-              ? new THREE.BoxGeometry(1.56, 0.12, b.size[2] + 0.28)
-              : new THREE.BoxGeometry(b.size[0] + 0.28, 0.12, 1.56);
-            const sill = new THREE.Mesh(sillGeom, concreteCapMat);
-            sill.position.set(frame.position.x, wy - 0.62, frame.position.z);
-            arenaGroup.add(sill);
+        const buttressCount = Math.max(2, Math.floor(span / 9));
+        for (let bi = 0; bi < buttressCount; bi++) {
+          const t = (bi + 0.5) / buttressCount - 0.5;
+          const bx = longX ? b.center[0] + t * (span - 4) : b.center[0];
+          const bz = longX ? b.center[2] : b.center[2] + t * (span - 4);
+          const buttress = new THREE.Mesh(
+            new THREE.BoxGeometry(longX ? 0.44 : b.size[0] + 0.34, b.size[1] + 0.16, longX ? b.size[2] + 0.34 : 0.44),
+            concreteCapMat
+          );
+          buttress.position.set(bx, b.center[1] + 0.04, bz);
+          buttress.receiveShadow = true;
+          arenaGroup.add(buttress);
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.08), darkSteelMat);
+          post.position.set(bx, b.max[1] + 0.52, bz);
+          arenaGroup.add(post);
+        }
+        const topWire = new THREE.Mesh(
+          new THREE.BoxGeometry(longX ? span : 0.05, 0.05, longX ? 0.05 : span),
+          galvRailMat
+        );
+        topWire.position.set(b.center[0], b.max[1] + 0.82, b.center[2]);
+        arenaGroup.add(topWire);
+      }
+      if (!isLow && !isPerimeter && b.size[1] >= 3.2) {
+        const baseTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(b.size[0] + 0.16, 0.24, b.size[2] + 0.16),
+          concreteCapMat
+        );
+        baseTrim.position.set(b.center[0], b.min[1] + 0.12, b.center[2]);
+        arenaGroup.add(baseTrim);
+        if (b.size[1] >= 5.2) {
+          const belt = new THREE.Mesh(
+            new THREE.BoxGeometry(b.size[0] + 0.22, 0.18, b.size[2] + 0.22),
+            concreteCapMat
+          );
+          belt.position.set(b.center[0], b.min[1] + 3.5, b.center[2]);
+          arenaGroup.add(belt);
+        }
+        const longX = b.size[0] >= b.size[2];
+        const span = longX ? b.size[0] : b.size[2];
+        if (span >= 4.2) {
+          const winCount = Math.min(3, Math.max(1, Math.floor((span - 1.2) / 2.5)));
+          const levels = b.size[1] >= 6.4 ? [2.25, 5.25] : [Math.min(b.size[1] * 0.56, 2.35)];
+          for (const lvl of levels) {
+            const wy = b.min[1] + lvl;
+            for (let wi = 0; wi < winCount; wi++) {
+              const offset = winCount === 1 ? 0 : -((winCount - 1) * 1.15) + wi * 2.3;
+              const frameGeom = longX
+                ? new THREE.BoxGeometry(1.44, 1.2, b.size[2] + 0.14)
+                : new THREE.BoxGeometry(b.size[0] + 0.14, 1.2, 1.44);
+              const frame = new THREE.Mesh(frameGeom, darkSteelMat);
+              frame.position.set(
+                longX ? b.center[0] + offset : b.center[0],
+                wy,
+                longX ? b.center[2] : b.center[2] + offset
+              );
+              arenaGroup.add(frame);
+              const paneGeom = longX
+                ? new THREE.BoxGeometry(1.24, 1.0, b.size[2] + 0.18)
+                : new THREE.BoxGeometry(b.size[0] + 0.18, 1.0, 1.24);
+              const pane = new THREE.Mesh(paneGeom, archGlassMat);
+              pane.position.copy(frame.position);
+              arenaGroup.add(pane);
+              const mullionV = new THREE.Mesh(
+                longX
+                  ? new THREE.BoxGeometry(0.08, 1.04, b.size[2] + 0.22)
+                  : new THREE.BoxGeometry(b.size[0] + 0.22, 1.04, 0.08),
+                darkSteelMat
+              );
+              mullionV.position.copy(frame.position);
+              arenaGroup.add(mullionV);
+              const sillGeom = longX
+                ? new THREE.BoxGeometry(1.58, 0.13, b.size[2] + 0.3)
+                : new THREE.BoxGeometry(b.size[0] + 0.3, 0.13, 1.58);
+              const sill = new THREE.Mesh(sillGeom, concreteCapMat);
+              sill.position.set(frame.position.x, wy - 0.64, frame.position.z);
+              arenaGroup.add(sill);
+              const lintel = new THREE.Mesh(sillGeom, concreteCapMat);
+              lintel.position.set(frame.position.x, wy + 0.64, frame.position.z);
+              arenaGroup.add(lintel);
+            }
           }
         }
       }
@@ -818,6 +887,13 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             bar.position.set(cx, 0.019, cz);
             mapRoot.add(bar);
           }
+        }
+        const curbGeom = new THREE.BoxGeometry(0.28, 0.14, arenaHalf * 1.4);
+        for (const cx of [-6.0, 6.0]) {
+          const curb = new THREE.Mesh(curbGeom, concreteCapMat);
+          curb.position.set(cx, 0.07, 0);
+          curb.receiveShadow = true;
+          mapRoot.add(curb);
         }
       }
     }
