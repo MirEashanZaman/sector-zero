@@ -38,7 +38,7 @@ function buildDestructibleProps(boxes) {
     out.push({
       id: `dest_${idx}`,
       kind: isGlass ? 'glass' : 'wood',
-      maxHp: isGlass ? 1 : 2,
+      maxHp: isGlass ? 25 : 70,
       center: [cx, cy, cz],
       size: [sx, sy, sz],
       min: [cx - sx / 2, cy - sy / 2, cz - sz / 2],
@@ -338,7 +338,7 @@ export function getGroundSupportAt(x, y, z, yaw = 0) {
   return { slopePitch, footDeltaL, footDeltaR, hipDrop };
 }
 
-export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT) {
+export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT, brokenSet = null) {
   let grounded = false;
 
   if (y <= 0) {
@@ -349,19 +349,18 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
 
   const STEP_HEIGHT = 0.85;
 
-  for (let i = 0; i < ARENA_BOXES.length; i++) {
-    const b = ARENA_BOXES[i];
+  const collideBox = (b) => {
     const closestX = Math.max(b.min[0], Math.min(x, b.max[0]));
     const closestZ = Math.max(b.min[2], Math.min(z, b.max[2]));
     const dx = x - closestX;
     const dz = z - closestZ;
     const distSq = dx * dx + dz * dz;
 
-    if (distSq >= radius * radius) continue;
+    if (distSq >= radius * radius) return;
 
     const playerBottom = y;
     const playerTop = y + height;
-    if (playerTop <= b.min[1] || playerBottom >= b.max[1]) continue;
+    if (playerTop <= b.min[1] || playerBottom >= b.max[1]) return;
 
     const penTop = b.max[1] - playerBottom;
     const penBottom = playerTop - b.min[1];
@@ -370,13 +369,13 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
       y = b.max[1];
       if (vy < 0) vy = 0;
       grounded = true;
-      continue;
+      return;
     }
 
     if (penBottom < 0.45 && vy > 0) {
       y = b.min[1] - height;
       vy = 0;
-      continue;
+      return;
     }
 
     if (distSq > 1e-8) {
@@ -385,7 +384,6 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
       x += (dx / dist) * push;
       z += (dz / dist) * push;
     } else {
-
       const overlapX = Math.min(x - b.min[0], b.max[0] - x);
       const overlapZ = Math.min(z - b.min[2], b.max[2] - z);
       if (overlapX < overlapZ) {
@@ -394,6 +392,15 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
         z = z - b.min[2] < b.max[2] - z ? b.min[2] - radius : b.max[2] + radius;
       }
     }
+  };
+
+  for (let i = 0; i < ARENA_BOXES.length; i++) {
+    collideBox(ARENA_BOXES[i]);
+  }
+  for (let i = 0; i < DESTRUCTIBLE_PROPS.length; i++) {
+    const dp = DESTRUCTIBLE_PROPS[i];
+    if (brokenSet && brokenSet.has(dp.id)) continue;
+    collideBox(dp);
   }
 
   const limit = activeHalf - radius;
