@@ -179,33 +179,16 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85) {
 
 export async function preloadSoldierTemplates(renderer = null) {
   if (assetQualityTier === 'ultra_low') return;
-  const urls =
-    assetQualityTier === 'high'
-      ? [
-          '/assets/models/soldier.glb',
-          '/assets/models/soldier_spectre.glb',
-          '/assets/models/soldier_titan.glb',
-          '/assets/models/soldier_chrono.glb',
-        ]
-      : ['/assets/models/soldier.glb'];
-  await Promise.all(urls.map((u) => loadOptionalGltf(u, renderer)));
+  await loadOptionalGltf('/assets/models/soldier.glb', renderer);
 }
 
-export function getCachedSoldierGltf(characterId) {
+export function getCachedSoldierGltf() {
   if (assetQualityTier === 'ultra_low') return null;
-  return (
-    gltfCache.get(`/assets/models/soldier_${characterId}.glb`) ||
-    gltfCache.get('/assets/models/soldier.glb') ||
-    null
-  );
+  return gltfCache.get('/assets/models/soldier.glb') || null;
 }
 
 export async function loadSoldierGltf(characterId, renderer = null) {
   if (assetQualityTier === 'ultra_low') return null;
-  if (assetQualityTier === 'high' && characterId && characterId !== 'vanguard') {
-    const specific = await loadOptionalGltf(`/assets/models/soldier_${characterId}.glb`, renderer);
-    if (specific) return specific;
-  }
   return loadOptionalGltf('/assets/models/soldier.glb', renderer);
 }
 
