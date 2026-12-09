@@ -46,7 +46,7 @@ function makeEnterableBuilding(prefix, cx, cz, w, d, floorH = 4.0) {
   return boxes;
 }
 
-export const MAP_ORDER = ['compound', 'district', 'outpost'];
+export const MAP_ORDER = ['compound', 'district', 'outpost', 'aiub'];
 
 export const MAPS = {
   compound: {
@@ -250,6 +250,80 @@ export const MAPS = {
       makeBox('tower_se', 34, 1.8, 26, 6.5, 3.6, 6.5, 'platform'),
       makeBox('silo_ne', 34, 3.5, -26, 4.5, 7.0, 4.5, 'pillar'),
       makeBox('silo_sw', -34, 3.5, 26, 4.5, 7.0, 4.5, 'pillar'),
+    ],
+  },
+  aiub: {
+    id: 'aiub',
+    name: 'AIUB CAMPUS (92m — Globe & Field)',
+    half: 46,
+    wallHeight: 9,
+    timeOfDay: 'noon',
+    callouts: [
+      { label: 'D-BUILDING GLOBE', x: 0, z: -24 },
+      { label: 'CENTRAL FIELD', x: 0, z: 0 },
+      { label: 'ANNEX HALL', x: 0, z: 24 },
+      { label: 'SKY BRIDGE', x: -26, z: 0 },
+      { label: 'MAIN GATE', x: 28, z: 0 },
+    ],
+    domZones: [
+      { id: 'A', label: 'A', x: 0, y: 0, z: -24, radius: 4.6 },
+      { id: 'B', label: 'B', x: 0, y: 0, z: 0, radius: 5.2 },
+      { id: 'C', label: 'C', x: 0, y: 0, z: 24, radius: 4.6 },
+    ],
+    bombSites: [
+      { id: 'A', label: 'SITE A', x: -24, y: 0, z: -10, radius: 4.0 },
+      { id: 'B', label: 'SITE B', x: 24, y: 0, z: 10, radius: 4.0 },
+    ],
+    jumpPads: [
+      { id: 'pad_aiub_w', x: -34, y: 0.1, z: -16, radius: 1.8, boostY: 17.0, boostX: 6.0, boostZ: 4.0 },
+      { id: 'pad_aiub_e', x: 34, y: 0.1, z: 16, radius: 1.8, boostY: 17.0, boostX: -6.0, boostZ: -4.0 },
+    ],
+    pickups: [
+      { id: 'pk_aiub_field', type: 'shield', x: 0, y: 0.9, z: 0, value: 50, respawnTime: 20 },
+      { id: 'pk_aiub_globe', type: 'health', x: 0, y: 4.5, z: -24, value: 40, respawnTime: 14 },
+      { id: 'pk_aiub_annex', type: 'health', x: 0, y: 4.5, z: 24, value: 40, respawnTime: 14 },
+      { id: 'pk_aiub_bridge', type: 'health', x: -26, y: 3.9, z: 0, value: 40, respawnTime: 14 },
+      { id: 'pk_aiub_gate', type: 'health', x: 28, y: 0.9, z: 0, value: 40, respawnTime: 14 },
+    ],
+    spawns: [
+      { x: -36, y: 0.1, z: -36, yaw: -Math.PI * 0.75 },
+      { x: 0, y: 0.1, z: -40, yaw: Math.PI },
+      { x: 36, y: 0.1, z: -36, yaw: Math.PI * 0.75 },
+      { x: -36, y: 0.1, z: 36, yaw: -Math.PI * 0.25 },
+      { x: 0, y: 0.1, z: 40, yaw: 0 },
+      { x: 36, y: 0.1, z: 36, yaw: Math.PI * 0.25 },
+      { x: -38, y: 0.1, z: -10, yaw: -Math.PI * 0.5 },
+      { x: 38, y: 0.1, z: -10, yaw: Math.PI * 0.5 },
+      { x: -38, y: 0.1, z: 10, yaw: -Math.PI * 0.5 },
+      { x: 38, y: 0.1, z: 10, yaw: Math.PI * 0.5 },
+      { x: -18, y: 0.1, z: -36, yaw: Math.PI },
+      { x: 18, y: 0.1, z: 36, yaw: 0 },
+    ],
+    boxes: [
+      ...makePerimeter(46, 9),
+      ...makeEnterableBuilding('aiub_d', 0, -24, 14, 10, 4.0),
+      ...makeEnterableBuilding('aiub_annex', 0, 24, 14, 10, 4.0),
+      makeBox('aiub_bridge_plat_n', -26, 1.7, -11, 6.4, 3.4, 6.0, 'platform'),
+      makeBox('aiub_bridge_plat_s', -26, 1.7, 11, 6.4, 3.4, 6.0, 'platform'),
+      makeBox('aiub_sky_bridge', -26, 3.15, 0, 4.0, 0.5, 16.4, 'bridge'),
+      makeBox('aiub_bramp_n1', -26, 0.55, -16.8, 3.4, 1.1, 2.0, 'ramp'),
+      makeBox('aiub_bramp_n2', -26, 1.15, -15.0, 3.4, 2.3, 2.0, 'ramp'),
+      makeBox('aiub_bramp_n3', -26, 1.65, -13.6, 3.4, 3.3, 1.4, 'ramp'),
+      makeBox('aiub_bramp_s1', -26, 0.55, 16.8, 3.4, 1.1, 2.0, 'ramp'),
+      makeBox('aiub_bramp_s2', -26, 1.15, 15.0, 3.4, 2.3, 2.0, 'ramp'),
+      makeBox('aiub_bramp_s3', -26, 1.65, 13.6, 3.4, 3.3, 1.4, 'ramp'),
+      makeBox('aiub_field_bench_n', 0, 0.55, -8.5, 5.2, 1.1, 1.1, 'cover'),
+      makeBox('aiub_field_bench_s', 0, 0.55, 8.5, 5.2, 1.1, 1.1, 'cover'),
+      makeBox('aiub_field_step_w', -10.5, 0.55, 0, 1.2, 1.1, 5.4, 'cover'),
+      makeBox('aiub_field_step_e', 10.5, 0.55, 0, 1.2, 1.1, 5.4, 'cover'),
+      makeBox('aiub_plaza_cov_ne', 20, 0.9, -12, 4.2, 1.8, 1.4, 'cover'),
+      makeBox('aiub_plaza_cov_se', 20, 0.9, 12, 4.2, 1.8, 1.4, 'cover'),
+      makeBox('aiub_gate_pil_n', 32, 3.2, -5.5, 2.6, 6.4, 2.6, 'pillar'),
+      makeBox('aiub_gate_pil_s', 32, 3.2, 5.5, 2.6, 6.4, 2.6, 'pillar'),
+      makeBox('aiub_acad_pil_nw', -16, 3.0, -30, 3.0, 6.0, 3.0, 'pillar'),
+      makeBox('aiub_acad_pil_ne', 16, 3.0, -30, 3.0, 6.0, 3.0, 'pillar'),
+      makeBox('aiub_acad_pil_sw', -16, 3.0, 30, 3.0, 6.0, 3.0, 'pillar'),
+      makeBox('aiub_acad_pil_se', 16, 3.0, 30, 3.0, 6.0, 3.0, 'pillar'),
     ],
   },
 };
