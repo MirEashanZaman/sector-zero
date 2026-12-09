@@ -152,21 +152,23 @@ export function createViewmodelRig(camera) {
   }
 
   const handGroup = new THREE.Group();
-  const rightSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.28, 6, 10), sleeveMat);
-  rightSleeve.rotation.set(Math.PI / 2 - 0.22, 0, -0.14);
-  rightSleeve.position.set(0.042, -0.11, 0.24);
   const rightGlove = makeTacticalHand(true);
-  rightGlove.position.set(0.016, -0.068, 0.052);
-  rightGlove.rotation.set(-0.18, 0.08, -0.22);
+  rightGlove.position.set(0.012, -0.058, 0.042);
+  rightGlove.rotation.set(-0.14, 0.06, -0.18);
+  const rightSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.3, 6, 10), sleeveMat);
+  rightSleeve.rotation.set(Math.PI / 2 - 0.1, 0, -0.05);
+  rightSleeve.position.set(0.01, -0.012, 0.21);
+  rightGlove.add(rightSleeve);
 
-  const leftSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.3, 6, 10), sleeveMat);
-  leftSleeve.rotation.set(Math.PI / 2 - 0.12, 0.42, 0.28);
-  leftSleeve.position.set(-0.145, -0.118, 0.02);
   const leftGlove = makeTacticalHand(false);
-  leftGlove.position.set(-0.024, -0.048, -0.225);
-  leftGlove.rotation.set(0.22, -0.42, 0.58);
+  leftGlove.position.set(-0.014, -0.024, -0.23);
+  leftGlove.rotation.set(0.14, -0.32, 0.42);
+  const leftSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.34, 6, 10), sleeveMat);
+  leftSleeve.rotation.set(Math.PI / 2 - 0.08, 0.16, 0.08);
+  leftSleeve.position.set(-0.028, -0.014, 0.225);
+  leftGlove.add(leftSleeve);
 
-  handGroup.add(rightSleeve, rightGlove, leftSleeve, leftGlove);
+  handGroup.add(rightGlove, leftGlove);
   pivot.add(handGroup);
 
   const pulse = new THREE.Group();
@@ -439,10 +441,10 @@ export function createViewmodelRig(camera) {
       kickPitch = -0.34;
       swapTimer = 0.28;
       inspectTimer = 0;
-      const gripZ = id === 'pistol' ? -0.02 : id === 'smg' ? -0.15 : id === 'rail' || id === 'lmg' ? -0.27 : -0.22;
-      const gripX = id === 'pistol' ? 0.0 : -0.02;
-      leftGlove.position.set(gripX, -0.055, gripZ);
-      leftSleeve.position.set(-0.15 + (gripX + 0.02) * 0.6, -0.12, 0.02 + (gripZ + 0.22) * 0.5);
+      const gripZ = id === 'pistol' ? -0.01 : id === 'smg' ? -0.16 : id === 'rail' || id === 'lmg' ? -0.27 : -0.23;
+      const gripX = id === 'pistol' ? -0.008 : -0.014;
+      const gripY = id === 'pistol' ? -0.052 : -0.024;
+      leftGlove.position.set(gripX, gripY, gripZ);
       flashSprite.position.z =
         id === 'rail'
           ? -0.88
