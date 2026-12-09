@@ -43,18 +43,23 @@ import { TouchLayoutManager } from './touch-layout.js';
 import { MinimapRadar } from './minimap.js';
 
 const canvas = document.getElementById('game-canvas');
+const isUltraLowBoot =
+  (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 4) <= 2;
 const isLowRamDevice =
-  (navigator.deviceMemory || 4) <= 4 || (navigator.hardwareConcurrency || 4) <= 4;
+  isUltraLowBoot || (navigator.deviceMemory || 4) <= 4 || (navigator.hardwareConcurrency || 4) <= 4;
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: !isLowRamDevice,
+  stencil: false,
+  preserveDrawingBuffer: false,
+  precision: isUltraLowBoot ? 'mediump' : 'highp',
   powerPreference: isLowRamDevice ? 'low-power' : 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, isLowRamDevice ? 0.65 : 1.0));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isUltraLowBoot ? 0.5 : isLowRamDevice ? 0.65 : 1.0));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = isUltraLowBoot ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.02;
 
 const scene = new THREE.Scene();
