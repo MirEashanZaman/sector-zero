@@ -736,7 +736,13 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             { name: 'fence', size: 3.4, x: -24.5, z: 2.0, ry: Math.PI / 2 },
             { name: 'fence', size: 3.4, x: 24.5, z: -2.0, ry: Math.PI / 2 },
             { name: 'desk', size: 1.3, x: -2.5, z: -26.5, ry: 0 },
+            { name: 'chair', size: 0.9, x: -2.5, z: -25.4, ry: Math.PI },
             { name: 'shelf', size: 2.1, x: 3.5, z: -26.8, ry: Math.PI },
+            { name: 'ammo_box', size: 0.58, x: -10.0, z: 22.2, ry: 0.4 },
+            { name: 'ammo_box', size: 0.58, x: 10.6, z: -22.2, ry: -0.5 },
+            { name: 'bench', size: 1.85, x: -7.2, z: 2.5, ry: Math.PI / 2 },
+            { name: 'bench', size: 1.85, x: 7.2, z: -2.5, ry: -Math.PI / 2 },
+            { name: 'ceiling_lamp', size: 0.95, x: 0, y: 2.85, z: -25.0, ry: 0 },
             { name: 'shrub', size: 1.35, x: -20.5, z: 22.0, ry: 0.4 },
             { name: 'shrub', size: 1.35, x: 20.5, z: -22.0, ry: 1.8 },
           ]
@@ -759,6 +765,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
               { name: 'pipes', size: 3.6, x: 24.0, z: 8.0, ry: Math.PI },
               { name: 'fence', size: 3.4, x: 0, z: 32.0, ry: 0 },
               { name: 'shelf', size: 2.1, x: -22.0, z: 4.5, ry: Math.PI / 2 },
+              { name: 'cart', size: 1.55, x: 8.5, z: 4.0, ry: 0.35 },
+              { name: 'cart', size: 1.55, x: -8.5, z: -4.0, ry: -2.4 },
+              { name: 'ammo_box', size: 0.58, x: 16.5, z: -15.5, ry: 0.6 },
+              { name: 'ceiling_lamp', size: 0.95, x: 0, y: 3.0, z: 0, ry: 0 },
               { name: 'shrub', size: 1.35, x: -28.0, z: 24.0, ry: 0.9 },
               { name: 'shrub', size: 1.35, x: 28.0, z: -24.0, ry: 2.2 },
             ]
@@ -770,10 +780,29 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
               { name: 'military_crate', size: 1.3, x: -12.5, z: 10.0, ry: 0.35 },
               { name: 'generator', size: 1.4, x: 12.5, z: -10.0, ry: -0.6 },
               { name: 'desk', size: 1.25, x: -14.0, z: -14.0, ry: 0.5 },
+              { name: 'chair', size: 0.88, x: -13.3, z: -13.3, ry: 3.6 },
               { name: 'shelf', size: 2.0, x: 14.0, z: 14.0, ry: -0.5 },
+              { name: 'cart', size: 1.45, x: -7.5, z: -14.5, ry: 0.2 },
+              { name: 'ammo_box', size: 0.56, x: -11.6, z: 10.2, ry: 0.8 },
+              { name: 'bench', size: 1.8, x: 14.5, z: -4.0, ry: Math.PI / 2 },
+              { name: 'ceiling_lamp', size: 0.9, x: 0, y: 3.0, z: 0, ry: 0 },
               { name: 'street_lamp', size: 5.2, x: -16.5, z: 0, ry: Math.PI / 2 },
               { name: 'shrub', size: 1.3, x: 16.5, z: 0, ry: 1.1 },
             ];
+
+    const interiorLightCoords =
+      mapId === 'district'
+        ? [[0, 3.1, -25.0, 0xffd29a]]
+        : mapId === 'outpost'
+          ? [[0, 3.3, 0, 0xffc985]]
+          : mapId === 'aiub'
+            ? [[-22.0, 3.1, 0, 0xdfeeff]]
+            : [[0, 3.2, 0, 0xffd8a8]];
+    for (const [lx, ly, lz, lcol] of interiorLightCoords) {
+      const iLight = new THREE.PointLight(lcol, 14, 18, 1.7);
+      iLight.position.set(lx, ly, lz);
+      mapRoot.add(iLight);
+    }
 
     const grouped = new Map();
     for (const p of propPlacements) {
@@ -789,7 +818,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           for (let i = 0; i < list.length; i++) {
             const p = list[i];
             const inst = i === 0 ? template : template.clone(true);
-            inst.position.set(p.x, 0, p.z);
+            inst.position.set(p.x, p.y || 0, p.z);
             inst.rotation.y = p.ry;
             propGroup.add(inst);
           }
