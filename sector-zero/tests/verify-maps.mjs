@@ -90,7 +90,33 @@ const destRayBroken = raycastDestructible(
   new Set([sampleDest.id])
 );
 assert.equal(destRayBroken, null, 'Broken destructible prop must not intercept bullets');
-console.log(`  PASS: Server-authoritative destructible ray-AABB verified (${DESTRUCTIBLE_PROPS.length} props)`);
+const blockedMove = resolvePlayerCollisions(
+  sampleDest.center[0],
+  sampleDest.min[1] + 0.1,
+  sampleDest.center[2],
+  0,
+  undefined,
+  undefined,
+  new Set()
+);
+const clearedMove = resolvePlayerCollisions(
+  sampleDest.center[0],
+  sampleDest.min[1] + 0.1,
+  sampleDest.center[2],
+  0,
+  undefined,
+  undefined,
+  new Set([sampleDest.id])
+);
+assert.ok(
+  blockedMove.y > clearedMove.y || Math.hypot(blockedMove.x - sampleDest.center[0], blockedMove.z - sampleDest.center[2]) > 0.1,
+  'Intact destructible prop must physically collide with player'
+);
+assert.ok(
+  Math.hypot(clearedMove.x - sampleDest.center[0], clearedMove.z - sampleDest.center[2]) < 0.05,
+  'Broken destructible prop must allow player passage'
+);
+console.log(`  PASS: Server-authoritative destructible ray-AABB & physical collision verified (${DESTRUCTIBLE_PROPS.length} props)`);
 
 setActiveMap('compound');
 console.log('\nALL MULTI-MAP & ENTERABLE BUILDING CHECKS PASSED!');
