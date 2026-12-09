@@ -53,4 +53,4 @@ Add every CC-BY or royalty-free asset as you drop files in:
 | `public/assets/textures/grass/{color,normal,roughness,ao}.jpg` | Poly Haven (`aerial_grass_rock` 1K PBR) | https://polyhaven.com/a/aerial_grass_rock | CC0 | 2026-12-09 |
 | `public/assets/textures/wood/{color,normal,roughness,ao}.jpg` | Poly Haven (`wood_planks` 1K PBR) | https://polyhaven.com/a/wood_planks | CC0 | 2026-12-09 |
 | `public/assets/textures/pillar/{color,normal,roughness,ao}.jpg` | Poly Haven (`concrete_wall_008` 1K PBR) | https://polyhaven.com/a/concrete_wall_008 | CC0 | 2026-12-09 |
-| `public/assets/models/{soldier_spectre,soldier_titan,soldier_chrono}.glb` | Quaternius (`Ultimate Modular Men` & `Ultimate Modular Women`, rigged 62-bone 24-anim Meshopt GLB) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/models/soldier_female.glb` | Three.js / Mixamo (`Michelle.glb` photorealistic rigged female operator sharing `Soldier.glb` locomotion) | https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Michelle.glb | Mixamo / Three.js Example | 2026-12-09 |
