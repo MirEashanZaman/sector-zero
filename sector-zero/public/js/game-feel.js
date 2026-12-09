@@ -126,6 +126,7 @@ export class ArenaVFX {
     this.damageNumbers = [];
     this.decals = [];
     this.casings = [];
+    this.debris = [];
     this.lights = [];
     this.reduceFlashing = false;
     this.qualityScale = 1.0;
@@ -133,6 +134,8 @@ export class ArenaVFX {
     this._sparkGeom = new THREE.BoxGeometry(0.032, 0.032, 0.095);
     this._sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
     this._sparkPool = [];
+    this._debrisGeom = new THREE.BoxGeometry(0.14, 0.06, 0.24);
+    this._debrisPool = [];
     const tracerGeom = new THREE.CylinderGeometry(1, 1, 1, 6);
     tracerGeom.rotateX(Math.PI / 2);
     this._tracerGeom = tracerGeom;
@@ -299,6 +302,56 @@ export class ArenaVFX {
       const old = this.decals.shift();
       this.scene.remove(old.mesh);
       old.mesh.material.dispose();
+    }
+  }
+
+  spawnDebris(posArr, kind = 'wood', count = 10) {
+    const scaled = Math.max(2, Math.round(count * this.qualityScale));
+    const colHex = kind === 'glass' ? 0x9ad4f5 : kind === 'concrete' ? 0x6c6860 : 0x7a5c3e;
+    for (let i = 0; i < scaled; i++) {
+      let mesh = this._debrisPool.pop();
+      if (!mesh) {
+        if (this.debris.length >= 28) break;
+        mesh = new THREE.Mesh(
+          this._debrisGeom,
+          new THREE.MeshStandardMaterial({
+            color: colHex,
+            roughness: kind === 'glass' ? 0.15 : 0.85,
+            metalness: kind === 'glass' ? 0.2 : 0.06,
+            transparent: kind === 'glass',
+            opacity: kind === 'glass' ? 0.65 : 1.0,
+          })
+        );
+        this.scene.add(mesh);
+      } else {
+        mesh.material.color.setHex(colHex);
+        mesh.material.roughness = kind === 'glass' ? 0.15 : 0.85;
+        mesh.material.transparent = kind === 'glass';
+        mesh.material.opacity = kind === 'glass' ? 0.65 : 1.0;
+      }
+      mesh.position.set(
+        posArr[0] + (Math.random() - 0.5) * 0.45,
+        posArr[1] + (Math.random() - 0.3) * 0.4,
+        posArr[2] + (Math.random() - 0.5) * 0.45
+      );
+      const s = 0.55 + Math.random() * 0.9;
+      mesh.scale.set(s, kind === 'glass' ? s * 0.35 : s, s);
+      mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      mesh.visible = true;
+      const spd = 2.8 + Math.random() * 5.2;
+      const ang = Math.random() * Math.PI * 2;
+      const ttl = 1.6 + Math.random() * 1.1;
+      this.debris.push({
+        mesh,
+        vx: Math.cos(ang) * spd,
+        vy: 2.2 + Math.random() * 4.5,
+        vz: Math.sin(ang) * spd,
+        rx: (Math.random() - 0.5) * 14,
+        ry: (Math.random() - 0.5) * 14,
+        rz: (Math.random() - 0.5) * 14,
+        ttl,
+        maxTtl: ttl,
+      });
     }
   }
 
@@ -566,6 +619,33 @@ export class ArenaVFX {
         if (!cs.bounced) {
           cs.bounced = true;
           cs.onBounce?.(cs.mesh.position);
+        }
+      }
+    }
+
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const db = this.debris[i];
+      db.ttl -= dt;
+      if (db.ttl <= 0) {
+        db.mesh.visible = false;
+        this._debrisPool.push(db.mesh);
+        this.debris.splice(i, 1);
+      } else {
+        db.vy -= 18.5 * dt;
+        db.mesh.position.x += db.vx * dt;
+        db.mesh.position.y += db.vy * dt;
+        db.mesh.position.z += db.vz * dt;
+        db.mesh.rotation.x += db.rx * dt;
+        db.mesh.rotation.y += db.ry * dt;
+        db.mesh.rotation.z += db.rz * dt;
+        if (db.mesh.position.y <= 0.05 && db.vy < 0) {
+          db.mesh.position.y = 0.05;
+          db.vy = -db.vy * 0.42;
+          db.vx *= 0.68;
+          db.vz *= 0.68;
+          db.rx *= 0.6;
+          db.ry *= 0.6;
+          db.rz *= 0.6;
         }
       }
     }
