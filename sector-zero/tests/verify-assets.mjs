@@ -90,4 +90,17 @@ const hdrHead = fs.readFileSync(hdrPath).subarray(0, 16).toString('utf8');
 assert.ok(hdrHead.includes('RADIANCE') || hdrHead.includes('#?RGBE'), 'Invalid Radiance HDR header');
 console.log(`  PASS: env/sky.hdr | ${Math.round(fs.statSync(hdrPath).size / 1024)} KB | valid Radiance HDR`);
 
+console.log('\n=== 5. Photorealistic CC0 Prop & Vehicle GLB Validation ===');
+for (const pid of ['covered_car', 'barrier', 'barrel', 'military_crate', 'generator']) {
+  const full = path.join(ASSETS, 'models', 'props', `${pid}.glb`);
+  assert.ok(fs.existsSync(full), `Missing prop GLB: ${pid}.glb`);
+  const info = parseGlb(full);
+  assert.ok(info.primitives >= 1 && info.vertices >= 100, `${pid}.glb: invalid geometry`);
+  assert.ok(info.materials >= 1 && info.textures >= 1, `${pid}.glb: missing PBR material or texture`);
+  assert.ok(info.extensions.includes('EXT_meshopt_compression'), `${pid}.glb: must be Meshopt-compressed`);
+  console.log(
+    `  PASS: props/${(`${pid}.glb`).padEnd(18)} | ${Math.round(info.bytes / 1024)} KB | verts=${info.vertices} | tex=${info.textures} | compressed=Meshopt`
+  );
+}
+
 console.log('\nALL GLB, PBR TEXTURE, AND ANIMATION ASSET VALIDATION CHECKS PASSED!');
