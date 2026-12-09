@@ -274,12 +274,19 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
 
   tryLoad('color.jpg', true, (t) => { material.map = t; });
   if (assetQualityTier !== 'ultra_low') {
-    tryLoad('normal.jpg', false, (t) => { material.normalMap = t; });
-    tryLoad('roughness.jpg', false, (t) => { material.roughnessMap = t; });
+    tryLoad('normal.jpg', false, (t) => {
+      material.normalMap = t;
+      if (material.normalScale) material.normalScale.set(1.2, 1.2);
+    });
+    tryLoad('roughness.jpg', false, (t) => {
+      material.roughnessMap = t;
+      material.roughness = 1.0;
+    });
     if (assetQualityTier === 'high' || assetQualityTier === 'medium') {
       tryLoad('ao.jpg', false, (t) => {
         t.channel = 0;
         material.aoMap = t;
+        material.aoMapIntensity = 0.85;
       });
     }
   }
