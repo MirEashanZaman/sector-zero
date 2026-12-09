@@ -48,4 +48,9 @@ Add every CC-BY or royalty-free asset as you drop files in:
 | `public/assets/models/weapons/{scar,smg,shotgun,lmg}.glb` | Quaternius (`Modular Sci-Fi Guns Pack`, Meshopt-compressed GLB) | https://quaternius.com | CC0 | 2026-12-04 |
 | `public/assets/models/props/{barrier,container,crate}.glb` | Quaternius (`Downtown City MegaKit`, Meshopt + WebP 512px GLB) | https://quaternius.com | CC0 | 2026-12-04 |
 | `public/assets/models/props/sandbags.glb` | Sector Zero (Stacked tactical sandbags, Meshopt GLB) | In-repo generated | CC0 | 2026-12-04 |
-| `public/assets/models/{soldier,soldier_spectre,soldier_titan,soldier_chrono}.glb` | Quaternius (`Ultimate Modular Men` & `Ultimate Modular Women`, rigged 62-bone 24-anim Meshopt GLB) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/models/soldier.glb` | Three.js / Mixamo (`Soldier.glb` photorealistic rigged military soldier) | https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Soldier.glb | Mixamo / Three.js Example | 2026-12-09 |
+| `public/assets/textures/metal/{color,normal,roughness,ao}.jpg` | Poly Haven (`corrugated_iron_02` 1K PBR) | https://polyhaven.com/a/corrugated_iron_02 | CC0 | 2026-12-09 |
+| `public/assets/textures/grass/{color,normal,roughness,ao}.jpg` | Poly Haven (`aerial_grass_rock` 1K PBR) | https://polyhaven.com/a/aerial_grass_rock | CC0 | 2026-12-09 |
+| `public/assets/textures/wood/{color,normal,roughness,ao}.jpg` | Poly Haven (`wood_planks` 1K PBR) | https://polyhaven.com/a/wood_planks | CC0 | 2026-12-09 |
+| `public/assets/textures/pillar/{color,normal,roughness,ao}.jpg` | Poly Haven (`concrete_wall_008` 1K PBR) | https://polyhaven.com/a/concrete_wall_008 | CC0 | 2026-12-09 |
+| `public/assets/models/{soldier_spectre,soldier_titan,soldier_chrono}.glb` | Quaternius (`Ultimate Modular Men` & `Ultimate Modular Women`, rigged 62-bone 24-anim Meshopt GLB) | https://quaternius.com | CC0 | 2026-12-04 |
