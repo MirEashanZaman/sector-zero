@@ -558,6 +558,9 @@ export function createViewmodelRig(camera) {
       let reloadRoll = 0;
       let reloadOffY = 0;
       let reloadOffZ = 0;
+      let leftHandOffX = 0;
+      let leftHandOffY = 0;
+      let leftHandOffZ = 0;
       if (isReloading) {
         const p = Math.max(0, Math.min(1, reloadProgress));
         if (activeWeapon === 'shotgun') {
@@ -567,6 +570,8 @@ export function createViewmodelRig(camera) {
           reloadRoll = -0.58 * settle;
           reloadOffY = (-0.03 + Math.max(0, shellWave) * 0.022) * settle;
           reloadOffZ = p > 0.82 ? Math.sin(((p - 0.82) / 0.18) * Math.PI) * 0.055 : 0;
+          leftHandOffY = (-0.06 + Math.max(0, shellWave) * 0.045) * settle;
+          leftHandOffZ = 0.11 * settle;
         } else if (activeWeapon === 'rail') {
           const boltPulse = p > 0.62 ? Math.sin(((p - 0.62) / 0.38) * Math.PI) : 0;
           const settle = p > 0.85 ? (1 - p) / 0.15 : 1;
@@ -575,12 +580,16 @@ export function createViewmodelRig(camera) {
           reloadOffY = -0.05 * settle;
           reloadOffZ = boltPulse * 0.048;
           rBoltHandle.rotation.z = Math.PI / 2.4 - boltPulse * 0.7;
+          leftHandOffY = -0.08 * settle;
+          leftHandOffZ = 0.14 * settle;
         } else if (activeWeapon === 'plasma') {
           const settle = p > 0.82 ? (1 - p) / 0.18 : 1;
           reloadPitch = -0.18 * settle;
           reloadRoll = 0.72 * settle;
           reloadOffY = -0.045 * settle;
           plDrum.rotation.y += dt * 7.5;
+          leftHandOffY = -0.07 * settle;
+          leftHandOffZ = 0.1 * settle;
         } else if (activeWeapon === 'pistol') {
           const snap = p > 0.65 ? Math.sin(((p - 0.65) / 0.35) * Math.PI) : 0;
           const settle = p > 0.8 ? (1 - p) / 0.2 : 1;
@@ -589,6 +598,7 @@ export function createViewmodelRig(camera) {
           reloadOffY = -0.06 * settle;
           reloadOffZ = snap * 0.032;
           piSlide.position.z = -0.14 + snap * 0.048;
+          leftHandOffY = -0.09 * settle + snap * 0.07;
         } else if (p < 0.32) {
           const t = p / 0.32;
           const e = Math.sin(t * Math.PI * 0.5);
@@ -596,6 +606,9 @@ export function createViewmodelRig(camera) {
           reloadRoll = 0.42 * e;
           reloadOffY = -0.04 * e;
           pMag.position.y = -0.115 - e * 0.16;
+          leftHandOffX = 0.014 * e;
+          leftHandOffY = -0.12 * e;
+          leftHandOffZ = 0.15 * e;
         } else if (p < 0.72) {
           const t = (p - 0.32) / 0.4;
           const slap = Math.sin(Math.min(1, Math.max(0, (t - 0.55) / 0.35)) * Math.PI);
@@ -604,6 +617,9 @@ export function createViewmodelRig(camera) {
           reloadOffY = -0.04 + slap * 0.028;
           reloadOffZ = -slap * 0.018;
           pMag.position.y = -0.275 + Math.min(1, t * 1.4) * 0.16;
+          leftHandOffX = 0.014;
+          leftHandOffY = -0.12 + Math.min(1, t * 1.4) * 0.08 + slap * 0.025;
+          leftHandOffZ = 0.15;
         } else {
           const t = (p - 0.72) / 0.28;
           const rack = Math.sin(Math.min(1, t * 1.6) * Math.PI);
@@ -615,11 +631,20 @@ export function createViewmodelRig(camera) {
           pBolt.position.z = -0.04 + rack * 0.055;
           piSlide.position.z = -0.14 + rack * 0.042;
           pMag.position.y = -0.115;
+          leftHandOffX = -0.01 * rack;
+          leftHandOffY = 0.03 * rack - 0.02 * settle;
+          leftHandOffZ = 0.12 * settle + 0.06 * rack;
         }
       } else {
         pMag.position.y = -0.115;
         rBoltHandle.rotation.z = Math.PI / 2.4;
       }
+      const restGripZ = activeWeapon === 'pistol' ? -0.01 : activeWeapon === 'smg' ? -0.16 : activeWeapon === 'rail' || activeWeapon === 'lmg' ? -0.27 : -0.23;
+      const restGripX = activeWeapon === 'pistol' ? -0.008 : -0.014;
+      const restGripY = activeWeapon === 'pistol' ? -0.052 : -0.024;
+      leftGlove.position.x += (restGripX + leftHandOffX - leftGlove.position.x) * Math.min(1, dt * 16);
+      leftGlove.position.y += (restGripY + leftHandOffY - leftGlove.position.y) * Math.min(1, dt * 16);
+      leftGlove.position.z += (restGripZ + leftHandOffZ - leftGlove.position.z) * Math.min(1, dt * 16);
 
       pivot.position.set(
         baseX + bobX + breathX + swayX * (1 - adsBlend * 0.72),
