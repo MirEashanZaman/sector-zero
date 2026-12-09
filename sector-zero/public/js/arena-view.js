@@ -240,12 +240,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const tod = activeMap.timeOfDay || 'noon';
   const todLighting =
     tod === 'night_ops'
-      ? { fog: 0x161f2c, sky: 0x3b5272, gnd: 0x10141a, sunCol: 0x9ec4ff, sunInt: isLow ? 1.85 : 2.35, sunPos: [-32, 30, -24] }
+      ? { fog: 0x1c2738, sky: 0x486284, gnd: 0x1a202a, sunCol: 0xaaccff, sunInt: isLow ? 2.05 : 2.55, sunPos: [-32, 30, -24] }
       : tod === 'dusk'
-        ? { fog: 0x554c54, sky: 0xc29378, gnd: 0x26201e, sunCol: 0xffa86a, sunInt: isLow ? 2.6 : 3.3, sunPos: [42, 20, -26] }
+        ? { fog: 0x635b66, sky: 0xd9aa8e, gnd: 0x463d38, sunCol: 0xffba7e, sunInt: isLow ? 2.9 : 3.7, sunPos: [42, 24, -26] }
         : tod === 'dawn'
-          ? { fog: 0x677584, sky: 0xa6bed8, gnd: 0x2a2824, sunCol: 0xffd6a6, sunInt: isLow ? 2.7 : 3.4, sunPos: [-38, 22, 24] }
-          : { fog: 0x7b8794, sky: 0xb6cae0, gnd: 0x2c2822, sunCol: 0xffe9ce, sunInt: isLow ? 2.8 : 3.5, sunPos: [28, 34, 18] };
+          ? { fog: 0x768594, sky: 0xbcd2ea, gnd: 0x423f3a, sunCol: 0xffe0b8, sunInt: isLow ? 2.9 : 3.7, sunPos: [-38, 25, 24] }
+          : { fog: 0x8592a0, sky: 0xc2d5ea, gnd: 0x44403a, sunCol: 0xffecd2, sunInt: isLow ? 2.9 : 3.7, sunPos: [28, 36, 18] };
 
   const envControl = createAtmosphericEnvironment(renderer, scene, isLow ? null : '/assets/env/sky.hdr', {
     lowPower: isLow,
@@ -286,6 +286,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   floor.name = 'arena_floor';
   mapRoot.add(floor);
 
+  let sharedSkylineMat = null;
   const materials = {
     wall: createPanelPBR({ baseHex: '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: true }),
     pillar: createPanelPBR({ baseHex: '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
@@ -468,8 +469,41 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       arenaGroup.add(panel);
     }
 
-    const distantBuildingMat = new THREE.MeshStandardMaterial({ color: 0x4b5055, roughness: 0.92, metalness: 0.08 });
-    const siloMat = new THREE.MeshStandardMaterial({ color: 0x55585a, roughness: 0.85, metalness: 0.22 });
+    const makeFacadeTex = (litChance) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#474c54';
+      ctx.fillRect(0, 0, 256, 512);
+      for (let row = 0; row < 16; row++) {
+        const y = row * 32;
+        ctx.fillStyle = '#383d44';
+        ctx.fillRect(0, y, 256, 6);
+        for (let col = 0; col < 6; col++) {
+          const x = 10 + col * 40;
+          const seed = Math.sin(row * 19.3 + col * 41.7) * 43758.5453;
+          const rnd = seed - Math.floor(seed);
+          if (rnd < litChance) {
+            ctx.fillStyle = rnd < litChance * 0.4 ? '#ffd79a' : '#b7d4ec';
+          } else {
+            ctx.fillStyle = '#1d242e';
+          }
+          ctx.fillRect(x, y + 9, 28, 18);
+          ctx.fillStyle = 'rgba(255,255,255,0.08)';
+          ctx.fillRect(x, y + 9, 28, 4);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    };
+    const facadeTex = makeFacadeTex(tod === 'night_ops' || tod === 'dusk' ? 0.34 : 0.1);
+    sharedSkylineMat = new THREE.MeshStandardMaterial({ map: facadeTex, color: 0x9aa2aa, roughness: 0.78, metalness: 0.22 });
+    const distantBuildingMat = sharedSkylineMat;
+    const siloMat = new THREE.MeshStandardMaterial({ color: 0x5c6166, roughness: 0.76, metalness: 0.38 });
     for (let i = 0; i < 20; i++) {
       const angle = (i / 20) * Math.PI * 2;
       const dist = 54 + (i % 3) * 14;
@@ -560,17 +594,11 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   let windFoliageGroup = null;
   if (!isLow) {
     const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
-    const bldgMat = new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.88, metalness: 0.14 });
+    const bldgMat = sharedSkylineMat || new THREE.MeshStandardMaterial({ color: 0x4b5055, roughness: 0.82, metalness: 0.18 });
     const bldgCount = 24;
     const bldgInst = new THREE.InstancedMesh(bldgGeom, bldgMat, bldgCount);
     bldgInst.castShadow = false;
     bldgInst.receiveShadow = false;
-    const winMat = new THREE.MeshBasicMaterial({
-      color: tod === 'night_ops' || tod === 'dusk' ? 0xffcb80 : 0x6b7f92,
-      transparent: true,
-      opacity: tod === 'night_ops' || tod === 'dusk' ? 0.65 : 0.28,
-    });
-    const winGeom = new THREE.PlaneGeometry(1.1, 1.4);
     const bd = new THREE.Object3D();
     for (let i = 0; i < bldgCount; i++) {
       const ang = (i / bldgCount) * Math.PI * 2 + 0.13;
@@ -585,13 +613,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       bd.scale.set(w, h, d);
       bd.updateMatrix();
       bldgInst.setMatrixAt(i, bd.matrix);
-
-      if (i % 2 === 0 && (tod === 'night_ops' || tod === 'dusk')) {
-        const win = new THREE.Mesh(winGeom, winMat);
-        win.position.set(bx - Math.cos(ang) * (w * 0.52), h * 0.55, bz - Math.sin(ang) * (w * 0.52));
-        win.lookAt(0, h * 0.55, 0);
-        mapRoot.add(win);
-      }
     }
     bldgInst.instanceMatrix.needsUpdate = true;
     mapRoot.add(bldgInst);
@@ -639,13 +660,25 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     }
 
     if (activeMap.id === 'district' || activeMap.id === 'compound') {
-      const roadLineMat = new THREE.MeshBasicMaterial({ color: 0xc2aa5a, transparent: true, opacity: 0.42 });
+      const roadLineMat = new THREE.MeshBasicMaterial({ color: 0xd4bb6a, transparent: true, opacity: 0.52 });
       const dashGeom = new THREE.PlaneGeometry(0.28, 2.4);
       for (let z = -arenaHalf + 6; z <= arenaHalf - 6; z += 5.2) {
         const dash = new THREE.Mesh(dashGeom, roadLineMat);
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(0, 0.018, z);
         mapRoot.add(dash);
+      }
+      if (activeMap.id === 'district') {
+        const crosswalkMat = new THREE.MeshBasicMaterial({ color: 0xd8dce0, transparent: true, opacity: 0.46 });
+        const barGeom = new THREE.PlaneGeometry(0.6, 2.6);
+        for (const cz of [-16, 16]) {
+          for (let cx = -4.2; cx <= 4.2; cx += 1.4) {
+            const bar = new THREE.Mesh(barGeom, crosswalkMat);
+            bar.rotation.x = -Math.PI / 2;
+            bar.position.set(cx, 0.019, cz);
+            mapRoot.add(bar);
+          }
+        }
       }
     }
 
@@ -709,24 +742,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   if (tod === 'night_ops') {
     floorMat.roughness = 0.32;
     floorMat.metalness = 0.22;
-    const coneGeom = new THREE.ConeGeometry(5.5, 11, 14, 1, true);
-    const coneMat = new THREE.MeshBasicMaterial({
-      color: 0xffd596,
-      transparent: true,
-      opacity: 0.055,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
     for (const [lx, lz] of [[-14, -14], [14, 14]]) {
-      const flood = new THREE.PointLight(0xffcf88, 26, 32, 1.6);
+      const flood = new THREE.PointLight(0xffcf88, 28, 34, 1.5);
       flood.position.set(lx, 10.5, lz);
       mapRoot.add(flood);
-      if (!isLow) {
-        const cone = new THREE.Mesh(coneGeom, coneMat);
-        cone.position.set(lx, 5.2, lz);
-        mapRoot.add(cone);
-      }
     }
   }
 
