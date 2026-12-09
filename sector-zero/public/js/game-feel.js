@@ -138,6 +138,7 @@ export class ArenaVFX {
     this._tracerGeom = tracerGeom;
     this._tracerPool = [];
     this._shockwavePool = [];
+    this._casingPool = [];
     this._lightPool = [];
     this._lightCursor = 0;
     this._tmpA = new THREE.Vector3();
@@ -154,7 +155,29 @@ export class ArenaVFX {
   }
 
   setQualityScale(scale) {
-    this.qualityScale = Math.max(0.25, Math.min(1.0, Number(scale) || 1.0));
+    this.qualityScale = Math.max(0.15, Math.min(1.0, Number(scale) || 1.0));
+  }
+
+  clearTransient() {
+    while (this.decals.length > 0) {
+      const dc = this.decals.pop();
+      this.scene.remove(dc.mesh);
+      dc.mesh.material.dispose();
+    }
+    while (this.smokePuffs.length > 0) {
+      const sm = this.smokePuffs.pop();
+      this.scene.remove(sm.sprite);
+      sm.sprite.material.dispose();
+    }
+  }
+
+  _trimSmokePuffs() {
+    const maxPuffs = Math.max(18, Math.round(64 * this.qualityScale));
+    while (this.smokePuffs.length > maxPuffs) {
+      const old = this.smokePuffs.shift();
+      this.scene.remove(old.sprite);
+      old.sprite.material.dispose();
+    }
   }
 
   spawnSmokePuff(posArr, count = 3, baseScale = 0.45, tintHex = 0x9c968c) {
@@ -164,7 +187,7 @@ export class ArenaVFX {
         map: this._smokeTex,
         color: tintHex,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.46,
         depthWrite: false,
       });
       mat.rotation = Math.random() * Math.PI * 2;
@@ -184,10 +207,13 @@ export class ArenaVFX {
         vy: 0.55 + Math.random() * 0.75,
         vz: (Math.random() - 0.5) * 0.8,
         grow: baseScale * 1.45,
+        baseOpacity: 0.46,
+        isCloud: false,
         ttl: life,
         maxTtl: life,
       });
     }
+    this._trimSmokePuffs();
   }
 
   spawnTracer(startArr, endArr, colorHex, thick = false) {
@@ -253,7 +279,7 @@ export class ArenaVFX {
       },
     });
     const mesh = new THREE.Mesh(this._decalGeom, mat);
-    const n = new THREE.Vector3(normalArr[0], normalArr[1], normalArr[2]).normalize();
+    const n = this._tmpA.set(normalArr[0], normalArr[1], normalArr[2]).normalize();
     mesh.position.set(
       posArr[0] + n.x * 0.014,
       posArr[1] + n.y * 0.014,
@@ -276,9 +302,15 @@ export class ArenaVFX {
 
   spawnShellCasing(origin, rightVec, upVec, onBounce = null) {
     if (this.qualityScale <= 0.5) return;
-    const mesh = new THREE.Mesh(this._casingGeom, this._casingMat);
+    let mesh = this._casingPool.pop();
+    if (!mesh) {
+      if (this.casings.length >= 18) return;
+      mesh = new THREE.Mesh(this._casingGeom, this._casingMat);
+      this.scene.add(mesh);
+    }
+    mesh.visible = true;
     mesh.position.copy(origin);
-    this.scene.add(mesh);
+    mesh.rotation.set(0, 0, 0);
 
     const sideSpd = 2.0 + Math.random() * 1.2;
     const upSpd = 1.8 + Math.random() * 1.1;
@@ -373,6 +405,9 @@ export class ArenaVFX {
     }
     const light = this._lightPool[this._lightCursor % this._lightPool.length];
     this._lightCursor += 1;
+    for (let i = this.lights.length - 1; i >= 0; i--) {
+      if (this.lights[i].light === light) this.lights.splice(i, 1);
+    }
     return light;
   }
 
@@ -405,10 +440,13 @@ export class ArenaVFX {
         vy: 0.05 + Math.random() * 0.06,
         vz: (Math.random() - 0.5) * 0.14,
         grow: 0.22,
+        baseOpacity: 0.82,
+        isCloud: true,
         ttl: life,
         maxTtl: life,
       });
     }
+    this._trimSmokePuffs();
   }
 
   spawnFlashBurst(posArr) {
@@ -458,7 +496,7 @@ export class ArenaVFX {
         this._tracerPool.push(tr.mesh);
         this.tracers.splice(i, 1);
       } else {
-        tr.mesh.material.opacity = (tr.ttl / tr.maxTtl) * 0.72;
+        tr.mesh.material.opacity = (tr.ttl / tr.maxTtl) * (this.reduceFlashing ? 0.35 : 0.72);
       }
     }
 
@@ -487,7 +525,8 @@ export class ArenaVFX {
         sm.sprite.position.z += sm.vz * dt;
         const s = sm.sprite.scale.x + sm.grow * dt;
         sm.sprite.scale.set(s, s, 1);
-        sm.sprite.material.opacity = lifeRatio * 0.44;
+        const fadeFactor = sm.isCloud ? Math.min(1, lifeRatio * 4) : lifeRatio;
+        sm.sprite.material.opacity = fadeFactor * (sm.baseOpacity || 0.44);
       }
     }
 
@@ -506,7 +545,8 @@ export class ArenaVFX {
       const cs = this.casings[i];
       cs.ttl -= dt;
       if (cs.ttl <= 0) {
-        this.scene.remove(cs.mesh);
+        cs.mesh.visible = false;
+        this._casingPool.push(cs.mesh);
         this.casings.splice(i, 1);
         continue;
       }
