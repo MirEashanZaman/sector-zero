@@ -510,6 +510,7 @@ syncPlayerProfile(hud.el.nameInput?.value || 'STRIKER');
 
 const minimap = new MinimapRadar(hud.el.minimapCanvas);
 let minimapAccum = 0;
+let indoorCheckAccum = 0;
 if (hud.el.qualitySelect) hud.el.qualitySelect.value = savedQuality;
 applyQualityPreset(savedQuality);
 if (initialEffectiveTier !== 'low') {
@@ -1264,11 +1265,23 @@ function connectWS() {
           muzzle.set(player.x, player.y + player.eyeHeight - 0.15, player.z);
         }
         vfx.spawnTracer([muzzle.x, muzzle.y, muzzle.z], msg.end, w.color, msg.weapon === 'rail');
-        vfx.spawnImpactSparks(msg.end, msg.hitPlayer ? 0xff2a85 : w.color, msg.hitPlayer ? 10 : 7, msg.hitNormal);
+        const surfMat = msg.hitPlayer ? null : getSurfaceMaterialAt(msg.end[0], msg.end[1], msg.end[2]);
+        const impactCol = msg.hitPlayer
+          ? 0xff2a85
+          : surfMat === 'metal'
+            ? 0xffb84d
+            : surfMat === 'grass' || surfMat === 'dirt'
+              ? 0x7d6b4c
+              : 0xd2cdc2;
+        vfx.spawnImpactSparks(msg.end, impactCol, msg.hitPlayer ? 10 : 7, msg.hitNormal);
       }
 
       if (msg.hitNormal && msg.end) {
         vfx.spawnImpactDecal(msg.end, msg.hitNormal, w.color);
+        const destHit = arenaView.hitDestructible?.(msg.end);
+        if (destHit?.broken) {
+          vfx.spawnImpactSparks(destHit.pos, destHit.kind === 'glass' ? 0xbae6fd : 0xa17a50, 12, msg.hitNormal);
+        }
         if (msg.ricochet) {
           vfx.spawnImpactSparks(msg.end, 0xfef08a, 10, msg.hitNormal);
           sound.playRicochet(msg.end, occluded);
@@ -2278,7 +2291,9 @@ renderer.setAnimationLoop(() => {
         moveZ = (moveZ / len) * maxSpeed;
       }
 
-      const accel = player.grounded ? 14.0 : 4.2;
+      const curDotWish = player.vx * moveX + player.vz * moveZ;
+      const isStoppingOrCounterStrafe = len === 0 || curDotWish < 0;
+      const accel = player.grounded ? (isStoppingOrCounterStrafe ? 22.0 : 15.5) : 4.6;
       const blend = 1 - Math.exp(-accel * dt);
       player.vx += (moveX - player.vx) * blend;
       player.vz += (moveZ - player.vz) * blend;
@@ -2602,14 +2617,24 @@ renderer.setAnimationLoop(() => {
     }
   }
 
+  const curSpeed = Math.hypot(player.vx, player.vz);
+  const isSprinting =
+    player.grounded &&
+    !player.isAds &&
+    !player.crouching &&
+    !player.prone &&
+    player.slideTimer <= 0 &&
+    !firingHeld &&
+    curSpeed > 7.2;
   viewmodel.update(dt, {
-    moveSpeed: Math.hypot(player.vx, player.vz),
+    moveSpeed: curSpeed,
     strafeInput,
     grounded: player.grounded,
     isAds: player.isAds,
     isReloading: player.reloading,
     reloadProgress: player.reloading ? 1 - player.reloadTimer / player.reloadDuration : 0,
     isSliding: player.slideTimer > 0,
+    isSprinting,
     holdingBreath: Boolean(keys['ShiftLeft'] || keys['ShiftRight']),
     swayAmp: curW.swayAmp || 0.0022,
   });
@@ -2668,6 +2693,12 @@ renderer.setAnimationLoop(() => {
   arenaView.update(elapsed, dt, latestPickupStates);
   vfx.update(dt);
   minimapAccum += dt;
+  indoorCheckAccum += dt;
+  if (matchActive && indoorCheckAccum >= 0.25) {
+    indoorCheckAccum = 0;
+    const roofHit = raycastArena(player.x, player.y + 1.5, player.z, 0, 1, 0, 6.5);
+    sound.setIndoorAcoustics(Boolean(roofHit));
+  }
   const effMinimapTier = settings.quality === 'auto' ? detectedTier : settings.quality;
   const minimapInterval =
     effMinimapTier === 'high' ? 0.033 : effMinimapTier === 'medium' ? 0.05 : effMinimapTier === 'low' ? 0.08 : 0.12;
