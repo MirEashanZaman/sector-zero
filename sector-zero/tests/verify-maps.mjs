@@ -16,8 +16,8 @@ import {
   resolvePlayerCollisions,
 } from '../shared/arena.js';
 
-console.log('=== 1. Multi-Map Integrity (4 Maps: 56m, 96m, 104m, 92m AIUB) ===');
-assert.equal(MAP_ORDER.length, 4);
+console.log('=== 1. Multi-Map Integrity (5 Maps: 56m, 96m, 104m, 92m AIUB, 64m Killhouse) ===');
+assert.equal(MAP_ORDER.length, 5);
 for (const id of MAP_ORDER) {
   setActiveMap(id);
   assert.equal(getActiveMapId(), id);
