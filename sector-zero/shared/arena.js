@@ -21,6 +21,33 @@ export function getWallHeight() {
 }
 
 export const MAP_CALLOUTS = [...MAPS.compound.callouts];
+export const DESTRUCTIBLE_PROPS = [];
+
+function buildDestructibleProps(boxes) {
+  const out = [];
+  let idx = 0;
+  for (const b of boxes) {
+    if (b.style !== 'cover' || idx >= 8) continue;
+    const isGlass = idx % 2 === 1;
+    const sx = isGlass ? 1.4 : 0.78;
+    const sy = isGlass ? 1.15 : 0.78;
+    const sz = isGlass ? 0.08 : 0.78;
+    const cx = b.center[0] + (idx % 4 < 2 ? b.size[0] * 0.5 + 0.45 : -(b.size[0] * 0.5 + 0.45));
+    const cy = isGlass ? b.max[1] + sy * 0.5 : b.min[1] + sy * 0.5;
+    const cz = b.center[2];
+    out.push({
+      id: `dest_${idx}`,
+      kind: isGlass ? 'glass' : 'wood',
+      maxHp: isGlass ? 1 : 2,
+      center: [cx, cy, cz],
+      size: [sx, sy, sz],
+      min: [cx - sx / 2, cy - sy / 2, cz - sz / 2],
+      max: [cx + sx / 2, cy + sy / 2, cz + sz / 2],
+    });
+    idx += 1;
+  }
+  return out;
+}
 
 export const PLAYER_RADIUS = 0.48;
 export const PLAYER_HEIGHT = 1.85;
@@ -147,6 +174,8 @@ function replaceArray(target, next) {
   for (const item of next) target.push(item);
 }
 
+replaceArray(DESTRUCTIBLE_PROPS, buildDestructibleProps(ARENA_BOXES));
+
 export function setActiveMap(mapId) {
   const id = normalizeMapId(mapId);
   activeMapId = id;
@@ -154,6 +183,7 @@ export function setActiveMap(mapId) {
   activeHalf = def.half;
   activeWallHeight = def.wallHeight;
   replaceArray(ARENA_BOXES, def.boxes);
+  replaceArray(DESTRUCTIBLE_PROPS, buildDestructibleProps(def.boxes));
   replaceArray(JUMP_PADS, def.jumpPads);
   replaceArray(PICKUP_SPAWNS, def.pickups);
   replaceArray(SPAWN_POINTS, def.spawns);
@@ -190,6 +220,27 @@ export function intersectRayAABB(ox, oy, oz, dx, dy, dz, b, maxDist = Infinity) 
     }
   }
   return tmin >= 0 && tmin <= maxDist ? tmin : null;
+}
+
+export function raycastDestructible(ox, oy, oz, dx, dy, dz, maxDist = 200, brokenSet = null) {
+  let closest = maxDist;
+  let hitProp = null;
+  for (let i = 0; i < DESTRUCTIBLE_PROPS.length; i++) {
+    const p = DESTRUCTIBLE_PROPS[i];
+    if (brokenSet && brokenSet.has(p.id)) continue;
+    const t = intersectRayAABB(ox, oy, oz, dx, dy, dz, p, closest);
+    if (t !== null && t < closest) {
+      closest = t;
+      hitProp = p;
+    }
+  }
+  return hitProp
+    ? {
+        distance: closest,
+        point: [ox + dx * closest, oy + dy * closest, oz + dz * closest],
+        prop: hitProp,
+      }
+    : null;
 }
 
 export function raycastArena(ox, oy, oz, dx, dy, dz, maxDist = 200) {
