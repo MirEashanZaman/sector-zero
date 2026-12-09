@@ -249,6 +249,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   const envControl = createAtmosphericEnvironment(renderer, scene, isLow ? null : '/assets/env/sky.hdr', {
     lowPower: isLow,
+    timeOfDay: tod,
   });
   scene.fog = new THREE.FogExp2(todLighting.fog, tod === 'night_ops' ? 0.014 : arenaHalf > 35 ? 0.0056 : 0.0074);
 
@@ -308,6 +309,14 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const rustSteelMat = new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.78, metalness: 0.65 });
   const galvRailMat = new THREE.MeshStandardMaterial({ color: 0x73787c, roughness: 0.45, metalness: 0.82 });
   const concreteCapMat = new THREE.MeshStandardMaterial({ color: 0x62605a, roughness: 0.9, metalness: 0.04 });
+  const archGlassMat = new THREE.MeshStandardMaterial({
+    color: tod === 'night_ops' || tod === 'dusk' ? 0x26384a : 0x1e2c38,
+    emissive: tod === 'night_ops' || tod === 'dusk' ? 0x3b2c1a : 0x0a1016,
+    emissiveIntensity: tod === 'night_ops' || tod === 'dusk' ? 0.45 : 0.12,
+    roughness: 0.16,
+    metalness: 0.72,
+  });
+  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x5d6266, roughness: 0.62, metalness: 0.55 });
   const hazardMat = new THREE.MeshStandardMaterial({ map: makeHazardStripeTexture(), roughness: 0.72, metalness: 0.25 });
   const fenceMat = createChainLinkMaterial(maxAniso);
 
@@ -396,6 +405,13 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       roofCap.position.set(b.center[0], b.max[1] + 0.11, b.center[2]);
       roofCap.receiveShadow = true;
       arenaGroup.add(roofCap);
+      if (!isLow && b.size[0] >= 4.0 && b.size[2] >= 4.0) {
+        const hvac = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.92), hvacMat);
+        hvac.position.set(b.center[0] + b.size[0] * 0.22, b.max[1] + 0.58, b.center[2] - b.size[2] * 0.18);
+        hvac.castShadow = true;
+        hvac.receiveShadow = true;
+        arenaGroup.add(hvac);
+      }
     } else if (b.style === 'wall') {
       const coping = new THREE.Mesh(
         new THREE.BoxGeometry(b.size[0] + 0.18, 0.18, b.size[2] + 0.18),
@@ -404,6 +420,40 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       coping.position.set(b.center[0], b.max[1] + 0.09, b.center[2]);
       coping.receiveShadow = true;
       arenaGroup.add(coping);
+      const isPerimeter = Math.abs(b.center[0]) > arenaHalf - 2 || Math.abs(b.center[2]) > arenaHalf - 2;
+      if (!isLow && !isPerimeter && b.size[1] >= 3.2) {
+        const longX = b.size[0] >= b.size[2];
+        const span = longX ? b.size[0] : b.size[2];
+        if (span >= 4.5) {
+          const winCount = Math.min(3, Math.max(1, Math.floor((span - 1.4) / 2.6)));
+          const wy = b.min[1] + Math.min(b.size[1] * 0.56, 2.35);
+          for (let wi = 0; wi < winCount; wi++) {
+            const offset = winCount === 1 ? 0 : -((winCount - 1) * 1.15) + wi * 2.3;
+            const frameGeom = longX
+              ? new THREE.BoxGeometry(1.42, 1.18, b.size[2] + 0.14)
+              : new THREE.BoxGeometry(b.size[0] + 0.14, 1.18, 1.42);
+            const frame = new THREE.Mesh(frameGeom, darkSteelMat);
+            frame.position.set(
+              longX ? b.center[0] + offset : b.center[0],
+              wy,
+              longX ? b.center[2] : b.center[2] + offset
+            );
+            arenaGroup.add(frame);
+            const paneGeom = longX
+              ? new THREE.BoxGeometry(1.22, 0.98, b.size[2] + 0.18)
+              : new THREE.BoxGeometry(b.size[0] + 0.18, 0.98, 1.22);
+            const pane = new THREE.Mesh(paneGeom, archGlassMat);
+            pane.position.copy(frame.position);
+            arenaGroup.add(pane);
+            const sillGeom = longX
+              ? new THREE.BoxGeometry(1.56, 0.12, b.size[2] + 0.28)
+              : new THREE.BoxGeometry(b.size[0] + 0.28, 0.12, 1.56);
+            const sill = new THREE.Mesh(sillGeom, concreteCapMat);
+            sill.position.set(frame.position.x, wy - 0.62, frame.position.z);
+            arenaGroup.add(sill);
+          }
+        }
+      }
     }
   }
 
@@ -612,6 +662,14 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             { name: 'military_crate', size: 1.35, x: 11.5, z: -22.5, ry: -0.32 },
             { name: 'generator', size: 1.45, x: -16.0, z: -14.5, ry: 0.6 },
             { name: 'generator', size: 1.45, x: 16.5, z: 14.0, ry: -0.8 },
+            { name: 'street_lamp', size: 5.4, x: -6.2, z: 9.0, ry: 0 },
+            { name: 'street_lamp', size: 5.4, x: 6.2, z: -9.0, ry: Math.PI },
+            { name: 'fence', size: 3.4, x: -24.5, z: 2.0, ry: Math.PI / 2 },
+            { name: 'fence', size: 3.4, x: 24.5, z: -2.0, ry: Math.PI / 2 },
+            { name: 'desk', size: 1.3, x: -2.5, z: -26.5, ry: 0 },
+            { name: 'shelf', size: 2.1, x: 3.5, z: -26.8, ry: Math.PI },
+            { name: 'shrub', size: 1.35, x: -20.5, z: 22.0, ry: 0.4 },
+            { name: 'shrub', size: 1.35, x: 20.5, z: -22.0, ry: 1.8 },
           ]
         : mapId === 'outpost'
           ? [
@@ -628,6 +686,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
               { name: 'barrel', size: 1.05, x: 12.6, z: -7.7, ry: 1.1 },
               { name: 'military_crate', size: 1.35, x: 17.5, z: -16.0, ry: 0.4 },
               { name: 'military_crate', size: 1.35, x: -17.0, z: 11.0, ry: -0.5 },
+              { name: 'pipes', size: 3.6, x: -24.0, z: -8.0, ry: 0 },
+              { name: 'pipes', size: 3.6, x: 24.0, z: 8.0, ry: Math.PI },
+              { name: 'fence', size: 3.4, x: 0, z: 32.0, ry: 0 },
+              { name: 'shelf', size: 2.1, x: -22.0, z: 4.5, ry: Math.PI / 2 },
+              { name: 'shrub', size: 1.35, x: -28.0, z: 24.0, ry: 0.9 },
+              { name: 'shrub', size: 1.35, x: 28.0, z: -24.0, ry: 2.2 },
             ]
           : [
               { name: 'barrier', size: 2.5, x: -9.5, z: 12.5, ry: 0.2 },
@@ -636,6 +700,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
               { name: 'barrel', size: 1.05, x: 11.5, z: 9.5, ry: 1.8 },
               { name: 'military_crate', size: 1.3, x: -12.5, z: 10.0, ry: 0.35 },
               { name: 'generator', size: 1.4, x: 12.5, z: -10.0, ry: -0.6 },
+              { name: 'desk', size: 1.25, x: -14.0, z: -14.0, ry: 0.5 },
+              { name: 'shelf', size: 2.0, x: 14.0, z: 14.0, ry: -0.5 },
+              { name: 'street_lamp', size: 5.2, x: -16.5, z: 0, ry: Math.PI / 2 },
+              { name: 'shrub', size: 1.3, x: 16.5, z: 0, ry: 1.1 },
             ];
 
     const grouped = new Map();
