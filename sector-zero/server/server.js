@@ -27,6 +27,8 @@ import {
   JUMP_PADS,
   PICKUP_SPAWNS,
   SPAWN_POINTS,
+  DESTRUCTIBLE_PROPS,
+  raycastDestructible,
   raycastArena,
   raycastPlayerHitbox,
   resolvePlayerCollisions,
@@ -309,8 +311,42 @@ const grenades = [];
 const smokeClouds = [];
 const radarPings = [];
 const supplyDrops = [];
-let recentGunfire = null;
+const recentGunfireByRoom = new Map();
+const roomDestructibles = new Map();
 let nextGrenadeId = 1;
+
+function getRoomDestructibles(roomCode) {
+  const key = roomCode || 'PUBLIC';
+  let st = roomDestructibles.get(key);
+  if (!st) {
+    st = { hp: new Map(), broken: new Set() };
+    roomDestructibles.set(key, st);
+  }
+  return st;
+}
+
+function applyDestructibleHit(roomCode, prop, dmg = 1) {
+  const st = getRoomDestructibles(roomCode);
+  if (st.broken.has(prop.id)) return null;
+  const cur = st.hp.has(prop.id) ? st.hp.get(prop.id) : prop.maxHp;
+  const next = cur - dmg;
+  st.hp.set(prop.id, next);
+  const broken = next <= 0;
+  if (broken) st.broken.add(prop.id);
+  broadcast(
+    {
+      type: 'fx_destructible',
+      id: prop.id,
+      kind: prop.kind,
+      pos: prop.center,
+      broken,
+      hp: Math.max(0, next),
+    },
+    null,
+    roomCode || 'PUBLIC'
+  );
+  return { broken, prop };
+}
 let nextSupplyId = 1;
 const pickups = PICKUP_SPAWNS.map((p) => ({
   ...p,
@@ -863,6 +899,8 @@ function resetMatch() {
   smokeClouds.length = 0;
   radarPings.length = 0;
   supplyDrops.length = 0;
+  recentGunfireByRoom.clear();
+  roomDestructibles.clear();
   for (const z of domZones) {
     z.owner = null;
     z.progress = 0;
@@ -896,16 +934,6 @@ function buildScoreboard() {
 }
 
 function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
-  if (!shooter.isBot) {
-    recentGunfire = {
-      x: shooter.x,
-      z: shooter.z,
-      at: Date.now(),
-      roomCode: shooter.roomCode || 'PUBLIC',
-      team: shooter.team,
-      shooterId: shooter.id,
-    };
-  }
   if (!shooter.alive || matchState.phase !== 'playing') return;
   const baseWeapon = WEAPONS[weaponId] || WEAPONS.pulse;
   const weapon = applyAttachments(baseWeapon, shooter.attachments || {});
@@ -940,14 +968,26 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   }
 
   if (!weapon.suppressed) {
+    const gunRoom = shooter.roomCode || 'PUBLIC';
+    const nowGun = Date.now();
     radarPings.push({
       id: shooter.id,
-      roomCode: shooter.roomCode || 'PUBLIC',
+      roomCode: gunRoom,
       x: +shooter.x.toFixed(1),
       z: +shooter.z.toFixed(1),
       team: shooter.team,
-      expiresAt: Date.now() + 2200,
+      expiresAt: nowGun + 2200,
     });
+    if (!shooter.isBot) {
+      recentGunfireByRoom.set(gunRoom, {
+        x: shooter.x,
+        z: shooter.z,
+        at: nowGun,
+        roomCode: gunRoom,
+        team: shooter.team,
+        shooterId: shooter.id,
+      });
+    }
   }
 
   const len = Math.hypot(dir[0], dir[1], dir[2]);
@@ -1067,8 +1107,14 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     effDz /= nLen;
   }
 
+  const roomCode = shooter.roomCode || 'PUBLIC';
+  const roomDest = getRoomDestructibles(roomCode);
   const arenaHit = raycastArena(origin[0], origin[1], origin[2], effDx, effDy, effDz, weapon.range);
   const maxDist = arenaHit ? arenaHit.distance : weapon.range;
+  const destHit = raycastDestructible(origin[0], origin[1], origin[2], effDx, effDy, effDz, maxDist, roomDest.broken);
+  if (destHit) {
+    applyDestructibleHit(roomCode, destHit.prop, 1);
+  }
 
   function findBestPlayerHit(ox, oy, oz, distLimit) {
     return findBestPlayerHitDir(ox, oy, oz, effDx, effDy, effDz, distLimit);
@@ -1262,11 +1308,12 @@ function updateBot(bot, dt, now) {
     ai.lastSeenAt = now;
   } else {
     ai.targetId = null;
+    const gunRoom = bot.roomCode || 'PUBLIC';
+    const recentGunfire = recentGunfireByRoom.get(gunRoom);
     if (
       recentGunfire &&
       now - recentGunfire.at < 2600 &&
       recentGunfire.shooterId !== bot.id &&
-      recentGunfire.roomCode === (bot.roomCode || 'PUBLIC') &&
       (matchState.mode === 'ffa' || recentGunfire.team !== bot.team)
     ) {
       const hearDist = Math.hypot(recentGunfire.x - bot.x, recentGunfire.z - bot.z);
@@ -1346,23 +1393,35 @@ function updateBot(bot, dt, now) {
       now - (ai.lastSeenAt || 0) < 1800 &&
       now > (ai.nextGrenadeAt || 0)
     ) {
-      const cfg = EQUIPMENT.frag;
-      ai.nextGrenadeAt = now + (matchState.botDifficulty === 'hard' ? 14000 : 20000);
       const invD = 1 / (d || 1);
-      grenades.push({
-        id: `g_${nextGrenadeId++}`,
-        kind: cfg.id,
-        ownerId: bot.id,
-        roomCode: bot.roomCode || 'PUBLIC',
-        x: bot.x,
-        y: bot.y + 1.4,
-        z: bot.z,
-        vx: dx * invD * cfg.throwSpeed * 0.85,
-        vy: 4.8,
-        vz: dz * invD * cfg.throwSpeed * 0.85,
-        gravity: cfg.gravity,
-        detonateAt: now + cfg.fuseSec * 1000,
-      });
+      const throwBlocked = raycastArena(bot.x, bot.y + 1.4, bot.z, dx * invD, 0.18, dz * invD, 4.5);
+      let allyNearTarget = false;
+      for (const other of players.values()) {
+        if (other.id !== bot.id && other.alive && isSameRoom(bot, other) && isSameTeam(bot, other)) {
+          if (Math.hypot(other.x - ai.lastKnownPos.x, other.z - ai.lastKnownPos.z) < 5.5) {
+            allyNearTarget = true;
+            break;
+          }
+        }
+      }
+      if (!throwBlocked && !allyNearTarget) {
+        const cfg = EQUIPMENT.frag;
+        ai.nextGrenadeAt = now + (matchState.botDifficulty === 'hard' ? 14000 : 20000);
+        grenades.push({
+          id: `g_${nextGrenadeId++}`,
+          kind: cfg.id,
+          ownerId: bot.id,
+          roomCode: bot.roomCode || 'PUBLIC',
+          x: bot.x,
+          y: bot.y + 1.4,
+          z: bot.z,
+          vx: dx * invD * cfg.throwSpeed * 0.85,
+          vy: 4.8,
+          vz: dz * invD * cfg.throwSpeed * 0.85,
+          gravity: cfg.gravity,
+          detonateAt: now + cfg.fuseSec * 1000,
+        });
+      }
     }
     if (d < 2.0) {
       ai.lastKnownPos = null;
@@ -1464,8 +1523,20 @@ function updateBot(bot, dt, now) {
     else if (bestDist < 11) bot.weapon = 'plasma';
     else bot.weapon = 'pulse';
 
+    if (!ai.ammoByWeapon) ai.ammoByWeapon = {};
+    const curWepCfg = WEAPONS[bot.weapon] || WEAPONS.pulse;
+    const curWepCap = curWepCfg.magSize ? Math.min(curWepCfg.magSize, 20) : 14;
+    if (ai.reloadingWeapon && now >= (ai.reloadUntil || 0)) {
+      const rw = WEAPONS[ai.reloadingWeapon] || WEAPONS.pulse;
+      ai.ammoByWeapon[ai.reloadingWeapon] = rw.magSize ? Math.min(rw.magSize, 20) : 14;
+      ai.reloadingWeapon = null;
+    }
+    if (ai.ammoByWeapon[bot.weapon] === undefined) {
+      ai.ammoByWeapon[bot.weapon] = curWepCap;
+    }
+
     if (!isReloading && now - ai.spottedAt > diffCfg.reactionMs && now >= ai.nextShotAt) {
-      const w = WEAPONS[bot.weapon];
+      const w = curWepCfg;
       const intervalMs = (1000 / w.fireRate) * diffCfg.fireIntervalScale;
       ai.nextShotAt = now + intervalMs;
 
@@ -1479,9 +1550,9 @@ function updateBot(bot, dt, now) {
       const origin = [bot.x, bot.y + PLAYER_EYE_HEIGHT, bot.z];
       handleFire(bot, origin, dir, bot.weapon, 0);
       ai.shotsFiredAtTarget += 1;
-      ai.magShots = (ai.magShots || 0) + 1;
-      if (ai.magShots >= (w.magSize ? Math.min(w.magSize, 18) : 14)) {
-        ai.magShots = 0;
+      ai.ammoByWeapon[bot.weapon] = Math.max(0, ai.ammoByWeapon[bot.weapon] - 1);
+      if (ai.ammoByWeapon[bot.weapon] <= 0) {
+        ai.reloadingWeapon = bot.weapon;
         ai.reloadUntil = now + 1350;
       }
     }
@@ -2076,6 +2147,7 @@ wss.on('connection', (ws) => {
     botCount: matchState.botCount,
     botDifficulty: matchState.botDifficulty,
     mapId: matchState.mapId,
+    brokenDestructibles: [...getRoomDestructibles(player.roomCode || 'PUBLIC').broken],
   });
 
   ws.on('message', (raw, isBinary) => {
