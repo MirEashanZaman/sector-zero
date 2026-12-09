@@ -57,8 +57,8 @@ export function createViewmodelRig(camera) {
   const pivot = new THREE.Group();
   camera.add(pivot);
 
-  const vmRimLight = new THREE.PointLight(0xfff0dc, 0.52, 2.4, 1.8);
-  vmRimLight.position.set(-0.22, 0.26, -0.18);
+  const vmRimLight = new THREE.PointLight(0xfff2e0, 0.95, 2.8, 1.6);
+  vmRimLight.position.set(-0.22, 0.28, -0.16);
   camera.add(vmRimLight);
 
   const receiverMat = createGunmetalPBR('#1f2226', 4);
@@ -158,7 +158,10 @@ export function createViewmodelRig(camera) {
   const rightSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.3, 6, 10), sleeveMat);
   rightSleeve.rotation.set(Math.PI / 2 - 0.1, 0, -0.05);
   rightSleeve.position.set(0.01, -0.012, 0.21);
-  rightGlove.add(rightSleeve);
+  const rightWristStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.039, 0.024, 12), knuckleMat);
+  rightWristStrap.rotation.x = Math.PI / 2;
+  rightWristStrap.position.set(0, -0.004, 0.068);
+  rightGlove.add(rightSleeve, rightWristStrap);
 
   const leftGlove = makeTacticalHand(false);
   leftGlove.position.set(-0.014, -0.024, -0.23);
@@ -166,7 +169,10 @@ export function createViewmodelRig(camera) {
   const leftSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.34, 6, 10), sleeveMat);
   leftSleeve.rotation.set(Math.PI / 2 - 0.08, 0.16, 0.08);
   leftSleeve.position.set(-0.028, -0.014, 0.225);
-  leftGlove.add(leftSleeve);
+  const leftWristStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.038, 0.024, 12), knuckleMat);
+  leftWristStrap.rotation.x = Math.PI / 2;
+  leftWristStrap.position.set(0, -0.004, 0.068);
+  leftGlove.add(leftSleeve, leftWristStrap);
 
   handGroup.add(rightGlove, leftGlove);
   pivot.add(handGroup);
@@ -363,6 +369,32 @@ export function createViewmodelRig(camera) {
   pulse.visible = true;
   ensureWeaponGltfLoaded('pulse');
 
+  const tacticalKit = new THREE.Group();
+  const holoBase = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.018, 0.082), receiverMat);
+  holoBase.position.set(0, 0.072, -0.045);
+  const holoHoodL = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.042, 0.056), receiverMat);
+  holoHoodL.position.set(-0.02, 0.098, -0.048);
+  const holoHoodR = holoHoodL.clone();
+  holoHoodR.position.x = 0.02;
+  const holoHoodT = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.006, 0.056), receiverMat);
+  holoHoodT.position.set(0, 0.118, -0.048);
+  const holoGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.034), opticGlassMat);
+  holoGlass.position.set(0, 0.098, -0.048);
+  const holoDot = new THREE.Mesh(new THREE.CircleGeometry(0.0024, 10), redDotMat);
+  holoDot.position.set(0, 0.098, -0.047);
+
+  const peqBox = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.026, 0.085), tanPolymerMat);
+  peqBox.position.set(0.034, 0.046, -0.28);
+  const peqLens = new THREE.Mesh(new THREE.CircleGeometry(0.0045, 8), redDotMat);
+  peqLens.position.set(0.038, 0.046, -0.324);
+
+  const foregrip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.095, 10), polymerMat);
+  foregrip.position.set(0, -0.042, -0.235);
+  foregrip.rotation.x = 0.12;
+
+  tacticalKit.add(holoBase, holoHoodL, holoHoodR, holoHoodT, holoGlass, holoDot, peqBox, peqLens, foregrip);
+  pivot.add(tacticalKit);
+
   const flashTex = makeMuzzleFlashTexture();
   const flashMat = new THREE.SpriteMaterial({
     map: flashTex,
@@ -445,6 +477,15 @@ export function createViewmodelRig(camera) {
       const gripX = id === 'pistol' ? -0.008 : -0.014;
       const gripY = id === 'pistol' ? -0.052 : -0.024;
       leftGlove.position.set(gripX, gripY, gripZ);
+      const showKit = id !== 'pistol' && id !== 'plasma';
+      tacticalKit.visible = showKit;
+      if (showKit) {
+        const kitZ = id === 'smg' ? 0.06 : id === 'rail' || id === 'lmg' ? -0.04 : 0;
+        tacticalKit.position.set(0, id === 'rail' ? 0.01 : 0, kitZ);
+        peqBox.visible = id !== 'shotgun';
+        peqLens.visible = id !== 'shotgun';
+        foregrip.position.z = gripZ;
+      }
       flashSprite.position.z =
         id === 'rail'
           ? -0.88
@@ -645,6 +686,16 @@ export function createViewmodelRig(camera) {
       leftGlove.position.x += (restGripX + leftHandOffX - leftGlove.position.x) * Math.min(1, dt * 16);
       leftGlove.position.y += (restGripY + leftHandOffY - leftGlove.position.y) * Math.min(1, dt * 16);
       leftGlove.position.z += (restGripZ + leftHandOffZ - leftGlove.position.z) * Math.min(1, dt * 16);
+
+      const activeLoaded = weaponMixers.get(activeWeapon);
+      if (activeLoaded?.nodes) {
+        if (activeLoaded.nodes.mag && typeof activeLoaded.nodes.mag.userData.baseY === 'number') {
+          activeLoaded.nodes.mag.position.y = activeLoaded.nodes.mag.userData.baseY + (pMag.position.y + 0.115);
+        }
+        if (activeLoaded.nodes.bolt && typeof activeLoaded.nodes.bolt.userData.baseZ === 'number') {
+          activeLoaded.nodes.bolt.position.z = activeLoaded.nodes.bolt.userData.baseZ + boltKick;
+        }
+      }
 
       pivot.position.set(
         baseX + bobX + breathX + swayX * (1 - adsBlend * 0.72),
