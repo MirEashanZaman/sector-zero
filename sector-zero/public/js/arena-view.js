@@ -591,6 +591,78 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const propTimers = [];
   let disposed = false;
 
+  if (!isLow) {
+    const mapId = activeMap.id;
+    const propPlacements =
+      mapId === 'district'
+        ? [
+            { name: 'covered_car', size: 4.6, x: -7.5, z: 11.5, ry: 0.14 },
+            { name: 'covered_car', size: 4.6, x: 8.2, z: -13.5, ry: Math.PI - 0.18 },
+            { name: 'barrier', size: 2.6, x: -4.8, z: 18.0, ry: 0.08 },
+            { name: 'barrier', size: 2.6, x: 4.8, z: 18.0, ry: -0.06 },
+            { name: 'barrier', size: 2.6, x: -4.8, z: -18.0, ry: -0.05 },
+            { name: 'barrier', size: 2.6, x: 4.8, z: -18.0, ry: 0.1 },
+            { name: 'barrier', size: 2.6, x: 18.5, z: 3.5, ry: Math.PI / 2 },
+            { name: 'barrier', size: 2.6, x: -18.5, z: -3.5, ry: Math.PI / 2 },
+            { name: 'barrel', size: 1.05, x: -13.5, z: 8.5, ry: 0.4 },
+            { name: 'barrel', size: 1.05, x: -12.6, z: 9.2, ry: 1.7 },
+            { name: 'barrel', size: 1.05, x: 14.2, z: -7.8, ry: 2.3 },
+            { name: 'barrel', size: 1.05, x: 13.4, z: -8.6, ry: 0.9 },
+            { name: 'military_crate', size: 1.35, x: -11.0, z: 22.0, ry: 0.25 },
+            { name: 'military_crate', size: 1.35, x: 11.5, z: -22.5, ry: -0.32 },
+            { name: 'generator', size: 1.45, x: -16.0, z: -14.5, ry: 0.6 },
+            { name: 'generator', size: 1.45, x: 16.5, z: 14.0, ry: -0.8 },
+          ]
+        : mapId === 'outpost'
+          ? [
+              { name: 'covered_car', size: 4.6, x: -18.5, z: 16.5, ry: 0.42 },
+              { name: 'generator', size: 1.55, x: 14.5, z: 12.5, ry: 0.3 },
+              { name: 'generator', size: 1.55, x: -14.0, z: -15.5, ry: -1.2 },
+              { name: 'barrier', size: 2.6, x: -6.5, z: 22.0, ry: 0.1 },
+              { name: 'barrier', size: 2.6, x: 6.5, z: 22.0, ry: -0.1 },
+              { name: 'barrier', size: 2.6, x: -6.5, z: -22.0, ry: -0.08 },
+              { name: 'barrier', size: 2.6, x: 6.5, z: -22.0, ry: 0.08 },
+              { name: 'barrel', size: 1.05, x: -11.5, z: 7.5, ry: 0.5 },
+              { name: 'barrel', size: 1.05, x: -10.6, z: 8.2, ry: 1.9 },
+              { name: 'barrel', size: 1.05, x: 11.8, z: -8.5, ry: 2.4 },
+              { name: 'barrel', size: 1.05, x: 12.6, z: -7.7, ry: 1.1 },
+              { name: 'military_crate', size: 1.35, x: 17.5, z: -16.0, ry: 0.4 },
+              { name: 'military_crate', size: 1.35, x: -17.0, z: 11.0, ry: -0.5 },
+            ]
+          : [
+              { name: 'barrier', size: 2.5, x: -9.5, z: 12.5, ry: 0.2 },
+              { name: 'barrier', size: 2.5, x: 9.5, z: -12.5, ry: -0.2 },
+              { name: 'barrel', size: 1.05, x: -11.5, z: -9.5, ry: 0.7 },
+              { name: 'barrel', size: 1.05, x: 11.5, z: 9.5, ry: 1.8 },
+              { name: 'military_crate', size: 1.3, x: -12.5, z: 10.0, ry: 0.35 },
+              { name: 'generator', size: 1.4, x: 12.5, z: -10.0, ry: -0.6 },
+            ];
+
+    const grouped = new Map();
+    for (const p of propPlacements) {
+      if (!grouped.has(p.name)) grouped.set(p.name, []);
+      grouped.get(p.name).push(p);
+    }
+    let delayMs = 120;
+    for (const [propName, list] of grouped.entries()) {
+      const tid = setTimeout(() => {
+        if (disposed) return;
+        loadOptionalPropGltf(propName, list[0].size, renderer).then((template) => {
+          if (!template || disposed) return;
+          for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            const inst = i === 0 ? template : template.clone(true);
+            inst.position.set(p.x, 0, p.z);
+            inst.rotation.y = p.ry;
+            propGroup.add(inst);
+          }
+        });
+      }, delayMs);
+      propTimers.push(tid);
+      delayMs += 90;
+    }
+  }
+
   let windFoliageGroup = null;
   if (!isLow) {
     const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
