@@ -239,18 +239,20 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   const tod = activeMap.timeOfDay || 'noon';
   const todLighting =
-    tod === 'dusk'
-      ? { fog: 0x554c54, sky: 0xc29378, gnd: 0x26201e, sunCol: 0xffa86a, sunInt: isLow ? 2.6 : 3.3, sunPos: [42, 20, -26] }
-      : tod === 'dawn'
-        ? { fog: 0x677584, sky: 0xa6bed8, gnd: 0x2a2824, sunCol: 0xffd6a6, sunInt: isLow ? 2.7 : 3.4, sunPos: [-38, 22, 24] }
-        : { fog: 0x7b8794, sky: 0xb6cae0, gnd: 0x2c2822, sunCol: 0xffe9ce, sunInt: isLow ? 2.8 : 3.5, sunPos: [28, 34, 18] };
+    tod === 'night_ops'
+      ? { fog: 0x161f2c, sky: 0x3b5272, gnd: 0x10141a, sunCol: 0x9ec4ff, sunInt: isLow ? 1.85 : 2.35, sunPos: [-32, 30, -24] }
+      : tod === 'dusk'
+        ? { fog: 0x554c54, sky: 0xc29378, gnd: 0x26201e, sunCol: 0xffa86a, sunInt: isLow ? 2.6 : 3.3, sunPos: [42, 20, -26] }
+        : tod === 'dawn'
+          ? { fog: 0x677584, sky: 0xa6bed8, gnd: 0x2a2824, sunCol: 0xffd6a6, sunInt: isLow ? 2.7 : 3.4, sunPos: [-38, 22, 24] }
+          : { fog: 0x7b8794, sky: 0xb6cae0, gnd: 0x2c2822, sunCol: 0xffe9ce, sunInt: isLow ? 2.8 : 3.5, sunPos: [28, 34, 18] };
 
   const envControl = createAtmosphericEnvironment(renderer, scene, isLow ? null : '/assets/env/sky.hdr', {
     lowPower: isLow,
   });
-  scene.fog = new THREE.FogExp2(todLighting.fog, arenaHalf > 35 ? 0.0056 : 0.0074);
+  scene.fog = new THREE.FogExp2(todLighting.fog, tod === 'night_ops' ? 0.014 : arenaHalf > 35 ? 0.0056 : 0.0074);
 
-  const hemi = new THREE.HemisphereLight(todLighting.sky, todLighting.gnd, isLow ? 0.95 : 0.62);
+  const hemi = new THREE.HemisphereLight(todLighting.sky, todLighting.gnd, tod === 'night_ops' ? 0.42 : isLow ? 0.95 : 0.62);
   mapRoot.add(hemi);
 
   const sun = new THREE.DirectionalLight(todLighting.sunCol, todLighting.sunInt);
@@ -623,8 +625,8 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   let rainPoints = null;
   let rainPositions = null;
-  if (!isLow && tod === 'dusk') {
-    const rainCount = 420;
+  if (!isLow && (tod === 'dusk' || tod === 'night_ops')) {
+    const rainCount = tod === 'night_ops' ? 560 : 420;
     rainPositions = new Float32Array(rainCount * 3);
     for (let i = 0; i < rainCount; i++) {
       rainPositions[i * 3] = (Math.random() - 0.5) * arenaHalf * 1.9;
@@ -642,6 +644,16 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     });
     rainPoints = new THREE.Points(rainGeom, rainMat);
     mapRoot.add(rainPoints);
+  }
+
+  if (tod === 'night_ops') {
+    floorMat.roughness = 0.32;
+    floorMat.metalness = 0.22;
+    for (const [lx, lz] of [[-14, -14], [14, 14]]) {
+      const flood = new THREE.PointLight(0xffcf88, 26, 32, 1.6);
+      flood.position.set(lx, 10.5, lz);
+      mapRoot.add(flood);
+    }
   }
 
   if (tier === 'high') {
@@ -960,9 +972,149 @@ function getKitMaterials(characterId, skinId = 'standard') {
   return { ...SHARED_FABRIC[key], gun: sharedGunMat };
 }
 
-function applySkinToRiggedRoot(rigRoot, skinId) {
+let cachedSkullMaskTex = null;
+function getSkullBalaclavaTexture() {
+  if (cachedSkullMaskTex) return cachedSkullMaskTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#181a1d';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#d6d2c6';
+  ctx.beginPath();
+  ctx.ellipse(128, 134, 44, 34, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#141619';
+  ctx.beginPath();
+  ctx.ellipse(110, 118, 12, 9, -0.15, 0, Math.PI * 2);
+  ctx.ellipse(146, 118, 12, 9, 0.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(128, 126);
+  ctx.lineTo(120, 144);
+  ctx.lineTo(136, 144);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#141619';
+  for (let tx = 104; tx <= 152; tx += 8) {
+    ctx.fillRect(tx - 1, 148, 2, 22);
+  }
+  ctx.fillRect(98, 158, 60, 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedSkullMaskTex = tex;
+  return tex;
+}
+
+function attachSpecOpsGear(rigged, characterId) {
+  if (!rigged || !rigged.bones) return;
+  rigged.root.updateMatrixWorld(true);
+  const headBone = rigged.bones.head;
+  const spineBone = rigged.bones.spine;
+  const darkGearMat = new THREE.MeshStandardMaterial({ color: 0x1e2125, roughness: 0.72, metalness: 0.25 });
+  const oliveMat = new THREE.MeshStandardMaterial({ color: 0x454d39, roughness: 0.86, metalness: 0.05 });
+  const tanMat = new THREE.MeshStandardMaterial({ color: 0x7a6c54, roughness: 0.74, metalness: 0.12 });
+  const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x0c1015, roughness: 0.08, metalness: 0.55, clearcoat: 1.0 });
+  const nvgLensMat = new THREE.MeshStandardMaterial({
+    color: 0x0b2a14,
+    emissive: 0x1fe05a,
+    emissiveIntensity: 1.4,
+    roughness: 0.15,
+    metalness: 0.6,
+  });
+
+  if (headBone) {
+    const ws = new THREE.Vector3();
+    headBone.getWorldScale(ws);
+    const inv = 1 / Math.max(0.001, ws.x);
+    const hg = new THREE.Group();
+    hg.scale.setScalar(inv);
+    hg.position.set(0, 0.09 * inv, 0);
+
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.036, 10), darkGearMat);
+      ear.rotation.z = Math.PI / 2;
+      ear.position.set(sx * 0.115, 0.01, 0);
+      hg.add(ear);
+    }
+
+    if (characterId === 'spectre') {
+      const maskMat = new THREE.MeshStandardMaterial({
+        map: getSkullBalaclavaTexture(),
+        roughness: 0.88,
+        metalness: 0.04,
+      });
+      const mask = new THREE.Mesh(new THREE.SphereGeometry(0.118, 16, 14), maskMat);
+      mask.scale.set(0.96, 1.06, 1.02);
+      mask.rotation.y = Math.PI / 2;
+      hg.add(mask);
+
+      const shades = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.052, 0.055), visorMat);
+      shades.position.set(0, 0.028, 0.095);
+      hg.add(shades);
+    } else if (characterId === 'vanguard') {
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.122, 0.095, 14), oliveMat);
+      crown.position.set(0, 0.095, 0);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.215, 0.018, 18), oliveMat);
+      brim.position.set(0, 0.055, 0.01);
+      brim.rotation.x = 0.08;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.124, 0.124, 0.022, 14), darkGearMat);
+      band.position.set(0, 0.068, 0);
+      hg.add(crown, brim, band);
+    } else if (characterId === 'titan') {
+      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), darkGearMat);
+      helmet.position.set(0, 0.035, 0);
+      hg.add(helmet);
+
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.05), darkGearMat);
+      mount.position.set(0, 0.085, 0.12);
+      hg.add(mount);
+
+      for (const tx of [-0.068, -0.024, 0.024, 0.068]) {
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.085, 8), darkGearMat);
+        tube.rotation.x = Math.PI / 2;
+        tube.position.set(tx, 0.065, 0.15);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.013, 8), nvgLensMat);
+        lens.position.set(tx, 0.065, 0.194);
+        hg.add(tube, lens);
+      }
+    } else {
+      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), tanMat);
+      helmet.position.set(0, 0.035, 0);
+      const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.058, 0.055), visorMat);
+      goggles.position.set(0, 0.068, 0.115);
+      hg.add(helmet, goggles);
+    }
+
+    headBone.add(hg);
+  }
+
+  if (spineBone && (characterId === 'chrono' || characterId === 'vanguard')) {
+    const ws = new THREE.Vector3();
+    spineBone.getWorldScale(ws);
+    const inv = 1 / Math.max(0.001, ws.x);
+    const sg = new THREE.Group();
+    sg.scale.setScalar(inv);
+    const radio = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.05), darkGearMat);
+    radio.position.set(-0.14, 0.12, -0.15);
+    const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, 0.52, 6), darkGearMat);
+    whip.position.set(-0.14, 0.44, -0.15);
+    sg.add(radio, whip);
+    spineBone.add(sg);
+  }
+}
+
+function applySkinToRiggedRoot(rigRoot, skinId, characterId = 'vanguard') {
+  const classTints = {
+    vanguard: '#c8ccb8',
+    spectre: '#7e848c',
+    titan: '#b4aa98',
+    chrono: '#d4c4a8',
+  };
   const skin = OPERATOR_SKINS[skinId] || OPERATOR_SKINS.standard;
-  const tint = new THREE.Color(skin.tintHex || '#ffffff');
+  const hex = skinId && skinId !== 'standard' ? skin.tintHex : classTints[characterId] || '#ffffff';
+  const tint = new THREE.Color(hex || '#ffffff');
   rigRoot.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     if (Array.isArray(o.material)) {
@@ -1117,7 +1269,8 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   const gltfTemplate = getCachedSoldierGltf(characterId);
   if (gltfTemplate) {
     const rigged = cloneNormalizedSoldier(gltfTemplate, 1.85);
-    applySkinToRiggedRoot(rigged.root, skinId);
+    applySkinToRiggedRoot(rigged.root, skinId, characterId);
+    attachSpecOpsGear(rigged, characterId);
     root.add(rigged.root);
 
     const nameplate = makeNameSprite(name);
@@ -1578,7 +1731,8 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   loadSoldierGltf(characterId).then((gltf) => {
     if (!gltf) return;
     const rigged = cloneNormalizedSoldier(gltf, 1.85);
-    applySkinToRiggedRoot(rigged.root, skinId);
+    applySkinToRiggedRoot(rigged.root, skinId, characterId);
+    attachSpecOpsGear(rigged, characterId);
     root.remove(pelvis);
     root.add(rigged.root);
     activeRig = rigged;
