@@ -689,8 +689,8 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
     scene.environment = iblEnabled ? currentEnvRT.texture : null;
     scene.environmentIntensity = isHdr ? 0.95 : 0.85;
     scene.background = currentBgTex;
-    scene.backgroundIntensity = isHdr ? 0.96 : 0.92;
-    scene.backgroundBlurriness = isHdr ? 0.015 : 0.05;
+    scene.backgroundIntensity = isHdr ? 0.98 : 0.94;
+    scene.backgroundBlurriness = 0;
 
     if (prevEnvRT && prevEnvRT !== currentEnvRT) prevEnvRT.dispose();
     if (prevBgTex && prevBgTex !== currentBgTex && prevBgTex !== cachedOvercastSky && prevBgTex !== cachedFastSky) {
