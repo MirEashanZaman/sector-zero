@@ -32,9 +32,52 @@ class SoundEngine {
   setIndoorAcoustics(isIndoor) {
     if (!this.ctx || !this.reverbBus || this.lowMemory) return;
     const target = isIndoor ? 0.72 : 0.38;
-    if (this._lastIndoor === !!isIndoor) return;
-    this._lastIndoor = !!isIndoor;
-    this.reverbBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+    if (this._lastIndoor !== !!isIndoor) {
+      this._lastIndoor = !!isIndoor;
+      this.reverbBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+      if (this._rainGain) {
+        const rainTarget = this._rainEnabled ? (isIndoor ? 0.07 : 0.24) : 0;
+        this._rainGain.gain.setTargetAtTime(rainTarget, this.ctx.currentTime, 0.18);
+      }
+    }
+  }
+
+  setRainAmbience(enabled) {
+    this._rainEnabled = !!enabled;
+    if (!this.ctx || !this.ambienceBus || this.lowMemory) return;
+    if (this._rainEnabled && !this._rainNode) {
+      const rate = this.ctx.sampleRate;
+      const len = rate * 2;
+      const buf = this.ctx.createBuffer(1, len, rate);
+      const data = buf.getChannelData(0);
+      let b0 = 0;
+      let b1 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + w * 0.029;
+        b1 = 0.985 * b1 + w * 0.032;
+        data[i] = (b0 + b1 + w * 0.09) * 0.35;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1650;
+      bp.Q.value = 0.65;
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.ambienceBus);
+      src.start();
+      this._rainNode = src;
+      this._rainGain = g;
+    }
+    if (this._rainGain) {
+      const target = this._rainEnabled ? (this._lastIndoor ? 0.07 : 0.24) : 0;
+      this._rainGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
+    }
   }
 
   _preloadOptionalSamples() {
