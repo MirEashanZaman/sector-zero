@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { getArenaHalf, getActiveMap, ARENA_BOXES, JUMP_PADS, PICKUP_SPAWNS, getGroundSupportAt } from '/shared/arena.js';
+import { getArenaHalf, getActiveMap, ARENA_BOXES, DESTRUCTIBLE_PROPS, JUMP_PADS, PICKUP_SPAWNS, getGroundSupportAt } from '/shared/arena.js';
 import { OPERATOR_SKINS } from '/shared/cosmetics.js';
 import {
   createAtmosphericEnvironment,
@@ -664,11 +664,11 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     pickupMeshes.set(pk.id, { group: g, itemGroup });
   }
 
-  const destructibles = [];
+  const destructibleMeshes = new Map();
   if (!isUltraLow) {
     const crateGeom = new THREE.BoxGeometry(0.78, 0.78, 0.78);
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x6f553b, roughness: 0.88, metalness: 0.05 });
-    const glassGeom = new THREE.BoxGeometry(1.4, 1.15, 0.06);
+    const glassGeom = new THREE.BoxGeometry(1.4, 1.15, 0.08);
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x8cc8e6,
       roughness: 0.12,
@@ -676,47 +676,28 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       transparent: true,
       opacity: 0.38,
     });
-    let dCount = 0;
-    for (const b of ARENA_BOXES) {
-      if (b.style !== 'cover' || dCount >= 8) continue;
-      const isGlass = dCount % 2 === 1;
+    for (const dp of DESTRUCTIBLE_PROPS) {
+      const isGlass = dp.kind === 'glass';
       const m = new THREE.Mesh(isGlass ? glassGeom : crateGeom, isGlass ? glassMat : crateMat);
-      const px = b.center[0] + (dCount % 4 < 2 ? b.size[0] * 0.5 + 0.45 : -(b.size[0] * 0.5 + 0.45));
-      const py = isGlass ? b.max[1] + 0.58 : b.min[1] + 0.39;
-      const pz = b.center[2];
-      m.position.set(px, py, pz);
+      m.position.set(dp.center[0], dp.center[1], dp.center[2]);
       m.castShadow = !isLow && !isGlass;
       m.receiveShadow = !isLow;
       mapRoot.add(m);
-      destructibles.push({
-        mesh: m,
-        pos: [px, py, pz],
-        hp: isGlass ? 1 : 2,
-        broken: false,
-        kind: isGlass ? 'glass' : 'wood',
-      });
-      dCount += 1;
+      destructibleMeshes.set(dp.id, m);
     }
   }
 
   return {
     mapId: activeMap.id,
-    hitDestructible(point) {
-      if (!point || destructibles.length === 0) return null;
-      for (const d of destructibles) {
-        if (d.broken) continue;
-        const dist = Math.hypot(point[0] - d.pos[0], point[1] - d.pos[1], point[2] - d.pos[2]);
-        if (dist <= 1.25) {
-          d.hp -= 1;
-          if (d.hp <= 0) {
-            d.broken = true;
-            d.mesh.visible = false;
-            return { broken: true, kind: d.kind, pos: d.pos };
-          }
-          return { broken: false, kind: d.kind, pos: d.pos };
-        }
+    setDestructibleBroken(id, broken = true) {
+      const m = destructibleMeshes.get(id);
+      if (m) m.visible = !broken;
+    },
+    syncBrokenDestructibles(brokenIds = []) {
+      const set = new Set(brokenIds);
+      for (const [id, m] of destructibleMeshes.entries()) {
+        m.visible = !set.has(id);
       }
-      return null;
     },
     dispose() {
       disposed = true;
