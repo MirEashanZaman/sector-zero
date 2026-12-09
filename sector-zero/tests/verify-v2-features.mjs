@@ -142,7 +142,7 @@ try {
 
   const matchEndMsg = cA.inbox.find((m) => m.type === 'match_end');
   assert.ok(matchEndMsg, 'match_end must be broadcast at kill limit');
-  assert.ok(Array.isArray(matchEndMsg.voteOptions) && matchEndMsg.voteOptions.length === 4, 'Expected 4 map vote options');
+  assert.ok(Array.isArray(matchEndMsg.voteOptions) && matchEndMsg.voteOptions.length === 5, 'Expected 5 map vote options');
 
   cA.ws.send(JSON.stringify({ type: 'vote_map', mapId: 'district' }));
   cB.ws.send(JSON.stringify({ type: 'vote_map', mapId: 'district' }));
