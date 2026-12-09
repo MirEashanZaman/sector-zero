@@ -252,9 +252,19 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
     const center = boxAfter.getCenter(new THREE.Vector3());
     root.position.set(-center.x, -center.y + 0.02, -center.z - desired * 0.25);
   }
+  const nodes = { mag: null, bolt: null, trigger: null, muzzle: null };
+  root.traverse((o) => {
+    const n = (o.name || '').toLowerCase();
+    if (!nodes.mag && (n.includes('mag') || n.includes('clip') || n.includes('drum'))) nodes.mag = o;
+    if (!nodes.bolt && (n.includes('bolt') || n.includes('slide') || n.includes('charging'))) nodes.bolt = o;
+    if (!nodes.trigger && n.includes('trigger')) nodes.trigger = o;
+    if (!nodes.muzzle && (n.includes('muzzle') || n.includes('flash'))) nodes.muzzle = o;
+  });
+  if (nodes.mag) nodes.mag.userData.baseY = nodes.mag.position.y;
+  if (nodes.bolt) nodes.bolt.userData.baseZ = nodes.bolt.position.z;
   const mixer = new THREE.AnimationMixer(root);
   const clipMap = mapMocapClips(gltf.animations || []);
-  return { root, mixer, clips: clipMap };
+  return { root, mixer, clips: clipMap, nodes };
 }
 
 export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY = 1, maxAniso = 4) {
