@@ -91,7 +91,19 @@ assert.ok(hdrHead.includes('RADIANCE') || hdrHead.includes('#?RGBE'), 'Invalid R
 console.log(`  PASS: env/sky.hdr | ${Math.round(fs.statSync(hdrPath).size / 1024)} KB | valid Radiance HDR`);
 
 console.log('\n=== 5. Photorealistic CC0 Prop & Vehicle GLB Validation ===');
-for (const pid of ['covered_car', 'barrier', 'barrel', 'military_crate', 'generator']) {
+for (const pid of [
+  'covered_car',
+  'barrier',
+  'barrel',
+  'military_crate',
+  'generator',
+  'desk',
+  'shelf',
+  'pipes',
+  'fence',
+  'street_lamp',
+  'shrub',
+]) {
   const full = path.join(ASSETS, 'models', 'props', `${pid}.glb`);
   assert.ok(fs.existsSync(full), `Missing prop GLB: ${pid}.glb`);
   const info = parseGlb(full);
