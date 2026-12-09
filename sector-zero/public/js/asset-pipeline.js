@@ -10,7 +10,11 @@ const pendingCache = new Map();
 const texCache = new Map();
 
 export function setAssetQualityTier(tier) {
-  assetQualityTier = ['ultra_low', 'low', 'medium', 'high'].includes(tier) ? tier : 'medium';
+  assetQualityTier = ['ultra_low', 'low', 'medium', 'high', 'ultra', 'cinematic'].includes(tier) ? tier : 'medium';
+}
+
+export function getAssetQualityTier() {
+  return assetQualityTier;
 }
 
 function isLowAssetTier() {
@@ -309,7 +313,7 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
       material.roughnessMap = t;
       material.roughness = 1.0;
     });
-    if (assetQualityTier === 'high' || assetQualityTier === 'medium') {
+    if (assetQualityTier !== 'low' && assetQualityTier !== 'ultra_low') {
       tryLoad('ao.jpg', false, (t) => {
         t.channel = 0;
         material.aoMap = t;
