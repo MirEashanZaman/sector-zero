@@ -54,3 +54,8 @@ Add every CC-BY or royalty-free asset as you drop files in:
 | `public/assets/textures/wood/{color,normal,roughness,ao}.jpg` | Poly Haven (`wood_planks` 1K PBR) | https://polyhaven.com/a/wood_planks | CC0 | 2026-12-09 |
 | `public/assets/textures/pillar/{color,normal,roughness,ao}.jpg` | Poly Haven (`concrete_wall_008` 1K PBR) | https://polyhaven.com/a/concrete_wall_008 | CC0 | 2026-12-09 |
 | `public/assets/models/soldier_female.glb` | Three.js / Mixamo (`Michelle.glb` photorealistic rigged female operator sharing `Soldier.glb` locomotion) | https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Michelle.glb | Mixamo / Three.js Example | 2026-12-09 |
+| `public/assets/models/props/covered_car.glb` | Poly Haven (`covered_car`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/covered_car | CC0 | 2026-12-09 |
+| `public/assets/models/props/barrier.glb` | Poly Haven (`concrete_road_barrier`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/concrete_road_barrier | CC0 | 2026-12-09 |
+| `public/assets/models/props/barrel.glb` | Poly Haven (`barrel_03`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/barrel_03 | CC0 | 2026-12-09 |
+| `public/assets/models/props/military_crate.glb` | Poly Haven (`wooden_military_crate`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/wooden_military_crate | CC0 | 2026-12-09 |
+| `public/assets/models/props/generator.glb` | Poly Haven (`portable_generator`, Meshopt + WebP 512px GLB) | https://polyhaven.com/a/portable_generator | CC0 | 2026-12-09 |
