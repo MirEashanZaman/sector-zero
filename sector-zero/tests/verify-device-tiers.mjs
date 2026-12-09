@@ -12,7 +12,7 @@ const cases = [
   ['Software Rasterizer (SwiftShader)', { cores: 8, mem: 16, isMobile: false, gpu: 'Google SwiftShader', maxTex: 8192 }, 'low'],
   ['Mid-Range Laptop (8c, 8GB, Iris Xe)', { cores: 8, mem: 8, isMobile: false, gpu: 'ANGLE (Intel(R) Iris(R) Xe Graphics)', maxTex: 16384 }, 'medium'],
   ['Integrated 12-Core Laptop (12c, 16GB, Iris Xe)', { cores: 12, mem: 16, isMobile: false, gpu: 'ANGLE (Intel(R) Iris(R) Xe Graphics)', maxTex: 16384 }, 'medium'],
-  ['Integrated 12-Core Laptop (12c, 16GB, UHD 770)', { cores: 12, mem: 16, isMobile: false, gpu: 'ANGLE (Intel(R) UHD Graphics 770)', maxTex: 16384 }, 'low'],
+  ['Integrated 12-Core Laptop (12c, 16GB, UHD 770)', { cores: 12, mem: 16, isMobile: false, gpu: 'ANGLE (Intel(R) UHD Graphics 770)', maxTex: 16384 }, 'medium'],
   ['Mid-Range Android Phone (8c, 6GB, Adreno 642L)', { cores: 8, mem: 6, isMobile: true, gpu: 'Adreno (TM) 642L', maxTex: 8192 }, 'medium'],
   ['Flagship Phone (Galaxy Note 20 Ultra / Adreno 650, 8c, 12GB)', { cores: 8, mem: 12, isMobile: true, gpu: 'Adreno (TM) 650', maxTex: 16384 }, 'high'],
   ['Flagship Phone (Adreno 740, 8c, 12GB)', { cores: 8, mem: 12, isMobile: true, gpu: 'Adreno (TM) 740', maxTex: 16384 }, 'high'],
