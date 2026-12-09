@@ -9,7 +9,11 @@ let cachedOvercastSky = null;
 let cachedFastSky = null;
 
 export function setPbrQualityTier(tier) {
-  pbrQualityTier = ['ultra_low', 'low', 'medium', 'high'].includes(tier) ? tier : 'medium';
+  pbrQualityTier = ['ultra_low', 'low', 'medium', 'high', 'ultra', 'cinematic'].includes(tier) ? tier : 'medium';
+}
+
+function isHighPbrTier() {
+  return pbrQualityTier === 'high' || pbrQualityTier === 'ultra' || pbrQualityTier === 'cinematic';
 }
 
 function hash2D(x, y, seed = 1337) {
@@ -150,7 +154,7 @@ export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8,
     floorMatCache.set(cacheKey, mat);
     return mat;
   }
-  const size = pbrQualityTier === 'high' ? 384 : 256;
+  const size = isHighPbrTier() ? 384 : 256;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const ao = new Float32Array(size * size);
@@ -282,7 +286,7 @@ export function createPanelPBR({
     panelMatCache.set(cacheKey, mat);
     return mat;
   }
-  const size = pbrQualityTier === 'high' ? 256 : 128;
+  const size = isHighPbrTier() ? 256 : 128;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const ao = new Float32Array(size * size);
@@ -406,7 +410,7 @@ export function createTacticalFabricPBR(baseHex = '#3b4236', camoHex = '#2a2f26'
     fabricMatCache.set(cacheKey, mat);
     return mat;
   }
-  const size = pbrQualityTier === 'high' ? 256 : 128;
+  const size = isHighPbrTier() ? 256 : 128;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const [r1, g1, b1] = hexToRgb(baseHex);
@@ -477,7 +481,7 @@ export function createGunmetalPBR(baseHex = '#23262b', maxAniso = 4) {
     gunmetalMatCache.set(cacheKey, mat);
     return mat;
   }
-  const size = pbrQualityTier === 'high' ? 256 : 128;
+  const size = isHighPbrTier() ? 256 : 128;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const [bR, bG, bB] = hexToRgb(baseHex);
@@ -751,7 +755,7 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
   const fallback = buildProceduralOvercastSkyTexture();
   applyEquirect(fallback, false);
 
-  if (hdrUrl && (pbrQualityTier === 'high' || pbrQualityTier === 'medium')) {
+  if (hdrUrl && pbrQualityTier !== 'low' && pbrQualityTier !== 'ultra_low') {
     hdrTimer = setTimeout(() => {
       if (envDisposed) return;
       import('three/addons/loaders/HDRLoader.js')
