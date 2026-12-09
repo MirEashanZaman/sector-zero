@@ -222,7 +222,7 @@ export class ArenaVFX {
     const dist = start.distanceTo(end);
     if (dist < 0.05) return;
 
-    const radius = thick ? 0.014 : 0.0065;
+    const radius = thick ? 0.011 : 0.0044;
     let mesh = this._tracerPool.pop();
     if (!mesh) {
       mesh = new THREE.Mesh(
@@ -231,8 +231,8 @@ export class ArenaVFX {
       );
       this.scene.add(mesh);
     }
-    mesh.material.color.setHex(colorHex || 0xffdfa8);
-    mesh.material.opacity = this.reduceFlashing ? 0.35 : 0.75;
+    mesh.material.color.setHex(thick ? (colorHex || 0xffdfa8) : 0xffe0ad);
+    mesh.material.opacity = this.reduceFlashing ? 0.28 : thick ? 0.68 : 0.52;
     mesh.scale.set(radius, radius, dist);
     mesh.position.copy(start).lerp(end, 0.5);
     mesh.lookAt(end);
@@ -244,22 +244,24 @@ export class ArenaVFX {
 
   spawnSurfaceImpact(posArr, normalArr, surface = 'concrete', hitPlayer = false) {
     if (hitPlayer) {
-      this.spawnImpactSparks(posArr, 0xff2a85, 12, normalArr);
+      this.spawnImpactSparks(posArr, 0x7a1218, 9, normalArr);
+      this.spawnSmokePuff(posArr, 2, 0.36, 0x5c0e14);
       return;
     }
     if (surface === 'metal') {
-      this.spawnImpactSparks(posArr, 0xffdf80, 11, normalArr);
-      this.spawnImpactDecal(posArr, normalArr, 0xffae42);
+      this.spawnImpactSparks(posArr, 0xffd27a, 12, normalArr);
+      this.spawnImpactDecal(posArr, normalArr, 0xffa638);
     } else if (surface === 'wood') {
-      this.spawnImpactSparks(posArr, 0xb8844c, 6, normalArr);
-      this.spawnSmokePuff(posArr, 2, 0.36, 0x9b7a52);
-      this.spawnImpactDecal(posArr, normalArr, 0x7a522a);
+      this.spawnImpactSparks(posArr, 0xa87846, 7, normalArr);
+      this.spawnSmokePuff(posArr, 2, 0.38, 0x8f7250);
+      this.spawnImpactDecal(posArr, normalArr, 0x6b4724);
     } else if (surface === 'dirt' || surface === 'grass') {
-      this.spawnImpactSparks(posArr, 0x8c7758, 5, normalArr);
-      this.spawnSmokePuff(posArr, 3, 0.52, 0x7c6a52);
+      this.spawnImpactSparks(posArr, 0x7c694e, 6, normalArr);
+      this.spawnSmokePuff(posArr, 3, 0.54, 0x705f4a);
     } else {
-      this.spawnImpactSparks(posArr, 0xffd28a, 7, normalArr);
-      this.spawnImpactDecal(posArr, normalArr, 0xff9a44);
+      this.spawnImpactSparks(posArr, 0xd4cec4, 6, normalArr);
+      this.spawnSmokePuff(posArr, 2, 0.44, 0xb8b2a8);
+      this.spawnImpactDecal(posArr, normalArr, 0xd89a56);
     }
   }
 
