@@ -1,7 +1,12 @@
 import * as THREE from 'three';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 let pbrQualityTier = 'medium';
+const floorMatCache = new Map();
+const panelMatCache = new Map();
+const fabricMatCache = new Map();
+const gunmetalMatCache = new Map();
+let cachedOvercastSky = null;
+let cachedFastSky = null;
 
 export function setPbrQualityTier(tier) {
   pbrQualityTier = ['ultra_low', 'low', 'medium', 'high'].includes(tier) ? tier : 'medium';
@@ -119,6 +124,8 @@ function hexToRgb(hex) {
 }
 
 export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8, fastMode = false) {
+  const cacheKey = `${fastMode ? 'f' : pbrQualityTier}_${repeatX}_${repeatY}_${maxAniso}`;
+  if (floorMatCache.has(cacheKey)) return floorMatCache.get(cacheKey);
   if (fastMode) {
     const c = document.createElement('canvas');
     c.width = 128;
@@ -135,13 +142,15 @@ export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8,
     map.wrapT = THREE.RepeatWrapping;
     map.repeat.set(repeatX, repeatY);
     map.anisotropy = Math.min(2, maxAniso);
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       map,
       roughness: 0.86,
       metalness: 0.05,
     });
+    floorMatCache.set(cacheKey, mat);
+    return mat;
   }
-  const size = 512;
+  const size = pbrQualityTier === 'high' ? 384 : 256;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const ao = new Float32Array(size * size);
@@ -213,7 +222,7 @@ export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8,
     t.repeat.set(repeatX, repeatY);
   }
 
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap,
     normalScale: new THREE.Vector2(1.05, 1.05),
@@ -223,6 +232,8 @@ export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8,
     aoMap,
     aoMapIntensity: 0.8,
   });
+  floorMatCache.set(cacheKey, mat);
+  return mat;
 }
 
 export function createPanelPBR({
@@ -233,14 +244,18 @@ export function createPanelPBR({
   maxAniso = 4,
   fastMode = false,
 }) {
+  const cacheKey = `${fastMode ? 'f' : pbrQualityTier}_${baseHex}_${metalness}_${roughness}_${variant}_${maxAniso}`;
+  if (panelMatCache.has(cacheKey)) return panelMatCache.get(cacheKey);
   if (fastMode) {
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       color: baseHex,
       roughness,
       metalness,
     });
+    panelMatCache.set(cacheKey, mat);
+    return mat;
   }
-  const size = 256;
+  const size = pbrQualityTier === 'high' ? 256 : 128;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const ao = new Float32Array(size * size);
@@ -338,7 +353,7 @@ export function createPanelPBR({
   const metalAoMap = makeGrayscaleTexture(ao, size, maxAniso);
   metalAoMap.channel = 0;
 
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap: heightToNormalCanvas(height, size, 3.0, maxAniso),
     normalScale: new THREE.Vector2(0.95, 0.95),
@@ -348,17 +363,23 @@ export function createPanelPBR({
     aoMap: metalAoMap,
     aoMapIntensity: 0.72,
   });
+  panelMatCache.set(cacheKey, mat);
+  return mat;
 }
 
 export function createTacticalFabricPBR(baseHex = '#3b4236', camoHex = '#2a2f26', maxAniso = 4) {
+  const cacheKey = `${pbrQualityTier}_${baseHex}_${camoHex}_${maxAniso}`;
+  if (fabricMatCache.has(cacheKey)) return fabricMatCache.get(cacheKey);
   if (pbrQualityTier === 'ultra_low') {
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       color: baseHex,
       roughness: 0.86,
       metalness: 0.04,
     });
+    fabricMatCache.set(cacheKey, mat);
+    return mat;
   }
-  const size = pbrQualityTier === 'low' ? 128 : 256;
+  const size = pbrQualityTier === 'high' ? 256 : 128;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const [r1, g1, b1] = hexToRgb(baseHex);
@@ -405,7 +426,7 @@ export function createTacticalFabricPBR(baseHex = '#3b4236', camoHex = '#2a2f26'
   const roughnessMap = makeGrayscaleTexture(rough, size, maxAniso);
   roughnessMap.repeat.set(3, 3);
 
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap,
     normalScale: new THREE.Vector2(0.55, 0.55),
@@ -413,17 +434,23 @@ export function createTacticalFabricPBR(baseHex = '#3b4236', camoHex = '#2a2f26'
     roughness: 1.0,
     metalness: 0.04,
   });
+  fabricMatCache.set(cacheKey, mat);
+  return mat;
 }
 
 export function createGunmetalPBR(baseHex = '#23262b', maxAniso = 4) {
+  const cacheKey = `${pbrQualityTier}_${baseHex}_${maxAniso}`;
+  if (gunmetalMatCache.has(cacheKey)) return gunmetalMatCache.get(cacheKey);
   if (pbrQualityTier === 'ultra_low') {
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       color: baseHex,
       roughness: 0.38,
       metalness: 0.72,
     });
+    gunmetalMatCache.set(cacheKey, mat);
+    return mat;
   }
-  const size = pbrQualityTier === 'low' ? 128 : 256;
+  const size = pbrQualityTier === 'high' ? 256 : 128;
   const height = new Float32Array(size * size);
   const rough = new Float32Array(size * size);
   const [bR, bG, bB] = hexToRgb(baseHex);
@@ -463,7 +490,7 @@ export function createGunmetalPBR(baseHex = '#23262b', maxAniso = 4) {
   map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = maxAniso;
 
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap: heightToNormalCanvas(height, size, 1.5, maxAniso),
     normalScale: new THREE.Vector2(0.45, 0.45),
@@ -471,6 +498,8 @@ export function createGunmetalPBR(baseHex = '#23262b', maxAniso = 4) {
     roughness: 1.0,
     metalness: 0.82,
   });
+  gunmetalMatCache.set(cacheKey, mat);
+  return mat;
 }
 
 export function createChainLinkMaterial(maxAniso = 4) {
@@ -514,8 +543,9 @@ export function createChainLinkMaterial(maxAniso = 4) {
 }
 
 function buildProceduralOvercastSkyTexture() {
-  const w = 512;
-  const h = 256;
+  if (cachedOvercastSky) return cachedOvercastSky;
+  const w = 256;
+  const h = 128;
   const skyC = document.createElement('canvas');
   skyC.width = w;
   skyC.height = h;
@@ -569,10 +599,12 @@ function buildProceduralOvercastSkyTexture() {
   const equirect = new THREE.CanvasTexture(skyC);
   equirect.colorSpace = THREE.SRGBColorSpace;
   equirect.mapping = THREE.EquirectangularReflectionMapping;
+  cachedOvercastSky = equirect;
   return equirect;
 }
 
 function buildFastGradientSkyTexture() {
+  if (cachedFastSky) return cachedFastSky;
   const skyC = document.createElement('canvas');
   skyC.width = 256;
   skyC.height = 128;
@@ -588,6 +620,7 @@ function buildFastGradientSkyTexture() {
   const equirect = new THREE.CanvasTexture(skyC);
   equirect.colorSpace = THREE.SRGBColorSpace;
   equirect.mapping = THREE.EquirectangularReflectionMapping;
+  cachedFastSky = equirect;
   return equirect;
 }
 
@@ -595,6 +628,8 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
   let iblEnabled = !lowPower;
   let currentEnvRT = null;
   let currentBgTex = null;
+  let hdrTimer = null;
+  let envDisposed = false;
 
   if (lowPower) {
     const fastSky = buildFastGradientSkyTexture();
@@ -607,10 +642,14 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
       setIblEnabled() {
         scene.environment = null;
       },
+      dispose() {
+        envDisposed = true;
+      },
     };
   }
 
   const applyEquirect = (tex, isHdr = false) => {
+    if (envDisposed) return;
     const pmrem = new THREE.PMREMGenerator(renderer);
     const nextEnvRT = pmrem.fromEquirectangular(tex);
     pmrem.dispose();
@@ -627,28 +666,50 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
     scene.backgroundBlurriness = isHdr ? 0.015 : 0.05;
 
     if (prevEnvRT && prevEnvRT !== currentEnvRT) prevEnvRT.dispose();
-    if (prevBgTex && prevBgTex !== currentBgTex) prevBgTex.dispose();
+    if (prevBgTex && prevBgTex !== currentBgTex && prevBgTex !== cachedOvercastSky && prevBgTex !== cachedFastSky) {
+      prevBgTex.dispose();
+    }
   };
 
   const fallback = buildProceduralOvercastSkyTexture();
   applyEquirect(fallback, false);
 
-  if (hdrUrl) {
-    new HDRLoader().load(
-      hdrUrl,
-      (hdrTex) => {
-        hdrTex.mapping = THREE.EquirectangularReflectionMapping;
-        applyEquirect(hdrTex, true);
-      },
-      undefined,
-      () => {}
-    );
+  if (hdrUrl && pbrQualityTier === 'high') {
+    hdrTimer = setTimeout(() => {
+      if (envDisposed) return;
+      import('three/addons/loaders/HDRLoader.js')
+        .then(({ HDRLoader }) => {
+          if (envDisposed) return;
+          new HDRLoader().load(
+            hdrUrl,
+            (hdrTex) => {
+              if (envDisposed) {
+                hdrTex.dispose();
+                return;
+              }
+              hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+              applyEquirect(hdrTex, true);
+            },
+            undefined,
+            () => {}
+          );
+        })
+        .catch(() => {});
+    }, 1600);
   }
 
   return {
     setIblEnabled(enabled) {
       iblEnabled = !!enabled;
       scene.environment = iblEnabled && currentEnvRT ? currentEnvRT.texture : null;
+    },
+    dispose() {
+      envDisposed = true;
+      if (hdrTimer) clearTimeout(hdrTimer);
+      if (currentEnvRT) {
+        currentEnvRT.dispose();
+        currentEnvRT = null;
+      }
     },
   };
 }
