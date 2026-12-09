@@ -142,14 +142,11 @@ export function createConcreteFloorPBR(repeatX = 12, repeatY = 12, maxAniso = 8,
     map.wrapT = THREE.RepeatWrapping;
     map.repeat.set(repeatX, repeatY);
     map.anisotropy = Math.min(2, maxAniso);
-    const mat =
-      pbrQualityTier === 'ultra_low'
-        ? new THREE.MeshLambertMaterial({ map })
-        : new THREE.MeshStandardMaterial({
-            map,
-            roughness: 0.86,
-            metalness: 0.05,
-          });
+    const mat = new THREE.MeshStandardMaterial({
+      map,
+      roughness: 0.84,
+      metalness: 0.06,
+    });
     floorMatCache.set(cacheKey, mat);
     return mat;
   }
@@ -250,14 +247,38 @@ export function createPanelPBR({
   const cacheKey = `${fastMode ? 'f' : pbrQualityTier}_${baseHex}_${metalness}_${roughness}_${variant}_${maxAniso}`;
   if (panelMatCache.has(cacheKey)) return panelMatCache.get(cacheKey);
   if (fastMode) {
-    const mat =
-      pbrQualityTier === 'ultra_low'
-        ? new THREE.MeshLambertMaterial({ color: baseHex })
-        : new THREE.MeshStandardMaterial({
-            color: baseHex,
-            roughness,
-            metalness,
-          });
+    const [fR, fG, fB] = hexToRgb(baseHex);
+    const fc = document.createElement('canvas');
+    fc.width = 64;
+    fc.height = 64;
+    const fctx = fc.getContext('2d');
+    const fimg = fctx.createImageData(64, 64);
+    const fpx = fimg.data;
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        const n = (hash2D(x, y, 47) - 0.5) * 24;
+        const seam = (variant === 'concrete' && (y % 32 < 1 || x % 32 < 1)) ? -28 : 0;
+        const ridge = variant === 'corrugated' ? Math.sin((x / 64) * Math.PI * 2 * 8) * 18 : 0;
+        const grid = variant === 'grate' && (x % 8 < 2 || y % 8 < 2) ? 20 : variant === 'grate' ? -24 : 0;
+        const delta = n + seam + ridge + grid;
+        const idx = (y * 64 + x) * 4;
+        fpx[idx] = Math.max(8, Math.min(255, Math.round(fR + delta)));
+        fpx[idx + 1] = Math.max(8, Math.min(255, Math.round(fG + delta)));
+        fpx[idx + 2] = Math.max(8, Math.min(255, Math.round(fB + delta)));
+        fpx[idx + 3] = 255;
+      }
+    }
+    fctx.putImageData(fimg, 0, 0);
+    const fmap = new THREE.CanvasTexture(fc);
+    fmap.colorSpace = THREE.SRGBColorSpace;
+    fmap.wrapS = THREE.RepeatWrapping;
+    fmap.wrapT = THREE.RepeatWrapping;
+    fmap.anisotropy = Math.min(2, maxAniso);
+    const mat = new THREE.MeshStandardMaterial({
+      map: fmap,
+      roughness,
+      metalness,
+    });
     panelMatCache.set(cacheKey, mat);
     return mat;
   }
@@ -680,7 +701,7 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
   const fallback = buildProceduralOvercastSkyTexture();
   applyEquirect(fallback, false);
 
-  if (hdrUrl && pbrQualityTier === 'high') {
+  if (hdrUrl && (pbrQualityTier === 'high' || pbrQualityTier === 'medium')) {
     hdrTimer = setTimeout(() => {
       if (envDisposed) return;
       import('three/addons/loaders/HDRLoader.js')
