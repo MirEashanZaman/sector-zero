@@ -413,10 +413,12 @@ export class HUDController {
     if (this.el.equipFlash) this.el.equipFlash.textContent = `[F] FLS ${equip.flash}`;
   }
 
-  triggerFlashblind(intensity = 1.0, durationSec = 2.4) {
+  triggerFlashblind(intensity = 1.0, durationSec = 2.4, reduceFlashing = false) {
     if (!this.el.flashOverlay) return;
+    this.el.flashOverlay.style.background = reduceFlashing ? '#1c2026' : '#ffffff';
     this.el.flashOverlay.style.transition = 'none';
-    this.el.flashOverlay.style.opacity = String(Math.min(0.96, intensity));
+    const peak = reduceFlashing ? Math.min(0.42, intensity * 0.45) : Math.min(0.96, intensity);
+    this.el.flashOverlay.style.opacity = String(peak);
     requestAnimationFrame(() => {
       this.el.flashOverlay.style.transition = `opacity ${durationSec.toFixed(2)}s ease-out`;
       this.el.flashOverlay.style.opacity = '0';
