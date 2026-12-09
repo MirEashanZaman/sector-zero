@@ -147,11 +147,11 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   setAssetQualityTier(tier);
   const maxAniso = isUltraLow ? 1 : isLow ? 2 : Math.min(tier === 'high' ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
   let soldierPreloadTimer = null;
-  if (!isLow) {
+  if (!isUltraLow) {
     soldierPreloadTimer = setTimeout(() => {
       getSharedGltfLoader(renderer);
       preloadSoldierTemplates(renderer);
-    }, 1200);
+    }, 800);
   }
 
   const tod = activeMap.timeOfDay || 'noon';
@@ -453,7 +453,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   let disposed = false;
   let lowCoverIdx = 0;
   let propChunkIdx = 0;
-  if (tier === 'high') {
+  if (!isLow) {
     for (const b of ARENA_BOXES) {
       if (b.style !== 'cover') continue;
       const propName =
@@ -464,7 +464,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
               ? 'sandbags'
               : 'barrier'
             : 'crate';
-      const delayMs = 600 + Math.floor(propChunkIdx++ / 3) * 60;
+      const delayMs = 450 + Math.floor(propChunkIdx++ / 3) * 55;
       const tid = setTimeout(() => {
         if (disposed || !mapRoot.parent) return;
         loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
@@ -862,32 +862,18 @@ function getKitMaterials(characterId, skinId = 'standard') {
     const base = palettes[characterId] || palettes.vanguard;
     const skin = skinId !== 'standard' && OPERATOR_SKINS[skinId] ? OPERATOR_SKINS[skinId] : null;
     const p = skin || base;
-    if (isUltra) {
-      SHARED_FABRIC[key] = {
-        cloth: new THREE.MeshLambertMaterial({ color: p.cloth }),
-        vest: new THREE.MeshLambertMaterial({ color: p.vest }),
-        helmet: new THREE.MeshLambertMaterial({ color: p.helmet }),
-        boot: new THREE.MeshLambertMaterial({ color: 0x26231f }),
-        skin: new THREE.MeshLambertMaterial({ color: 0xb68b6e }),
-        goggles: new THREE.MeshLambertMaterial({ color: 0x111518 }),
-        gear: new THREE.MeshLambertMaterial({ color: 0x222422 }),
-      };
-    } else {
-      SHARED_FABRIC[key] = {
-        cloth: createTacticalFabricPBR(p.cloth, p.camo, 4),
-        vest: createTacticalFabricPBR(p.vest, '#1f211e', 4),
-        helmet: new THREE.MeshStandardMaterial({ color: p.helmet, roughness: 0.62, metalness: 0.14 }),
-        boot: new THREE.MeshStandardMaterial({ color: 0x26231f, roughness: 0.86, metalness: 0.05 }),
-        skin: new THREE.MeshStandardMaterial({ color: 0xb68b6e, roughness: 0.68, metalness: 0.02 }),
-        goggles: new THREE.MeshStandardMaterial({ color: 0x111518, roughness: 0.15, metalness: 0.4 }),
-        gear: new THREE.MeshStandardMaterial({ color: 0x222422, roughness: 0.78, metalness: 0.18 }),
-      };
-    }
+    SHARED_FABRIC[key] = {
+      cloth: createTacticalFabricPBR(p.cloth, p.camo, 4),
+      vest: createTacticalFabricPBR(p.vest, '#1f211e', 4),
+      helmet: new THREE.MeshStandardMaterial({ color: p.helmet, roughness: 0.58, metalness: 0.18 }),
+      boot: new THREE.MeshStandardMaterial({ color: 0x26231f, roughness: 0.86, metalness: 0.05 }),
+      skin: new THREE.MeshStandardMaterial({ color: 0xb68b6e, roughness: 0.68, metalness: 0.02 }),
+      goggles: new THREE.MeshStandardMaterial({ color: 0x111518, roughness: 0.14, metalness: 0.55 }),
+      gear: new THREE.MeshStandardMaterial({ color: 0x222422, roughness: 0.78, metalness: 0.18 }),
+    };
   }
   if (!sharedGunMat) {
-    sharedGunMat = isUltra
-      ? new THREE.MeshLambertMaterial({ color: 0x1f2226 })
-      : createGunmetalPBR('#1f2226', 4);
+    sharedGunMat = createGunmetalPBR('#1f2226', 4);
   }
   return { ...SHARED_FABRIC[key], gun: sharedGunMat };
 }
@@ -1170,7 +1156,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   let armL;
   let armR;
 
-  if (activeArenaTier === 'ultra_low') {
+  if (false) {
     ({ pelvis, torso, head, legL, legR, armL, armR } = makeUltraLowAvatar(root, name, characterId, skinId, mat, bodyScaleW));
   } else {
   pelvis = new THREE.Group();
