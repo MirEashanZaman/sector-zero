@@ -55,7 +55,7 @@ class SoundEngine {
       'flashbang',
       'smoke_hiss',
     ];
-    for (const key of keys) {
+    const loadOne = (key) =>
       fetch(`/assets/audio/${key}.${ext}`)
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
@@ -63,7 +63,17 @@ class SoundEngine {
           if (decoded) this.sampleBuffers.set(key, decoded);
         })
         .catch(() => {});
-    }
+
+    let idx = 0;
+    const pump = () => {
+      if (!this.ctx || idx >= keys.length) return;
+      const batch = keys.slice(idx, idx + 2);
+      idx += 2;
+      Promise.all(batch.map(loadOne)).finally(() => {
+        if (idx < keys.length) setTimeout(pump, 65);
+      });
+    };
+    pump();
   }
 
   _playSampleBuffer(key, dest, gainVal = 0.85, pitch = 1.0) {
