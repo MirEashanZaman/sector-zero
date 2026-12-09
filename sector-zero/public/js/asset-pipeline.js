@@ -67,6 +67,7 @@ export function mapMocapClips(clips) {
   if (!clips || clips.length === 0) return {};
   return {
     Idle: findMatchingClip(clips, ['idle_gun_pointing', 'idle_gun', 'rifle_idle', 'idle', 'stand']) || clips[0],
+    Walk: findMatchingClip(clips, ['walk', 'jog']) || null,
     Run: findMatchingClip(clips, ['run_shoot', 'run', 'sprint', 'jog', 'walk']) || clips[0],
     Crouch: findMatchingClip(clips, ['crouch']) || null,
     Prone: findMatchingClip(clips, ['prone', 'crawl']) || null,
