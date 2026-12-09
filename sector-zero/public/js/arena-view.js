@@ -396,6 +396,8 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   const propGroup = new THREE.Group();
   scene.add(propGroup);
+  const propTimers = [];
+  let disposed = false;
   let lowCoverIdx = 0;
   let propChunkIdx = 0;
   for (const b of ARENA_BOXES) {
@@ -409,16 +411,17 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             : 'barrier'
           : 'crate';
     const delayMs = Math.floor(propChunkIdx++ / 3) * 40;
-    setTimeout(() => {
-      if (!mapRoot.parent) return;
+    const tid = setTimeout(() => {
+      if (disposed || !mapRoot.parent) return;
       loadOptionalPropGltf(propName, b.size, renderer).then((propRoot) => {
-        if (!propRoot || !mapRoot.parent) return;
+        if (disposed || !propRoot || !mapRoot.parent) return;
         const holder = new THREE.Group();
         holder.position.set(b.center[0], b.min[1], b.center[2]);
         holder.add(propRoot);
         propGroup.add(holder);
       });
     }, delayMs);
+    propTimers.push(tid);
   }
 
   if (!isLow) {
@@ -606,6 +609,9 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   return {
     mapId: activeMap.id,
     dispose() {
+      disposed = true;
+      for (const tid of propTimers) clearTimeout(tid);
+      propTimers.length = 0;
       const disposeGroup = (obj) => {
         if (!obj) return;
         scene.remove(obj);
@@ -618,6 +624,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       disposeGroup(rubbleInst);
       disposeGroup(dustPoints);
       scene.remove(propGroup);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
       for (const p of padMeshes) disposeGroup(p.group);
       for (const pk of pickupMeshes.values()) disposeGroup(pk.group);
     },
