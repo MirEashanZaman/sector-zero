@@ -392,11 +392,25 @@
         <label for="opt-quality">Graphics Quality</label>
         <select id="opt-quality">
           <option value="auto" selected>AUTO (Adaptive)</option>
-          <option value="ultra_low">ULTRA LOW (2GB RAM Phone)</option>
-          <option value="low">LOW (4GB RAM PC / Max FPS)</option>
+          <option value="ultra_low">ULTRA LOW (2GB RAM)</option>
+          <option value="low">LOW (4GB RAM / Max FPS)</option>
           <option value="medium">MEDIUM (Balanced 60 FPS)</option>
           <option value="high">HIGH (Full Detail)</option>
+          <option value="ultra">ULTRA (High-DPI + GTAO)</option>
+          <option value="cinematic">CINEMATIC (4K Shadows + Full FX)</option>
         </select>
+      </div>
+      <div class="setting-row">
+        <label for="opt-res-scale">Render Scale (<span id="opt-res-scale-val">100%</span>)</label>
+        <input id="opt-res-scale" type="range" min="50" max="150" step="5" value="100" />
+      </div>
+      <div class="setting-row checkbox-row">
+        <input id="opt-shadows" type="checkbox" checked />
+        <label for="opt-shadows">Dynamic Soft Shadows</label>
+      </div>
+      <div class="setting-row checkbox-row">
+        <input id="opt-ao" type="checkbox" />
+        <label for="opt-ao">Ambient Occlusion (GTAO)</label>
       </div>
       <div class="setting-row checkbox-row">
         <input id="opt-reduce-flash" type="checkbox" />
@@ -404,7 +418,7 @@
       </div>
       <div class="setting-row checkbox-row">
         <input id="opt-bloom" type="checkbox" />
-        <label for="opt-bloom">Post-Processing Bloom</label>
+        <label for="opt-bloom">Post-Processing Bloom &amp; Filmic Grade</label>
       </div>
       <div class="setting-row">
         <label for="opt-colorblind">Colorblind Mode</label>
