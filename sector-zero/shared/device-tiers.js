@@ -74,7 +74,12 @@ export function classifyHardwareTier({
 } = {}) {
   const g = String(gpu || '').toLowerCase();
 
-  if (mem <= 2 || maxTex <= 2048 || /mali-400|mali-t7|mali-t8|adreno.*(3\d\d|4\d\d|50\d)|powervr.*ge8/.test(g)) {
+  if (
+    mem <= 2 ||
+    maxTex <= 2048 ||
+    (cores <= 2 && mem <= 4) ||
+    /intel.*(hd graphics (2\d\d\d|3\d\d\d|4\d\d\d|50\d|51\d|60\d)|gma)|mali-400|mali-t7|mali-t8|adreno.*(3\d\d|4\d\d|50\d)|powervr.*ge8/.test(g)
+  ) {
     return 'ultra_low';
   }
   if (/swiftshader|llvmpipe|software|basic render|angle.*warp/.test(g) || maxTex < 4096) {
