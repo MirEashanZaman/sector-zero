@@ -923,6 +923,12 @@ window.addEventListener('mousedown', (e) => {
     }
   }
 
+  if (e.code === 'KeyV' && !e.repeat) {
+    player.thirdPerson = !player.thirdPerson;
+    hud.setCameraMode(player.thirdPerson);
+    return;
+  }
+
   if (!pointerLocked) return;
   if (e.button === 0) {
     mouseDown = true;
@@ -988,6 +994,12 @@ window.addEventListener('keydown', (e) => {
       cycleSpectateTarget(1);
       return;
     }
+  }
+
+  if (e.code === 'KeyV' && !e.repeat) {
+    player.thirdPerson = !player.thirdPerson;
+    hud.setCameraMode(player.thirdPerson);
+    return;
   }
 
   if (!pointerLocked) return;
@@ -1250,7 +1262,7 @@ function connectWS() {
       const occluded = msg.shooterId !== player.id && isOccludedFromCamera(msg.origin);
 
       if (msg.shooterId !== player.id) {
-        remotePlayers.get(msg.shooterId)?.avatar?.triggerFire?.();
+        remoteAvatars.get(msg.shooterId)?.avatar?.triggerFire?.();
         sound.playShot(msg.weapon, false, msg.origin, occluded);
         if (String(msg.shooterId || '').startsWith('bot_') && Math.random() < 0.08) {
           sound.playBotCallout('spotted', msg.origin);
@@ -1262,7 +1274,7 @@ function connectWS() {
             const hdx = msg.end[0] - msg.origin[0];
             const hdz = msg.end[2] - msg.origin[2];
             const hlen = Math.hypot(hdx, hdz) || 1;
-            for (const entry of remotePlayers.values()) {
+            for (const entry of remoteAvatars.values()) {
               if (Math.hypot(entry.targetX - msg.end[0], entry.targetZ - msg.end[2]) < 1.8) {
                 entry.avatar.triggerHitReact?.(hdx / hlen, hdz / hlen);
                 break;
@@ -2710,6 +2722,7 @@ renderer.setAnimationLoop(() => {
         sound.playRemoteFootstep(surf, posArr, isOccludedFromCamera(posArr));
       }
     }
+    const camDist = camera.position.distanceTo(entry.curPos);
     entry.avatar.updateAnimation(dt, {
       speed: spd,
       crouching: entry.crouching,
@@ -2723,6 +2736,7 @@ renderer.setAnimationLoop(() => {
       y: entry.curPos.y,
       z: entry.curPos.z,
       yaw: entry.avatar.root.rotation.y,
+      camDist,
     });
     entry.avatar.faceCamera(camera);
   }
