@@ -241,6 +241,8 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
 
   const tod = activeMap.timeOfDay || 'noon';
+  renderer.toneMappingExposure =
+    tod === 'night_ops' ? 1.14 : tod === 'dusk' ? 1.08 : tod === 'dawn' ? 1.05 : 1.0;
   const todLighting =
     tod === 'night_ops'
       ? { fog: 0x1c2738, sky: 0x486284, gnd: 0x1a202a, sunCol: 0xaaccff, sunInt: isLow ? 2.05 : 2.55, sunPos: [-32, 30, -24] }
@@ -315,9 +317,9 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const galvRailMat = new THREE.MeshStandardMaterial({ color: 0x73787c, roughness: 0.45, metalness: 0.82 });
   const concreteCapMat = new THREE.MeshStandardMaterial({ color: 0x62605a, roughness: 0.9, metalness: 0.04 });
   const archGlassMat = new THREE.MeshStandardMaterial({
-    color: tod === 'night_ops' || tod === 'dusk' ? 0x26384a : 0x1e2c38,
-    emissive: tod === 'night_ops' || tod === 'dusk' ? 0x3b2c1a : 0x0a1016,
-    emissiveIntensity: tod === 'night_ops' || tod === 'dusk' ? 0.45 : 0.12,
+    color: tod === 'night_ops' || tod === 'dusk' ? 0x2a3e54 : 0x1e2c38,
+    emissive: tod === 'night_ops' || tod === 'dusk' ? 0x5c4224 : 0x0a1016,
+    emissiveIntensity: tod === 'night_ops' ? 0.65 : tod === 'dusk' ? 0.52 : 0.12,
     roughness: 0.16,
     metalness: 0.72,
   });
@@ -777,23 +779,59 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
               { name: 'shrub', size: 1.35, x: -28.0, z: 24.0, ry: 0.9 },
               { name: 'shrub', size: 1.35, x: 28.0, z: -24.0, ry: 2.2 },
             ]
-          : [
-              { name: 'barrier', size: 2.5, x: -9.5, z: 12.5, ry: 0.2 },
-              { name: 'barrier', size: 2.5, x: 9.5, z: -12.5, ry: -0.2 },
-              { name: 'barrel', size: 1.05, x: -11.5, z: -9.5, ry: 0.7 },
-              { name: 'barrel', size: 1.05, x: 11.5, z: 9.5, ry: 1.8 },
-              { name: 'military_crate', size: 1.3, x: -12.5, z: 10.0, ry: 0.35 },
-              { name: 'generator', size: 1.4, x: 12.5, z: -10.0, ry: -0.6 },
-              { name: 'desk', size: 1.25, x: -14.0, z: -14.0, ry: 0.5 },
-              { name: 'chair', size: 0.88, x: -13.3, z: -13.3, ry: 3.6 },
-              { name: 'shelf', size: 2.0, x: 14.0, z: 14.0, ry: -0.5 },
-              { name: 'cart', size: 1.45, x: -7.5, z: -14.5, ry: 0.2 },
-              { name: 'ammo_box', size: 0.56, x: -11.6, z: 10.2, ry: 0.8 },
-              { name: 'bench', size: 1.8, x: 14.5, z: -4.0, ry: Math.PI / 2 },
-              { name: 'ceiling_lamp', size: 0.9, x: 0, y: 3.0, z: 0, ry: 0 },
-              { name: 'street_lamp', size: 5.2, x: -16.5, z: 0, ry: Math.PI / 2 },
-              { name: 'shrub', size: 1.3, x: 16.5, z: 0, ry: 1.1 },
-            ];
+          : mapId === 'compound'
+            ? [
+                { name: 'barrier', size: 2.5, x: -9.5, z: 12.5, ry: 0.2 },
+                { name: 'barrier', size: 2.5, x: 9.5, z: -12.5, ry: -0.2 },
+                { name: 'barrel', size: 1.05, x: -11.5, z: -9.5, ry: 0.7 },
+                { name: 'barrel', size: 1.05, x: 11.5, z: 9.5, ry: 1.8 },
+                { name: 'military_crate', size: 1.3, x: -12.5, z: 10.0, ry: 0.35 },
+                { name: 'generator', size: 1.4, x: 12.5, z: -10.0, ry: -0.6 },
+                { name: 'ammo_box', size: 0.56, x: -11.6, z: 10.2, ry: 0.8 },
+                { name: 'street_lamp', size: 5.2, x: -16.5, z: 0, ry: Math.PI / 2 },
+                { name: 'shrub', size: 1.3, x: 16.5, z: 0, ry: 1.1 },
+              ]
+            : [
+                { name: 'barrier', size: 2.5, x: -9.5, z: 12.5, ry: 0.2 },
+                { name: 'barrier', size: 2.5, x: 9.5, z: -12.5, ry: -0.2 },
+                { name: 'barrel', size: 1.05, x: -11.5, z: -9.5, ry: 0.7 },
+                { name: 'barrel', size: 1.05, x: 11.5, z: 9.5, ry: 1.8 },
+                { name: 'military_crate', size: 1.3, x: -12.5, z: 10.0, ry: 0.35 },
+                { name: 'generator', size: 1.4, x: 12.5, z: -10.0, ry: -0.6 },
+                { name: 'desk', size: 1.25, x: -14.0, z: -14.0, ry: 0.5 },
+                { name: 'chair', size: 0.88, x: -13.3, z: -13.3, ry: 3.6 },
+                { name: 'shelf', size: 2.0, x: 14.0, z: 14.0, ry: -0.5 },
+                { name: 'cart', size: 1.45, x: -7.5, z: -14.5, ry: 0.2 },
+                { name: 'ammo_box', size: 0.56, x: -11.6, z: 10.2, ry: 0.8 },
+                { name: 'bench', size: 1.8, x: 14.5, z: -4.0, ry: Math.PI / 2 },
+                { name: 'ceiling_lamp', size: 0.9, x: 0, y: 3.0, z: 0, ry: 0 },
+                { name: 'street_lamp', size: 5.2, x: -16.5, z: 0, ry: Math.PI / 2 },
+                { name: 'shrub', size: 1.3, x: 16.5, z: 0, ry: 1.1 },
+              ];
+
+    const doorwayCoords =
+      mapId === 'district'
+        ? [[0, 0, -21.0, 3.0, 2.8, 0]]
+        : mapId === 'aiub'
+          ? [[-18.0, 0, 0, 3.0, 2.8, Math.PI / 2]]
+          : mapId === 'outpost'
+            ? [[0, 0, 5.2, 3.0, 2.8, 0], [0, 0, -5.2, 3.0, 2.8, 0]]
+            : [];
+    for (const [dx, dy, dz, dw, dh, dry] of doorwayCoords) {
+      const dGroup = new THREE.Group();
+      dGroup.position.set(dx, dy, dz);
+      dGroup.rotation.y = dry;
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(dw + 0.4, 0.26, 0.52), darkSteelMat);
+      lintel.position.set(0, dh + 0.13, 0);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(dw + 0.6, 0.08, 0.95), hvacMat);
+      canopy.position.set(0, dh + 0.28, 0.35);
+      const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.18, dh, 0.46), darkSteelMat);
+      jambL.position.set(-dw * 0.5 - 0.09, dh * 0.5, 0);
+      const jambR = jambL.clone();
+      jambR.position.x = dw * 0.5 + 0.09;
+      dGroup.add(lintel, canopy, jambL, jambR);
+      mapRoot.add(dGroup);
+    }
 
     const interiorLightCoords =
       mapId === 'district'
@@ -831,7 +869,8 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             }
           });
           const isSmall = smallCullProps.has(propName);
-          const farDist = isSmall ? 34 : 52;
+          const compactMap = arenaHalf <= 32;
+          const farDist = isSmall ? (compactMap ? 26 : 34) : compactMap ? 42 : 52;
           const b = new THREE.Box3().setFromObject(template);
           const bSize = b.getSize(new THREE.Vector3());
           const bCenter = b.getCenter(new THREE.Vector3());
