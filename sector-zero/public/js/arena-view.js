@@ -20,6 +20,8 @@ import {
   cloneNormalizedSoldier,
   applyExternalPbrMaps,
   loadOptionalPropGltf,
+  shouldPreserveAuthoredPBR,
+  isSkinTintExcludedMaterial,
 } from './asset-pipeline.js';
 
 export function getSharedGltfLoader() {
@@ -1405,7 +1407,8 @@ function attachSpecOpsGear(rigged, characterId) {
     metalness: 0.6,
   });
 
-  if (headBone) {
+  const skipAuthoredGear = Boolean(rigged?.capabilities?.hasAuthoredGear);
+  if (!skipAuthoredGear && headBone) {
     const ws = new THREE.Vector3();
     headBone.getWorldScale(ws);
     const inv = 1 / Math.max(0.001, ws.x);
@@ -1476,7 +1479,7 @@ function attachSpecOpsGear(rigged, characterId) {
     headBone.add(hg);
   }
 
-  if (spineBone) {
+  if (!skipAuthoredGear && spineBone) {
     const ws = new THREE.Vector3();
     spineBone.getWorldScale(ws);
     const inv = 1 / Math.max(0.001, ws.x);
@@ -1555,23 +1558,34 @@ function attachSpecOpsGear(rigged, characterId) {
   }
 }
 
-function applySkinToRiggedRoot(rigRoot, skinId, characterId = 'vanguard') {
+function applySkinToRiggedRoot(rigRoot, skinId, characterId = 'vanguard', capabilities = null) {
   const classTints = {
     vanguard: '#c8ccb8',
     spectre: '#7e848c',
     titan: '#b4aa98',
     chrono: '#d4c4a8',
   };
+  const isPlaceholder = capabilities ? Boolean(capabilities.isPlaceholder) : true;
   const skin = OPERATOR_SKINS[skinId] || OPERATOR_SKINS.standard;
-  const hex = skinId && skinId !== 'standard' ? skin.tintHex : classTints[characterId] || '#ffffff';
+  const isStandard = !skinId || skinId === 'standard';
+  const hex = !isStandard ? skin.tintHex : classTints[characterId] || '#ffffff';
   const tint = new THREE.Color(hex || '#ffffff');
   rigRoot.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const styleMat = (m) => {
       const cl = m.clone();
-      if (cl.color) cl.color.multiply(tint);
-      if (typeof cl.roughness === 'number') cl.roughness = Math.max(0.76, cl.roughness);
-      if (typeof cl.metalness === 'number') cl.metalness = Math.min(0.26, cl.metalness);
+      const preservePbr = shouldPreserveAuthoredPBR(cl, isPlaceholder);
+      const excludeTint = isSkinTintExcludedMaterial(cl);
+      if (cl.color && !excludeTint) {
+        if (isPlaceholder || !isStandard) {
+          if (preservePbr && !isStandard) cl.color.lerp(tint, 0.35);
+          else cl.color.multiply(tint);
+        }
+      }
+      if (!preservePbr) {
+        if (typeof cl.roughness === 'number') cl.roughness = Math.max(0.76, cl.roughness);
+        if (typeof cl.metalness === 'number') cl.metalness = Math.min(0.26, cl.metalness);
+      }
       return cl;
     };
     o.material = Array.isArray(o.material) ? o.material.map(styleMat) : styleMat(o.material);
@@ -1717,7 +1731,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   const gltfTemplate = getCachedSoldierGltf(characterId);
   if (gltfTemplate) {
     const rigged = cloneNormalizedSoldier(gltfTemplate, 1.85);
-    applySkinToRiggedRoot(rigged.root, skinId, characterId);
+    applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
     attachSpecOpsGear(rigged, characterId);
     root.add(rigged.root);
 
@@ -2223,7 +2237,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   loadSoldierGltf(characterId).then((gltf) => {
     if (!gltf) return;
     const rigged = cloneNormalizedSoldier(gltf, 1.85);
-    applySkinToRiggedRoot(rigged.root, skinId, characterId);
+    applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
     attachSpecOpsGear(rigged, characterId);
     root.remove(pelvis);
     root.add(rigged.root);

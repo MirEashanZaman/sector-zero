@@ -58,6 +58,21 @@ export async function loadOptionalGltf(url) {
   return p;
 }
 
+export const SUPPORTED_GLB_FORMATS = Object.freeze({
+  activeDecoders: Object.freeze(['EXT_meshopt_compression', 'KHR_mesh_quantization', 'EXT_texture_webp']),
+  bundledOptionalDecoders: Object.freeze({
+    KHR_draco_mesh_compression: '/vendor/three/examples/jsm/libs/draco/gltf/',
+    KHR_texture_basisu: '/vendor/three/examples/jsm/libs/basis/',
+  }),
+  notes: 'Meshopt + WebP are wired by default. Draco and KTX2/Basis are bundled in Three.js 0.187.0 (/vendor/three/) with zero extra npm dependencies if needed by incoming V8.6 GLBs.',
+});
+
+const PLACEHOLDER_OPERATOR_MATS = new Set(['VanguardBodyMat', 'Vanguard_VisorMat', 'Ch03_Body']);
+const SKIN_TINT_EXCLUDE_RE = /(skin|face|head|eye|hair|teeth|glass|lens|visor|metal|steel|gun|weapon)/i;
+const WEAPON_CAMO_EXCLUDE_RE = /(glass|lens|optic|reticle|chrome|brass|laser|led)/i;
+const AUTHORED_GEAR_NODE_RE = /(vest|plate_carrier|helmet|backpack|pouch|radio|rig_gear|tactical_gear)/i;
+const AUTHORED_OPTIC_NODE_RE = /(optic|scope|holo|reddot|sight|foregrip|peq|laser)/i;
+
 function findMatchingClip(clips, patterns) {
   for (const pat of patterns) {
     const re = new RegExp(pat, 'i');
@@ -65,6 +80,116 @@ function findMatchingClip(clips, patterns) {
     if (found) return found;
   }
   return null;
+}
+
+export function hasNativeLocomotionClips(clips) {
+  if (!Array.isArray(clips) || clips.length === 0) return false;
+  const hasIdle = Boolean(findMatchingClip(clips, ['idle_gun_pointing', 'idle_gun', 'rifle_idle', 'idle', 'stand']));
+  const hasMove = Boolean(findMatchingClip(clips, ['run_shoot', 'run', 'sprint', 'walk', 'jog']));
+  return hasIdle && hasMove;
+}
+
+export function computeClipBoneCompatibility(scene, clips) {
+  if (!scene || !Array.isArray(clips) || clips.length === 0) {
+    return { matched: 0, total: 0, ratio: 0 };
+  }
+  const exactNames = new Set();
+  const cleanNames = new Set();
+  scene.traverse((o) => {
+    if (!o.name) return;
+    exactNames.add(o.name);
+    cleanNames.add(o.name.toLowerCase().replace(/^.*[:|]/, ''));
+  });
+  const targetBones = new Set();
+  for (const clip of clips) {
+    for (const tr of clip?.tracks || []) {
+      const nodeName = String(tr.name || '').split('.')[0];
+      if (nodeName) targetBones.add(nodeName);
+    }
+  }
+  if (targetBones.size === 0) return { matched: 0, total: 0, ratio: 0 };
+  let matched = 0;
+  for (const name of targetBones) {
+    const clean = name.toLowerCase().replace(/^.*[:|]/, '');
+    if (exactNames.has(name) || cleanNames.has(clean)) matched++;
+  }
+  return { matched, total: targetBones.size, ratio: matched / targetBones.size };
+}
+
+export function resolveOperatorAnimations(targetGltf, fallbackGltf = null, minOverlapRatio = 0.8) {
+  if (!targetGltf) return [];
+  const nativeClips = Array.isArray(targetGltf.animations) ? targetGltf.animations : [];
+  if (hasNativeLocomotionClips(nativeClips)) {
+    return nativeClips;
+  }
+  const fallbackClips = Array.isArray(fallbackGltf?.animations) ? fallbackGltf.animations : [];
+  if (fallbackClips.length > 0 && hasNativeLocomotionClips(fallbackClips)) {
+    const compat = computeClipBoneCompatibility(targetGltf.scene, fallbackClips);
+    if (compat.total > 0 && compat.ratio >= minOverlapRatio) {
+      return fallbackClips;
+    }
+  }
+  return nativeClips;
+}
+
+export function shouldPreserveAuthoredPBR(material, isPlaceholder = false) {
+  if (isPlaceholder || !material) return false;
+  return Boolean(material.roughnessMap || material.metalnessMap);
+}
+
+export function isSkinTintExcludedMaterial(material) {
+  return SKIN_TINT_EXCLUDE_RE.test(material?.name || '');
+}
+
+export function isWeaponCamoExcludedMaterial(material) {
+  return WEAPON_CAMO_EXCLUDE_RE.test(material?.name || '');
+}
+
+export function detectOperatorCapabilities(gltf) {
+  const extras = gltf?.asset?.extras?.sectorZero || gltf?.userData?.sectorZero || {};
+  let isPlaceholder = false;
+  let hasGearNode = false;
+  let hasPbrMap = false;
+  gltf?.scene?.traverse((o) => {
+    if (o.name && AUTHORED_GEAR_NODE_RE.test(o.name)) hasGearNode = true;
+    if (o.isMesh && o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m?.name && PLACEHOLDER_OPERATOR_MATS.has(m.name)) isPlaceholder = true;
+        if (m && (m.roughnessMap || m.metalnessMap)) hasPbrMap = true;
+      }
+    }
+  });
+  return {
+    isPlaceholder,
+    hasAuthoredGear: typeof extras.hasAuthoredGear === 'boolean' ? extras.hasAuthoredGear : !isPlaceholder && hasGearNode,
+    hasAuthoredPBR: typeof extras.hasAuthoredPBR === 'boolean' ? extras.hasAuthoredPBR : !isPlaceholder && hasPbrMap,
+  };
+}
+
+export function detectWeaponCapabilities(gltf, nodes = null) {
+  const extras = gltf?.asset?.extras?.sectorZero || gltf?.userData?.sectorZero || {};
+  let hasOpticNode = false;
+  let hasPbrMap = false;
+  gltf?.scene?.traverse((o) => {
+    if (o.name && AUTHORED_OPTIC_NODE_RE.test(o.name)) hasOpticNode = true;
+    if (o.isMesh && o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m && (m.normalMap || m.roughnessMap || m.metalnessMap)) hasPbrMap = true;
+      }
+    }
+  });
+  const hasAuthoredOptics =
+    typeof extras.hasAuthoredOptics === 'boolean' ? extras.hasAuthoredOptics : hasOpticNode || hasPbrMap;
+  const hasAuthoredPBR =
+    typeof extras.hasAuthoredPBR === 'boolean' ? extras.hasAuthoredPBR : hasPbrMap;
+  return {
+    isPlaceholder: !hasPbrMap && !hasOpticNode,
+    hasAuthoredOptics,
+    hasAuthoredPBR,
+    hasMuzzleNode: Boolean(nodes?.muzzle),
+  };
 }
 
 export function mapMocapClips(clips) {
@@ -133,6 +258,7 @@ export function createUpperBodyClip(clip) {
 }
 
 export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips = null) {
+  const capabilities = detectOperatorCapabilities(gltf);
   const root = skeletonUtilsMod ? skeletonUtilsMod.clone(gltf.scene) : gltf.scene.clone(true);
   root.traverse((o) => {
     if (o.isMesh) {
@@ -141,9 +267,13 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips 
       if (o.material) {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
-          if (typeof m.roughness === 'number') m.roughness = Math.max(0.74, m.roughness);
-          if (typeof m.metalness === 'number') m.metalness = Math.min(0.28, m.metalness);
-          if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 0.85;
+          if (shouldPreserveAuthoredPBR(m, capabilities.isPlaceholder)) {
+            if (typeof m.envMapIntensity === 'number' && m.envMapIntensity <= 0) m.envMapIntensity = 1.0;
+          } else {
+            if (typeof m.roughness === 'number') m.roughness = Math.max(0.74, m.roughness);
+            if (typeof m.metalness === 'number') m.metalness = Math.min(0.28, m.metalness);
+            if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 0.85;
+          }
         }
       }
     }
@@ -163,7 +293,7 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips 
   const rawClips =
     Array.isArray(fallbackClips) && fallbackClips.length > 0
       ? fallbackClips
-      : gltf.animations || [];
+      : resolveOperatorAnimations(gltf, gltfCache.get('/assets/models/soldier.glb') || null);
   const clipMap = mapMocapClips(rawClips);
   const actions = {};
   for (const [key, clip] of Object.entries(clipMap)) {
@@ -184,26 +314,21 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips 
     }
   }
   const bones = findRigBones(root);
-  return { root, mixer, actions, bones };
+  return { root, mixer, actions, bones, capabilities };
 }
 
 const FEMALE_CLASSES = new Set(['spectre', 'chrono']);
 
 export async function preloadSoldierTemplates(renderer = null) {
   if (assetQualityTier === 'ultra_low') return;
-  const male = await loadOptionalGltf('/assets/models/soldier.glb', renderer);
-  const female = await loadOptionalGltf('/assets/models/soldier_female.glb', renderer);
-  if (female && male && male.animations?.length) {
-    female.animations = male.animations;
-  }
+  await loadOptionalGltf('/assets/models/soldier.glb', renderer);
+  await loadOptionalGltf('/assets/models/soldier_female.glb', renderer);
 }
 
 export function getCachedSoldierGltf(characterId) {
   if (assetQualityTier === 'ultra_low') return null;
   if (FEMALE_CLASSES.has(characterId)) {
     const f = gltfCache.get('/assets/models/soldier_female.glb');
-    const m = gltfCache.get('/assets/models/soldier.glb');
-    if (f && m && m.animations?.length) f.animations = m.animations;
     if (f) return f;
   }
   return gltfCache.get('/assets/models/soldier.glb') || null;
@@ -214,10 +339,7 @@ export async function loadSoldierGltf(characterId, renderer = null) {
   const male = await loadOptionalGltf('/assets/models/soldier.glb', renderer);
   if (FEMALE_CLASSES.has(characterId)) {
     const female = await loadOptionalGltf('/assets/models/soldier_female.glb', renderer);
-    if (female) {
-      if (male && male.animations?.length) female.animations = male.animations;
-      return female;
-    }
+    if (female) return female;
   }
   return male;
 }
@@ -268,7 +390,8 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
   if (nodes.bolt) nodes.bolt.userData.baseZ = nodes.bolt.position.z;
   const mixer = new THREE.AnimationMixer(root);
   const clipMap = mapMocapClips(gltf.animations || []);
-  return { root, mixer, clips: clipMap, nodes };
+  const capabilities = detectWeaponCapabilities(gltf, nodes);
+  return { root, mixer, clips: clipMap, nodes, capabilities };
 }
 
 export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY = 1, maxAniso = 4) {

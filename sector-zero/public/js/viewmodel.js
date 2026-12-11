@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { createGunmetalPBR, createTacticalFabricPBR } from './pbr-materials.js';
-import { loadOptionalWeaponGltf } from './asset-pipeline.js';
+import {
+  loadOptionalWeaponGltf,
+  shouldPreserveAuthoredPBR,
+  isWeaponCamoExcludedMaterial,
+} from './asset-pipeline.js';
 import { OPERATOR_SKINS, WEAPON_CAMOS } from '/shared/cosmetics.js';
 
 function makeMuzzleFlashTexture() {
@@ -331,9 +335,17 @@ export function createViewmodelRig(camera) {
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m || m === opticGlassMat || m === redDotMat || m === darkLensMat || m === gloveMat) continue;
+        const preservePbr = shouldPreserveAuthoredPBR(m, false);
+        if (isDefault && preservePbr) {
+          if (typeof m.envMapIntensity === 'number' && m.envMapIntensity <= 0) m.envMapIntensity = 1.0;
+          continue;
+        }
+        if (!isDefault && isWeaponCamoExcludedMaterial(m)) continue;
         if (!isDefault && m.color) m.color.set(camo.primary);
-        if (typeof m.metalness === 'number') m.metalness = isDefault ? Math.max(0.55, m.metalness) : camo.metalness;
-        if (typeof m.roughness === 'number') m.roughness = isDefault ? Math.min(0.42, Math.max(0.22, m.roughness)) : camo.roughness;
+        if (!preservePbr) {
+          if (typeof m.metalness === 'number') m.metalness = isDefault ? Math.max(0.55, m.metalness) : camo.metalness;
+          if (typeof m.roughness === 'number') m.roughness = isDefault ? Math.min(0.42, Math.max(0.22, m.roughness)) : camo.roughness;
+        }
         if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 1.25;
       }
     });
@@ -359,6 +371,19 @@ export function createViewmodelRig(camera) {
       m.add(loaded.root);
       loadedWeaponRoots.push(loaded.root);
       weaponMixers.set(k, loaded);
+      if (k === activeWeapon) {
+        if (loaded.capabilities?.hasAuthoredOptics) {
+          tacticalKit.visible = false;
+        }
+        if (loaded.nodes?.muzzle) {
+          loaded.root.updateMatrixWorld(true);
+          const mPos = new THREE.Vector3();
+          loaded.nodes.muzzle.getWorldPosition(mPos);
+          pivot.worldToLocal(mPos);
+          flashSprite.position.copy(mPos);
+          muzzleLight.position.copy(mPos);
+        }
+      }
     });
   }
 
@@ -477,7 +502,8 @@ export function createViewmodelRig(camera) {
       const gripX = id === 'pistol' ? -0.008 : -0.014;
       const gripY = id === 'pistol' ? -0.052 : -0.024;
       leftGlove.position.set(gripX, gripY, gripZ);
-      const showKit = id !== 'pistol' && id !== 'plasma';
+      const activeLoaded = weaponMixers.get(id);
+      const showKit = id !== 'pistol' && id !== 'plasma' && !activeLoaded?.capabilities?.hasAuthoredOptics;
       tacticalKit.visible = showKit;
       if (showKit) {
         const kitZ = id === 'smg' ? 0.06 : id === 'rail' || id === 'lmg' ? -0.04 : 0;
@@ -486,19 +512,31 @@ export function createViewmodelRig(camera) {
         peqLens.visible = id !== 'shotgun';
         foregrip.position.z = gripZ;
       }
-      flashSprite.position.z =
-        id === 'rail'
-          ? -0.88
-          : id === 'scar' || id === 'lmg'
-            ? -0.82
-            : id === 'plasma' || id === 'shotgun'
-              ? -0.66
-              : id === 'smg'
-                ? -0.56
-                : id === 'pistol'
-                  ? -0.34
-                  : -0.76;
-      muzzleLight.position.z = flashSprite.position.z;
+      if (activeLoaded?.nodes?.muzzle) {
+        activeLoaded.root.updateMatrixWorld(true);
+        const mPos = new THREE.Vector3();
+        activeLoaded.nodes.muzzle.getWorldPosition(mPos);
+        pivot.worldToLocal(mPos);
+        flashSprite.position.copy(mPos);
+        muzzleLight.position.copy(mPos);
+      } else {
+        flashSprite.position.set(
+          0,
+          0.026,
+          id === 'rail'
+            ? -0.88
+            : id === 'scar' || id === 'lmg'
+              ? -0.82
+              : id === 'plasma' || id === 'shotgun'
+                ? -0.66
+                : id === 'smg'
+                  ? -0.56
+                  : id === 'pistol'
+                    ? -0.34
+                    : -0.76
+        );
+        muzzleLight.position.set(0, 0.04, flashSprite.position.z);
+      }
     },
     triggerInspect() {
       inspectTimer = 1.55;
