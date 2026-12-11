@@ -192,6 +192,8 @@ function resizePostFx() {
 }
 
 function renderFrame() {
+  renderer.info.autoReset = false;
+  renderer.info.reset();
   if (settings.bloomEnabled || gtaoDesired) {
     ensurePostFx();
     if (composer) {
