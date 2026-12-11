@@ -1,5 +1,11 @@
 node_modules/
-.agents/skills/
+.agents/skills/*
+!.agents/skills/threejs-game-development/
+!.agents/skills/threejs-game-development/**
+!.agents/skills/game-performance-profiler/
+!.agents/skills/game-performance-profiler/**
+!.agents/skills/multiplayer-networking-qa/
+!.agents/skills/multiplayer-networking-qa/**
 skills-lock.json
 sector-zero/data/
 
