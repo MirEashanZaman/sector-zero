@@ -809,6 +809,9 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       mapRoot.add(iLight);
     }
 
+    const noShadowProps = new Set(['shrub', 'ammo_box', 'chair', 'ceiling_lamp', 'bench', 'barrel']);
+    const smallCullProps = new Set(['ammo_box', 'chair', 'desk', 'ceiling_lamp', 'bench', 'barrel']);
+    const proxyMat = new THREE.MeshStandardMaterial({ color: 0x4c4e4a, roughness: 0.88, metalness: 0.12 });
     const grouped = new Map();
     for (const p of propPlacements) {
       if (!grouped.has(p.name)) grouped.set(p.name, []);
@@ -820,12 +823,36 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         if (disposed) return;
         loadOptionalPropGltf(propName, list[0].size, renderer).then((template) => {
           if (!template || disposed) return;
+          const allowShadow = !noShadowProps.has(propName);
+          template.traverse((o) => {
+            if (o.isMesh) {
+              o.castShadow = allowShadow;
+              o.receiveShadow = true;
+            }
+          });
+          const isSmall = smallCullProps.has(propName);
+          const farDist = isSmall ? 34 : 52;
+          const b = new THREE.Box3().setFromObject(template);
+          const bSize = b.getSize(new THREE.Vector3());
+          const bCenter = b.getCenter(new THREE.Vector3());
+          const proxyGeom = isSmall ? null : new THREE.BoxGeometry(Math.max(0.3, bSize.x), Math.max(0.3, bSize.y), Math.max(0.3, bSize.z));
           for (let i = 0; i < list.length; i++) {
             const p = list[i];
-            const inst = i === 0 ? template : template.clone(true);
-            inst.position.set(p.x, p.y || 0, p.z);
-            inst.rotation.y = p.ry;
-            propGroup.add(inst);
+            const lod = new THREE.LOD();
+            const nearObj = i === 0 ? template : template.clone(true);
+            lod.addLevel(nearObj, 0);
+            if (proxyGeom) {
+              const farMesh = new THREE.Mesh(proxyGeom, proxyMat);
+              farMesh.position.copy(bCenter);
+              farMesh.castShadow = false;
+              farMesh.receiveShadow = true;
+              lod.addLevel(farMesh, farDist);
+            } else {
+              lod.addLevel(new THREE.Object3D(), farDist);
+            }
+            lod.position.set(p.x, p.y || 0, p.z);
+            lod.rotation.y = p.ry;
+            propGroup.add(lod);
           }
           loadedPropNames.add(propName);
         });
@@ -860,28 +887,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     }
     bldgInst.instanceMatrix.needsUpdate = true;
     mapRoot.add(bldgInst);
-
-    windFoliageGroup = new THREE.Group();
-    const shrubGeom = new THREE.DodecahedronGeometry(0.65, 0);
-    const shrubMat = new THREE.MeshStandardMaterial({ color: 0x354830, roughness: 0.92, metalness: 0.02 });
-    const shrubCount = 28;
-    const shrubInst = new THREE.InstancedMesh(shrubGeom, shrubMat, shrubCount);
-    shrubInst.castShadow = false;
-    shrubInst.receiveShadow = true;
-    const sd = new THREE.Object3D();
-    for (let i = 0; i < shrubCount; i++) {
-      const ang = (i / shrubCount) * Math.PI * 2 + 0.25;
-      const dist = arenaHalf - 1.6 - (i % 3) * 0.5;
-      const s = 0.75 + (i % 4) * 0.22;
-      sd.position.set(Math.cos(ang) * dist, s * 0.35, Math.sin(ang) * dist);
-      sd.rotation.set(0, i * 1.1, 0);
-      sd.scale.set(s * 1.25, s * 0.8, s * 1.15);
-      sd.updateMatrix();
-      shrubInst.setMatrixAt(i, sd.matrix);
-    }
-    shrubInst.instanceMatrix.needsUpdate = true;
-    windFoliageGroup.add(shrubInst);
-    mapRoot.add(windFoliageGroup);
 
     if (tod === 'dusk' || tod === 'night_ops') {
       const puddleMat = new THREE.MeshPhysicalMaterial({
