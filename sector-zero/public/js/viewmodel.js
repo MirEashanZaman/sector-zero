@@ -376,6 +376,7 @@ export function createViewmodelRig(camera) {
           tacticalKit.visible = false;
         }
         if (loaded.nodes?.muzzle) {
+          pivot.updateMatrixWorld(true);
           loaded.root.updateMatrixWorld(true);
           const mPos = new THREE.Vector3();
           loaded.nodes.muzzle.getWorldPosition(mPos);
@@ -513,6 +514,7 @@ export function createViewmodelRig(camera) {
         foregrip.position.z = gripZ;
       }
       if (activeLoaded?.nodes?.muzzle) {
+        pivot.updateMatrixWorld(true);
         activeLoaded.root.updateMatrixWorld(true);
         const mPos = new THREE.Vector3();
         activeLoaded.nodes.muzzle.getWorldPosition(mPos);

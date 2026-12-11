@@ -68,7 +68,7 @@ export const SUPPORTED_GLB_FORMATS = Object.freeze({
 });
 
 const PLACEHOLDER_OPERATOR_MATS = new Set(['VanguardBodyMat', 'Vanguard_VisorMat', 'Ch03_Body']);
-const SKIN_TINT_EXCLUDE_RE = /(skin|face|head|eye|hair|teeth|glass|lens|visor|metal|steel|gun|weapon)/i;
+const SKIN_TINT_EXCLUDE_RE = /(skin|face|eye|hair|teeth|glass|lens|visor|metal|steel|gun|weapon)/i;
 const WEAPON_CAMO_EXCLUDE_RE = /(glass|lens|optic|reticle|chrome|brass|laser|led)/i;
 const AUTHORED_GEAR_NODE_RE = /(vest|plate_carrier|helmet|backpack|pouch|radio|rig_gear|tactical_gear)/i;
 const AUTHORED_OPTIC_NODE_RE = /(optic|scope|holo|reddot|sight|foregrip|peq|laser)/i;
@@ -89,16 +89,19 @@ export function hasNativeLocomotionClips(clips) {
   return hasIdle && hasMove;
 }
 
+/**
+ * Checks whether animation clip track targets bind to exact THREE.Bone names in `scene`.
+ * Note: This validates exact AnimationMixer bone-name binding only; it does NOT verify
+ * bone hierarchy, rest-pose alignment, or bind matrices (those require visual QA on real GLBs).
+ */
 export function computeClipBoneCompatibility(scene, clips) {
   if (!scene || !Array.isArray(clips) || clips.length === 0) {
     return { matched: 0, total: 0, ratio: 0 };
   }
-  const exactNames = new Set();
-  const cleanNames = new Set();
+  const exactBoneNames = new Set();
   scene.traverse((o) => {
-    if (!o.name) return;
-    exactNames.add(o.name);
-    cleanNames.add(o.name.toLowerCase().replace(/^.*[:|]/, ''));
+    if (!o.isBone || !o.name) return;
+    exactBoneNames.add(o.name);
   });
   const targetBones = new Set();
   for (const clip of clips) {
@@ -110,8 +113,7 @@ export function computeClipBoneCompatibility(scene, clips) {
   if (targetBones.size === 0) return { matched: 0, total: 0, ratio: 0 };
   let matched = 0;
   for (const name of targetBones) {
-    const clean = name.toLowerCase().replace(/^.*[:|]/, '');
-    if (exactNames.has(name) || cleanNames.has(clean)) matched++;
+    if (exactBoneNames.has(name)) matched++;
   }
   return { matched, total: targetBones.size, ratio: matched / targetBones.size };
 }
@@ -181,7 +183,7 @@ export function detectWeaponCapabilities(gltf, nodes = null) {
     }
   });
   const hasAuthoredOptics =
-    typeof extras.hasAuthoredOptics === 'boolean' ? extras.hasAuthoredOptics : hasOpticNode || hasPbrMap;
+    typeof extras.hasAuthoredOptics === 'boolean' ? extras.hasAuthoredOptics : hasOpticNode;
   const hasAuthoredPBR =
     typeof extras.hasAuthoredPBR === 'boolean' ? extras.hasAuthoredPBR : hasPbrMap;
   return {
@@ -289,6 +291,9 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips 
   const boxAfter = new THREE.Box3().setFromObject(root);
   root.position.y -= boxAfter.min.y;
 
+  // Fallback clip resolution expects `/assets/models/soldier.glb` to be preloaded first
+  // (guaranteed by preloadSoldierTemplates() and loadSoldierGltf()); callers needing an
+  // explicit fallback template outside that flow should pass `fallbackClips`.
   const mixer = new THREE.AnimationMixer(root);
   const rawClips =
     Array.isArray(fallbackClips) && fallbackClips.length > 0
@@ -388,6 +393,9 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
   });
   if (nodes.mag) nodes.mag.userData.baseY = nodes.mag.position.y;
   if (nodes.bolt) nodes.bolt.userData.baseZ = nodes.bolt.position.z;
+  // Fallback clip resolution expects `/assets/models/soldier.glb` to be preloaded first
+  // (guaranteed by preloadSoldierTemplates() and loadSoldierGltf()); callers needing an
+  // explicit fallback template outside that flow should pass `fallbackClips`.
   const mixer = new THREE.AnimationMixer(root);
   const clipMap = mapMocapClips(gltf.animations || []);
   const capabilities = detectWeaponCapabilities(gltf, nodes);
