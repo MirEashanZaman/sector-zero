@@ -58,7 +58,9 @@ assert.equal(QUALITY_BUDGETS.medium.bloom, false);
 
 assert.equal(QUALITY_BUDGETS.high.shadows, true);
 assert.equal(QUALITY_BUDGETS.high.shadowMapSize, 2048);
-assert.equal(QUALITY_BUDGETS.high.gtao, true);
+assert.equal(QUALITY_BUDGETS.high.gtao, false);
+assert.equal(QUALITY_BUDGETS.ultra.gtao, true);
+assert.equal(QUALITY_BUDGETS.cinematic.gtao, true);
 assert.equal(QUALITY_BUDGETS.high.bloom, true);
 assert.equal(QUALITY_BUDGETS.high.vfxScale, 1.0);
 assert.ok(QUALITY_BUDGETS.low.cameraFar < QUALITY_BUDGETS.medium.cameraFar);
