@@ -40,6 +40,7 @@ import { OPERATOR_SKINS, WEAPON_CAMOS, resolveCosmetic } from '../shared/cosmeti
 import { getBotDifficulty, normalizeBotDifficulty } from '../shared/bot-difficulty.js';
 import { decodeMovePacket, encodeReconcilePacket } from '../shared/net-protocol.js';
 import { ProfileStore } from './profiles.js';
+import { PlayerHistoryBuffer, getRewoundPosition } from './player-history.js';
 
 const profileStore = new ProfileStore({
   databaseUrl: process.env.DATABASE_URL || '',
@@ -618,7 +619,7 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     streak: 0,
     grounded: true,
     crouching: false,
-    history: [],
+    history: new PlayerHistoryBuffer(),
 
     ai: isBot
       ? {
@@ -671,7 +672,7 @@ function respawnPlayer(p) {
   };
   refillPlayerAmmo(p);
   p.respawnAt = 0;
-  p.history = [];
+  p.history.clear();
   if (p.ws && p.ws.readyState === 1) {
     send(p.ws, {
       type: 'respawn',
@@ -724,24 +725,6 @@ function broadcast(obj, excludeId = null, roomCode = null) {
       p.ws.send(msg);
     }
   }
-}
-
-function getRewoundPosition(target, rewindTime) {
-  const hist = target.history;
-  if (!hist.length) return { x: target.x, y: target.y, z: target.z };
-  if (rewindTime <= hist[0].t) return hist[0];
-  for (let i = hist.length - 1; i >= 1; i--) {
-    if (hist[i - 1].t <= rewindTime && rewindTime <= hist[i].t) {
-      const span = Math.max(1, hist[i].t - hist[i - 1].t);
-      const a = (rewindTime - hist[i - 1].t) / span;
-      return {
-        x: hist[i - 1].x + (hist[i].x - hist[i - 1].x) * a,
-        y: hist[i - 1].y + (hist[i].y - hist[i - 1].y) * a,
-        z: hist[i - 1].z + (hist[i].z - hist[i - 1].z) * a,
-      };
-    }
-  }
-  return { x: target.x, y: target.y, z: target.z };
 }
 
 function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockbackVec = null) {
@@ -833,8 +816,8 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
   if (killed) {
     if (victim.ws && !victim.isBot) {
       const trail =
-        attacker && Array.isArray(attacker.history)
-          ? attacker.history.slice(-16).map((h) => ({
+        attacker && attacker.history && typeof attacker.history.getRecent === 'function'
+          ? attacker.history.getRecent(16).map((h) => ({
               t: h.t,
               x: +h.x.toFixed(2),
               y: +h.y.toFixed(2),
@@ -1741,10 +1724,7 @@ const tickTimer = setInterval(() => {
       }
     }
 
-    p.history.push({ t: now, x: p.x, y: p.y, z: p.z, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), crouching: !!p.crouching });
-    while (p.history.length > 0 && now - p.history[0].t > 1200) {
-      p.history.shift();
-    }
+    p.history.push(now, p.x, p.y, p.z, +p.yaw.toFixed(3), +p.pitch.toFixed(3), !!p.crouching);
 
     for (const pk of pickups) {
       if (!pk.active) continue;
