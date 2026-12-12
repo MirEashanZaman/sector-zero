@@ -34,8 +34,10 @@ const weaponDir = path.join(PUBLIC_DIR, 'assets', 'models', 'weapons');
 for (const wid of ['pulse', 'scar', 'smg', 'shotgun', 'lmg', 'rail', 'plasma', 'pistol']) {
   const wp = path.join(weaponDir, `${wid}.glb`);
   assert.ok(fs.existsSync(wp), `Missing weapon GLB: ${wid}.glb`);
-  const head = fs.readFileSync(wp).subarray(0, 4096).toString('utf8');
-  assert.ok(head.includes('EXT_meshopt_compression'), `${wid}.glb must be Meshopt-compressed`);
+  const buf = fs.readFileSync(wp);
+  const jsonLen = buf.readUInt32LE(12);
+  const glbJson = buf.subarray(20, 20 + jsonLen).toString('utf8');
+  assert.ok(glbJson.includes('EXT_meshopt_compression'), `${wid}.glb must be Meshopt-compressed`);
 }
 
 const publicBytes = sumBytes(PUBLIC_DIR);
