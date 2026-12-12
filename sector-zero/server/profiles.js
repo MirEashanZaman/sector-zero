@@ -104,31 +104,128 @@ function ensureWeeklyState(rec) {
 }
 
 export class ProfileStore {
-  constructor() {
+  constructor({ dataDir = DATA_DIR, logger = console, fsApi = fs } = {}) {
+    this.dataDir = path.resolve(dataDir);
+    this.profilesPath = path.join(this.dataDir, 'profiles.json');
+    this.profilesBak = path.join(this.dataDir, 'profiles.json.bak');
+    this.logger = logger || console;
+    this.fs = fsApi || fs;
     this.profiles = new Map();
     this.reports = [];
+    this.lastSaveOk = true;
+    this.lastSaveError = null;
+    this.loadedFromBackup = false;
+    this.startupReadFailed = false;
+    this._primaryKnownValid = false;
+    this._saving = false;
+    this._pendingSave = false;
+    this._writeSeq = 0;
     this._load();
   }
 
+  getStorageHealth() {
+    return {
+      dataDir: this.dataDir,
+      lastSaveOk: this.lastSaveOk,
+      lastSaveError: this.lastSaveError,
+      loadedFromBackup: this.loadedFromBackup,
+      startupReadFailed: this.startupReadFailed,
+      primaryKnownValid: this._primaryKnownValid,
+      profileCount: this.profiles.size,
+    };
+  }
+
   _load() {
-    for (const p of [PROFILES_PATH, PROFILES_BAK]) {
+    const f = this.fs;
+    const candidates = [
+      { file: this.profilesPath, isBackup: false },
+      { file: this.profilesBak, isBackup: true },
+    ];
+    let anyExisted = false;
+    let hadReadError = false;
+    for (const { file, isBackup } of candidates) {
+      let exists = false;
       try {
-        if (!fs.existsSync(p)) continue;
-        const raw = fs.readFileSync(p, 'utf8');
+        exists = f.existsSync(file);
+      } catch (err) {
+        hadReadError = true;
+        this.logger.error(
+          `[profiles] Failed to stat ${path.basename(file)}: ${err?.code || err?.message || 'unknown error'}`
+        );
+        continue;
+      }
+      if (!exists) continue;
+      anyExisted = true;
+      try {
+        const raw = f.readFileSync(file, 'utf8');
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.version === SCHEMA_VERSION && parsed.profiles) {
+        if (parsed && parsed.version === SCHEMA_VERSION && parsed.profiles && typeof parsed.profiles === 'object') {
           for (const [k, v] of Object.entries(parsed.profiles)) {
             this.profiles.set(k, v);
           }
+          if (isBackup) {
+            this.loadedFromBackup = true;
+            this._primaryKnownValid = false;
+            this.logger.warn(
+              `[profiles] Recovered ${this.profiles.size} profile(s) from backup (${path.basename(file)})`
+            );
+          } else {
+            this._primaryKnownValid = true;
+          }
           return;
         }
-      } catch {}
+        hadReadError = true;
+        this.logger.error(`[profiles] Invalid schema in ${path.basename(file)}; skipping`);
+      } catch (err) {
+        hadReadError = true;
+        this.logger.error(
+          `[profiles] Failed to read/parse ${path.basename(file)}: ${err?.code || err?.message || 'unknown error'}`
+        );
+      }
+    }
+    if ((anyExisted || hadReadError) && this.profiles.size === 0) {
+      this.startupReadFailed = true;
+      this.lastSaveOk = false;
+      this.lastSaveError = {
+        code: 'STARTUP_READ_FAILED',
+        message: 'Existing profile data could not be read; writes blocked to prevent overwriting data',
+        at: Date.now(),
+      };
+      this.logger.error(
+        '[profiles] Existing profile storage unreadable at startup; blocking destructive writes until resolved'
+      );
     }
   }
 
   _save() {
+    if (this.startupReadFailed) {
+      this.lastSaveOk = false;
+      this.logger.error('[profiles] Refusing to persist because startup read failed; existing data preserved');
+      return { ok: false, error: 'STARTUP_READ_FAILED' };
+    }
+    if (this._saving) {
+      this._pendingSave = true;
+      return { ok: this.lastSaveOk, queued: true, error: this.lastSaveError?.code || null };
+    }
+    this._saving = true;
+    let lastResult = { ok: true, error: null };
     try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+      do {
+        this._pendingSave = false;
+        lastResult = this._writeOnce();
+      } while (this._pendingSave);
+    } finally {
+      this._saving = false;
+    }
+    return lastResult;
+  }
+
+  _writeOnce() {
+    const f = this.fs;
+    const tmp = `${this.profilesPath}.${process.pid}.${++this._writeSeq}.tmp`;
+    let fd = null;
+    try {
+      f.mkdirSync(this.dataDir, { recursive: true });
       const payload = JSON.stringify(
         {
           version: SCHEMA_VERSION,
@@ -137,15 +234,47 @@ export class ProfileStore {
         null,
         2
       );
-      const tmp = `${PROFILES_PATH}.tmp`;
-      fs.writeFileSync(tmp, payload, 'utf8');
-      if (fs.existsSync(PROFILES_PATH)) {
-        try {
-          fs.copyFileSync(PROFILES_PATH, PROFILES_BAK);
-        } catch {}
+      fd = f.openSync(tmp, 'w', 0o600);
+      f.writeFileSync(fd, payload, 'utf8');
+      try {
+        f.fsyncSync(fd);
+      } catch {
+        // Some virtual/network filesystems do not support fsync; atomic rename still proceeds.
       }
-      fs.renameSync(tmp, PROFILES_PATH);
-    } catch {}
+      f.closeSync(fd);
+      fd = null;
+
+      // Only rotate primary -> backup if the current primary is known-valid.
+      // Never overwrite a valid .bak with a corrupt primary after backup recovery.
+      if (this._primaryKnownValid && f.existsSync(this.profilesPath)) {
+        try {
+          f.copyFileSync(this.profilesPath, this.profilesBak);
+        } catch (bakErr) {
+          this.logger.warn(
+            `[profiles] Backup copy failed (${path.basename(this.profilesBak)}): ${bakErr?.code || bakErr?.message || 'unknown error'}`
+          );
+        }
+      }
+
+      f.renameSync(tmp, this.profilesPath);
+      this._primaryKnownValid = true;
+      this.lastSaveOk = true;
+      this.lastSaveError = null;
+      return { ok: true, error: null };
+    } catch (err) {
+      if (fd !== null) {
+        try { f.closeSync(fd); } catch {}
+      }
+      try {
+        if (f.existsSync(tmp)) f.unlinkSync(tmp);
+      } catch {}
+      const code = err?.code || 'WRITE_FAILED';
+      const message = err?.message || 'Unknown filesystem error';
+      this.lastSaveOk = false;
+      this.lastSaveError = { code, message, at: Date.now() };
+      this.logger.error(`[profiles] Persist failed (${code}): ${message}`);
+      return { ok: false, error: code };
+    }
   }
 
   _publicView(rec) {
@@ -201,8 +330,13 @@ export class ProfileStore {
         createdAt: Date.now(),
       };
       this.profiles.set(key, rec);
-      this._save();
-      return { ok: true, profile: this._publicView(rec) };
+      const saveRes = this._save();
+      return {
+        ok: true,
+        persisted: saveRes.ok,
+        ...(saveRes.ok ? {} : { storageError: saveRes.error }),
+        profile: this._publicView(rec),
+      };
     }
     if (rec.pinHash) {
       if (!pin || !safeEqualHex(hashPin(pin, rec.salt), rec.pinHash)) {
@@ -307,7 +441,13 @@ export class ProfileStore {
     const clean = sanitizeHudLayout(hudLayout);
     if (!clean) return { ok: false, status: 400, profile: null };
     rec.hudLayout = clean;
-    this._save();
-    return { ok: true, status: 200, profile: this._publicView(rec) };
+    const saveRes = this._save();
+    return {
+      ok: saveRes.ok,
+      persisted: saveRes.ok,
+      status: saveRes.ok ? 200 : 500,
+      profile: this._publicView(rec),
+      ...(saveRes.ok ? {} : { error: `Failed to persist HUD layout (${saveRes.error})` }),
+    };
   }
 }
