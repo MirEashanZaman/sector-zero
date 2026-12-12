@@ -141,14 +141,19 @@ console.log(
 );
 
 console.log('\n=== 2. Real On-Disk Weapon GLB Verification (All 8 Weapons) ===');
-for (const wid of ['pulse', 'scar', 'smg', 'shotgun', 'lmg', 'rail', 'plasma', 'pistol']) {
+const pulseReal = loadRealGlbSceneProxy(path.join(ASSETS, 'models', 'weapons', 'pulse.glb'));
+const pulseCaps = detectWeaponCapabilities(pulseReal, { muzzle: null });
+assert.equal(pulseCaps.isPlaceholder, false, 'pulse.glb (V8.6 Phase B AR-15 pilot) must classify as bespoke weapon');
+assert.equal(pulseCaps.hasAuthoredOptics, true, 'pulse.glb (ACOG optic) must suppress procedural tacticalKit');
+assert.equal(pulseCaps.hasAuthoredPBR, true, 'pulse.glb must preserve authored PBR textures');
+for (const wid of ['scar', 'smg', 'shotgun', 'lmg', 'rail', 'plasma', 'pistol']) {
   const realWeapon = loadRealGlbSceneProxy(path.join(ASSETS, 'models', 'weapons', `${wid}.glb`));
   const caps = detectWeaponCapabilities(realWeapon, { muzzle: null });
   assert.equal(caps.isPlaceholder, true, `${wid}.glb should currently classify as placeholder`);
   assert.equal(caps.hasAuthoredOptics, false, `${wid}.glb should retain procedural tacticalKit`);
   assert.equal(caps.hasAuthoredPBR, false, `${wid}.glb has no PBR normal/roughness maps`);
 }
-console.log('  PASS: All 8 real Quaternius weapon GLBs classify as placeholders (procedural tacticalKit preserved)');
+console.log('  PASS: pulse.glb verified as bespoke PBR+ACOG pilot; remaining 7 Quaternius weapons preserved as placeholders');
 
 console.log('\n=== 3. Exact Bone Matching, Prefix-Mismatch & Non-Bone Rejection ===');
 const mixamoBones = ['mixamorig:Hips', 'mixamorig:Spine', 'mixamorig:Head', 'mixamorig:LeftArm', 'mixamorig:RightArm'];
