@@ -2,13 +2,17 @@ services:
   - type: web
     name: sector-zero
     runtime: node
-    plan: free
+    plan: starter
     rootDir: sector-zero
     branch: main
     autoDeployTrigger: commit
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /
+    disk:
+      name: sector-zero-data
+      mountPath: /opt/render/project/src/sector-zero/data
+      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
