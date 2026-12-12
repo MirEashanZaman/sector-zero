@@ -1149,6 +1149,7 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   let effDz = dz;
   const arenaHitPre = raycastArena(origin[0], origin[1], origin[2], dx, dy, dz, weapon.range);
   const estDist = arenaHitPre ? arenaHitPre.distance : weapon.range;
+  let ballisticAdjusted = false;
   if (weapon.ballisticSpeed && estDist > 25) {
     const flightT = estDist / weapon.ballisticSpeed;
     const dropY = 0.5 * (weapon.ballisticGravity || 9.8) * flightT * flightT;
@@ -1157,9 +1158,12 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     effDx /= nLen;
     effDy /= nLen;
     effDz /= nLen;
+    ballisticAdjusted = true;
   }
 
-  const arenaHit = raycastArena(origin[0], origin[1], origin[2], effDx, effDy, effDz, weapon.range);
+  const arenaHit = ballisticAdjusted
+    ? raycastArena(origin[0], origin[1], origin[2], effDx, effDy, effDz, weapon.range)
+    : arenaHitPre;
   const maxDist = arenaHit ? arenaHit.distance : weapon.range;
   const destHit = raycastDestructible(origin[0], origin[1], origin[2], effDx, effDy, effDz, maxDist, roomDest.broken);
   if (destHit) {
@@ -1312,6 +1316,8 @@ function explodeProjectile(proj, hitPos, directVictimId = null) {
   });
 }
 
+const BOT_TARGET_SCAN_MS = 150;
+
 function updateBot(bot, dt, now) {
   const ai = bot.ai;
   const diffCfg = getBotDifficulty(matchState.botDifficulty);
@@ -1320,32 +1326,61 @@ function updateBot(bot, dt, now) {
   let bestDist = Infinity;
   let hasLOS = false;
 
-  for (const other of players.values()) {
-    if (other.id === bot.id || !other.alive || other.paused || !isSameRoom(bot, other) || isSameTeam(bot, other)) continue;
-    if (isBlockedBySmoke(bot.x, bot.z, other.x, other.z)) continue;
-    const dx = other.x - bot.x;
-    const dy = other.y + 1.2 - (bot.y + PLAYER_EYE_HEIGHT);
-    const dz = other.z - bot.z;
-    const dist = Math.hypot(dx, dy, dz);
-    if (dist < bestDist) {
-      const wall = raycastArena(
-        bot.x,
-        bot.y + PLAYER_EYE_HEIGHT,
-        bot.z,
-        dx / dist,
-        dy / dist,
-        dz / dist,
-        dist - 0.5
-      );
-      if (!wall) {
-        bestDist = dist;
-        bestTarget = other;
-        hasLOS = true;
-      } else if (!hasLOS && dist < bestDist) {
-        bestDist = dist;
-        bestTarget = other;
+  // Validate cached target between scheduled 6.7 Hz LOS scans
+  let cachedValid = false;
+  if (ai.cachedTargetId != null) {
+    const prev = players.get(ai.cachedTargetId);
+    if (prev && prev.alive && !prev.paused && isSameRoom(bot, prev) && !isSameTeam(bot, prev)) {
+      bestTarget = prev;
+      hasLOS = !!ai.cachedHasLOS;
+      bestDist = Math.hypot(prev.x - bot.x, prev.y + 1.2 - (bot.y + PLAYER_EYE_HEIGHT), prev.z - bot.z);
+      cachedValid = true;
+    } else {
+      ai.cachedTargetId = null;
+      ai.cachedHasLOS = false;
+    }
+  }
+
+  if (ai.nextTargetScanAt === undefined) {
+    // Stagger initial scan across 3 ticks (0ms, 50ms, 100ms) so bots don't spike on the same tick
+    const idHash = Math.abs(parseInt(String(bot.id).replace(/\D/g, ''), 10) || 0) % 3;
+    ai.nextTargetScanAt = now + idHash * 50;
+  }
+
+  if (now >= ai.nextTargetScanAt || (!cachedValid && ai.targetId != null)) {
+    bestTarget = null;
+    bestDist = Infinity;
+    hasLOS = false;
+    for (const other of players.values()) {
+      if (other.id === bot.id || !other.alive || other.paused || !isSameRoom(bot, other) || isSameTeam(bot, other)) continue;
+      if (isBlockedBySmoke(bot.x, bot.z, other.x, other.z)) continue;
+      const dx = other.x - bot.x;
+      const dy = other.y + 1.2 - (bot.y + PLAYER_EYE_HEIGHT);
+      const dz = other.z - bot.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < bestDist) {
+        const wall = raycastArena(
+          bot.x,
+          bot.y + PLAYER_EYE_HEIGHT,
+          bot.z,
+          dx / dist,
+          dy / dist,
+          dz / dist,
+          dist - 0.5
+        );
+        if (!wall) {
+          bestDist = dist;
+          bestTarget = other;
+          hasLOS = true;
+        } else if (!hasLOS && dist < bestDist) {
+          bestDist = dist;
+          bestTarget = other;
+        }
       }
     }
+    ai.cachedTargetId = bestTarget ? bestTarget.id : null;
+    ai.cachedHasLOS = hasLOS;
+    ai.nextTargetScanAt = now + BOT_TARGET_SCAN_MS;
   }
 
   if (bestTarget && hasLOS) {
@@ -1641,6 +1676,10 @@ const tickTimer = setInterval(() => {
       humanCount += 1;
       if (!p.paused) activeHumans += 1;
     }
+  }
+  // Idle server: zero connected humans -> skip simulation & bot AI to preserve CPU on free tier
+  if (humanCount === 0) {
+    return;
   }
   if (humanCount > 0 && activeHumans === 0) {
     const dtMs = dt * 1000;
@@ -2056,125 +2095,185 @@ const tickTimer = setInterval(() => {
   }
 
   const allPlayers = [...players.values()];
-  for (const recipient of allPlayers) {
-    if (!recipient.ws || recipient.ws.readyState !== 1) continue;
+  const humanRecipients = [];
+  for (let i = 0; i < allPlayers.length; i++) {
+    const r = allPlayers[i];
+    if (r.ws && r.ws.readyState === 1) humanRecipients.push(r);
+  }
+  if (humanRecipients.length === 0) return;
+
+  // Phase 3: Precompute shared per-tick snapshots & UAV lookups once instead of per recipient
+  const sndSnapshot = {
+    round: sndState.round,
+    banner: sndState.banner,
+    bomb: {
+      state: sndState.bomb.state,
+      siteId: sndState.bomb.siteId,
+      x: +sndState.bomb.x.toFixed(1),
+      z: +sndState.bomb.z.toFixed(1),
+      fuseLeft: Math.ceil(sndState.bomb.fuseLeft),
+      progress: +sndState.bomb.progress.toFixed(2),
+    },
+  };
+  const teamScoresSnapshot = {
+    alpha: Math.floor(matchState.teamScores.alpha),
+    bravo: Math.floor(matchState.teamScores.bravo),
+  };
+  const domZonesSnapshot = domZones.map((z) => ({
+    id: z.id,
+    x: z.x,
+    z: z.z,
+    owner: z.owner,
+    progress: +z.progress.toFixed(2),
+  }));
+  const pickupsSnapshot = pickups.map((pk) => ({ id: pk.id, active: pk.active }));
+  const timeLeftCeil = Math.ceil(matchState.timeLeft);
+
+  const playerSnaps = new Array(allPlayers.length);
+  const roomUav = new Map();
+  for (let i = 0; i < allPlayers.length; i++) {
+    const p = allPlayers[i];
+    const rc = p.roomCode || 'PUBLIC';
+    if ((p.uavActiveUntil || 0) > now) {
+      let u = roomUav.get(rc);
+      if (!u) {
+        u = { alpha: false, bravo: false, ids: new Set() };
+        roomUav.set(rc, u);
+      }
+      u.ids.add(p.id);
+      if (p.team === 'alpha') u.alpha = true;
+      else if (p.team === 'bravo') u.bravo = true;
+    }
+    playerSnaps[i] = {
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      characterId: p.characterId,
+      skinId: p.skinId || 'standard',
+      camoId: p.camoId || 'matte_black',
+      overdrive: (p.overdriveUntil || 0) > now,
+      team: p.team,
+      isBot: p.isBot,
+      x: +p.x.toFixed(3),
+      y: +p.y.toFixed(3),
+      z: +p.z.toFixed(3),
+      yaw: +p.yaw.toFixed(3),
+      pitch: +p.pitch.toFixed(3),
+      hp: Math.round(p.hp),
+      maxHp: p.maxHp,
+      shield: Math.round(p.shield),
+      maxShield: p.maxShield,
+      alive: p.alive,
+      crouching: !!p.crouching,
+      stance: p.stance || 'stand',
+      lean: p.lean || 0,
+      grounded: !!p.grounded,
+      weapon: p.weapon,
+      kills: p.kills,
+      deaths: p.deaths,
+    };
+  }
+
+  const grenadeSnaps = grenades.map((gr) => ({
+    roomCode: gr.roomCode || 'PUBLIC',
+    rawX: gr.x,
+    rawZ: gr.z,
+    dto: { id: gr.id, kind: gr.kind, x: +gr.x.toFixed(2), y: +gr.y.toFixed(2), z: +gr.z.toFixed(2) },
+  }));
+  const projSnaps = projectiles.map((pr) => ({
+    rawX: pr.x,
+    rawZ: pr.z,
+    dto: { id: pr.id, x: +pr.x.toFixed(2), y: +pr.y.toFixed(2), z: +pr.z.toFixed(2) },
+  }));
+  const supplySnaps = supplyDrops.map((sd) => ({
+    roomCode: sd.roomCode,
+    dto: {
+      id: sd.id,
+      x: +sd.x.toFixed(2),
+      y: +sd.y.toFixed(2),
+      landingY: +sd.landingY.toFixed(2),
+      z: +sd.z.toFixed(2),
+      landed: sd.y <= sd.landingY + 0.05,
+    },
+  }));
+
+  for (let rIdx = 0; rIdx < humanRecipients.length; rIdx++) {
+    const recipient = humanRecipients[rIdx];
     const rc = recipient.roomCode || 'PUBLIC';
-    const hasTeamUav = allPlayers.some(
-      (p) =>
-        (p.roomCode || 'PUBLIC') === rc &&
-        (p.id === recipient.id || isSameTeam(recipient, p)) &&
-        (p.uavActiveUntil || 0) > now
+    const uEntry = roomUav.get(rc);
+    const hasTeamUav = !!(
+      uEntry &&
+      (uEntry.ids.has(recipient.id) ||
+        (matchState.mode !== 'ffa' && ((recipient.team === 'alpha' && uEntry.alpha) || (recipient.team === 'bravo' && uEntry.bravo))))
     );
-    const activeRadarPings = radarPings
-      .filter((rp) => (rp.roomCode || 'PUBLIC') === rc)
-      .map((rp) => ({ id: rp.id, x: rp.x, z: rp.z, team: rp.team }));
-    if (hasTeamUav) {
-      for (const p of allPlayers) {
-        if ((p.roomCode || 'PUBLIC') === rc && p.alive && p.id !== recipient.id && !isSameTeam(recipient, p)) {
-          activeRadarPings.push({ id: p.id, x: +p.x.toFixed(1), z: +p.z.toFixed(1), team: p.team });
+
+    const activeRadarPings = [];
+    for (let i = 0; i < radarPings.length; i++) {
+      const rp = radarPings[i];
+      if ((rp.roomCode || 'PUBLIC') === rc) {
+        activeRadarPings.push({ id: rp.id, x: rp.x, z: rp.z, team: rp.team });
+      }
+    }
+
+    const visiblePlayers = [];
+    for (let i = 0; i < allPlayers.length; i++) {
+      const p = allPlayers[i];
+      if ((p.roomCode || 'PUBLIC') !== rc) continue;
+      const sameTeamOrSelf = p.id === recipient.id || isSameTeam(recipient, p);
+      if (hasTeamUav && p.alive && !sameTeamOrSelf) {
+        activeRadarPings.push({ id: p.id, x: +p.x.toFixed(1), z: +p.z.toFixed(1), team: p.team });
+      }
+      if (sameTeamOrSelf) {
+        visiblePlayers.push(playerSnaps[i]);
+      } else {
+        const dx = p.x - recipient.x;
+        const dz = p.z - recipient.z;
+        if (dx * dx + dz * dz <= INTEREST_RADIUS_SQ) {
+          visiblePlayers.push(playerSnaps[i]);
         }
       }
     }
+
+    const visibleGrenades = [];
+    for (let i = 0; i < grenadeSnaps.length; i++) {
+      const g = grenadeSnaps[i];
+      if (g.roomCode !== rc) continue;
+      const dx = g.rawX - recipient.x;
+      const dz = g.rawZ - recipient.z;
+      if (dx * dx + dz * dz <= INTEREST_RADIUS_SQ) visibleGrenades.push(g.dto);
+    }
+
+    const visibleProjectiles = [];
+    for (let i = 0; i < projSnaps.length; i++) {
+      const pr = projSnaps[i];
+      const dx = pr.rawX - recipient.x;
+      const dz = pr.rawZ - recipient.z;
+      if (dx * dx + dz * dz <= INTEREST_RADIUS_SQ) visibleProjectiles.push(pr.dto);
+    }
+
+    const visibleSupplies = [];
+    for (let i = 0; i < supplySnaps.length; i++) {
+      if (supplySnaps[i].roomCode === rc) visibleSupplies.push(supplySnaps[i].dto);
+    }
+
     send(recipient.ws, {
       type: 'state',
       t: now,
       mode: matchState.mode,
-      snd: {
-        round: sndState.round,
-        banner: sndState.banner,
-        bomb: {
-          state: sndState.bomb.state,
-          siteId: sndState.bomb.siteId,
-          x: +sndState.bomb.x.toFixed(1),
-          z: +sndState.bomb.z.toFixed(1),
-          fuseLeft: Math.ceil(sndState.bomb.fuseLeft),
-          progress: +sndState.bomb.progress.toFixed(2),
-        },
-      },
-      teamScores: {
-        alpha: Math.floor(matchState.teamScores.alpha),
-        bravo: Math.floor(matchState.teamScores.bravo),
-      },
-      domZones: domZones.map((z) => ({
-        id: z.id,
-        x: z.x,
-        z: z.z,
-        owner: z.owner,
-        progress: +z.progress.toFixed(2),
-      })),
+      snd: sndSnapshot,
+      teamScores: teamScoresSnapshot,
+      domZones: domZonesSnapshot,
       radarPings: activeRadarPings,
       uavActive: hasTeamUav,
-      grenades: grenades
-        .filter((gr) => {
-          if ((gr.roomCode || 'PUBLIC') !== rc) return false;
-          const dx = gr.x - recipient.x;
-          const dz = gr.z - recipient.z;
-          return dx * dx + dz * dz <= INTEREST_RADIUS_SQ;
-        })
-        .map((gr) => ({ id: gr.id, kind: gr.kind, x: +gr.x.toFixed(2), y: +gr.y.toFixed(2), z: +gr.z.toFixed(2) })),
-      timeLeft: Math.ceil(matchState.timeLeft),
+      grenades: visibleGrenades,
+      timeLeft: timeLeftCeil,
       botCount: matchState.botCount,
       botDifficulty: matchState.botDifficulty,
       mapId: matchState.mapId,
-      players: allPlayers
-        .filter((p) => {
-          if ((p.roomCode || 'PUBLIC') !== rc) return false;
-          if (p.id === recipient.id || isSameTeam(recipient, p)) return true;
-          const dx = p.x - recipient.x;
-          const dz = p.z - recipient.z;
-          return dx * dx + dz * dz <= INTEREST_RADIUS_SQ;
-        })
-        .map((p) => ({
-          id: p.id,
-          name: p.name,
-          color: p.color,
-          characterId: p.characterId,
-          skinId: p.skinId || 'standard',
-          camoId: p.camoId || 'matte_black',
-          overdrive: (p.overdriveUntil || 0) > now,
-          team: p.team,
-          isBot: p.isBot,
-          x: +p.x.toFixed(3),
-          y: +p.y.toFixed(3),
-          z: +p.z.toFixed(3),
-          yaw: +p.yaw.toFixed(3),
-          pitch: +p.pitch.toFixed(3),
-          hp: Math.round(p.hp),
-          maxHp: p.maxHp,
-          shield: Math.round(p.shield),
-          maxShield: p.maxShield,
-          alive: p.alive,
-          crouching: !!p.crouching,
-          stance: p.stance || 'stand',
-          lean: p.lean || 0,
-          grounded: !!p.grounded,
-          weapon: p.weapon,
-          kills: p.kills,
-          deaths: p.deaths,
-        })),
-      projectiles: projectiles
-        .filter((pr) => {
-          const dx = pr.x - recipient.x;
-          const dz = pr.z - recipient.z;
-          return dx * dx + dz * dz <= INTEREST_RADIUS_SQ;
-        })
-        .map((pr) => ({
-        id: pr.id,
-        x: +pr.x.toFixed(2),
-        y: +pr.y.toFixed(2),
-        z: +pr.z.toFixed(2),
-      })),
-      pickups: pickups.map((pk) => ({ id: pk.id, active: pk.active })),
-      supplyDrops: supplyDrops
-        .filter((sd) => sd.roomCode === rc)
-        .map((sd) => ({
-          id: sd.id,
-          x: +sd.x.toFixed(2),
-          y: +sd.y.toFixed(2),
-          landingY: +sd.landingY.toFixed(2),
-          z: +sd.z.toFixed(2),
-          landed: sd.y <= sd.landingY + 0.05,
-        })),
+      players: visiblePlayers,
+      projectiles: visibleProjectiles,
+      pickups: pickupsSnapshot,
+      supplyDrops: visibleSupplies,
     });
   }
 }, TICK_MS);
