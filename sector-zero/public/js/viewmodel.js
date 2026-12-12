@@ -630,7 +630,14 @@ export function createViewmodelRig(camera) {
       const inspRoll = inspNorm * 0.48;
       const inspPitch = inspNorm * 0.16;
 
-      const adsY = activeWeapon === 'pulse' || activeWeapon === 'scar' ? -0.102 : activeWeapon === 'rail' ? -0.105 : -0.12;
+      const pulseAuthoredAds = activeWeapon === 'pulse' && weaponMixers.get('pulse')?.capabilities?.hasAuthoredOptics;
+      const adsY = pulseAuthoredAds
+        ? -0.068
+        : activeWeapon === 'pulse' || activeWeapon === 'scar'
+          ? -0.102
+          : activeWeapon === 'rail'
+            ? -0.105
+            : -0.12;
       const baseX = 0.21 * (1 - adsBlend) - 0.045 * slideBlend - 0.032 * sprintBlend - inspNorm * 0.08;
       const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY + swapDip - 0.038 * slideBlend - 0.028 * sprintBlend + inspNorm * 0.04;
       const baseZ = -0.42 + 0.095 * adsBlend + 0.024 * sprintBlend + inspNorm * 0.05;
