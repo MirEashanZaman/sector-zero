@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { PgStore, sanitizePgError } from './pg-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -104,7 +105,15 @@ function ensureWeeklyState(rec) {
 }
 
 export class ProfileStore {
-  constructor({ dataDir = DATA_DIR, logger = console, fsApi = fs } = {}) {
+  constructor({
+    dataDir = DATA_DIR,
+    logger = console,
+    fsApi = fs,
+    databaseUrl = '',
+    pgStore = null,
+    retryBaseMs = 1000,
+    retryMaxMs = 30000,
+  } = {}) {
     this.dataDir = path.resolve(dataDir);
     this.profilesPath = path.join(this.dataDir, 'profiles.json');
     this.profilesBak = path.join(this.dataDir, 'profiles.json.bak');
@@ -120,19 +129,212 @@ export class ProfileStore {
     this._saving = false;
     this._pendingSave = false;
     this._writeSeq = 0;
-    this._load();
+
+    // PostgreSQL write-through persistence state
+    this._pgStore = pgStore || (databaseUrl ? new PgStore({ connectionString: databaseUrl, logger: this.logger }) : null);
+    this.isPgEnabled = !!this._pgStore;
+    this._initialized = !this.isPgEnabled;
+    this._closing = false;
+    this._dirtyKeys = new Set();
+    this._keyVersions = new Map();
+    this._inFlight = new Map();
+    this._retryTimer = null;
+    this._retryAttempt = 0;
+    this._retryBaseMs = Math.max(10, Number(retryBaseMs) || 1000);
+    this._retryMaxMs = Math.max(this._retryBaseMs, Number(retryMaxMs) || 30000);
+
+    if (!this.isPgEnabled) {
+      this._load();
+    }
+  }
+
+  async init() {
+    if (!this.isPgEnabled) {
+      this._initialized = true;
+      return true;
+    }
+    try {
+      await this._pgStore.init();
+      const loaded = await this._pgStore.loadAll();
+      this.profiles.clear();
+      for (const [k, v] of loaded.entries()) {
+        this.profiles.set(k, v);
+      }
+      this._initialized = true;
+      this.startupReadFailed = false;
+      this.lastSaveOk = true;
+      this.lastSaveError = null;
+      return true;
+    } catch (err) {
+      const clean = sanitizePgError(err);
+      this.startupReadFailed = true;
+      this.lastSaveOk = false;
+      this.lastSaveError = { code: clean.code, message: clean.message, at: Date.now() };
+      this.logger.error(`[profiles] Fatal PostgreSQL startup error (${clean.code}): ${clean.message}`);
+      throw err;
+    }
+  }
+
+  beginShutdown() {
+    this._closing = true;
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
+  }
+
+  async flushKey(callsign) {
+    if (!this.isPgEnabled) return this.lastSaveOk;
+    const key = normalizeKey(callsign);
+    if (this._inFlight.has(key)) {
+      await this._inFlight.get(key);
+    }
+    if (this._dirtyKeys.has(key)) {
+      await this._drainKey(key);
+    }
+    return !this._dirtyKeys.has(key);
+  }
+
+  async flushAll() {
+    if (!this.isPgEnabled) {
+      return { ok: this.lastSaveOk, failedKeys: this.lastSaveOk ? [] : ['__json__'] };
+    }
+    if (this._inFlight.size > 0) {
+      await Promise.allSettled([...this._inFlight.values()]);
+    }
+    const keys = [...this._dirtyKeys];
+    if (keys.length > 0) {
+      await Promise.allSettled(keys.map((k) => this._drainKey(k)));
+    }
+    const failedKeys = [...this._dirtyKeys];
+    return { ok: failedKeys.length === 0, failedKeys };
+  }
+
+  async close() {
+    this.beginShutdown();
+    if (!this.isPgEnabled) {
+      return { ok: this.lastSaveOk, failedKeys: this.lastSaveOk ? [] : ['__json__'] };
+    }
+    const res = await this.flushAll();
+    if (res.failedKeys.length > 0) {
+      this.logger.error(
+        `[profiles] Shutdown flush incomplete; ${res.failedKeys.length} profile(s) could not be persisted`
+      );
+    }
+    try {
+      await this._pgStore.close();
+    } catch (err) {
+      const clean = sanitizePgError(err);
+      this.logger.error(`[profiles] Error closing PostgreSQL pool (${clean.code}): ${clean.message}`);
+    }
+    return res;
+  }
+
+  exportSnapshot() {
+    return {
+      version: SCHEMA_VERSION,
+      profiles: Object.fromEntries(this.profiles.entries()),
+    };
   }
 
   getStorageHealth() {
     return {
-      dataDir: this.dataDir,
+      backend: this.isPgEnabled ? 'postgres' : 'json',
+      dataDir: this.isPgEnabled ? null : this.dataDir,
+      initialized: this._initialized,
+      closing: this._closing,
       lastSaveOk: this.lastSaveOk,
       lastSaveError: this.lastSaveError,
       loadedFromBackup: this.loadedFromBackup,
       startupReadFailed: this.startupReadFailed,
       primaryKnownValid: this._primaryKnownValid,
+      dirtyCount: this._dirtyKeys.size,
+      inFlightCount: this._inFlight.size,
       profileCount: this.profiles.size,
     };
+  }
+
+  _scheduleRetry() {
+    if (this._closing || !this.isPgEnabled || this._dirtyKeys.size === 0 || this._retryTimer) return;
+    const delay = Math.min(this._retryMaxMs, this._retryBaseMs * Math.pow(2, this._retryAttempt));
+    this._retryAttempt = Math.min(this._retryAttempt + 1, 10);
+    this._retryTimer = setTimeout(() => {
+      this._retryTimer = null;
+      if (this._closing || this._dirtyKeys.size === 0) return;
+      for (const k of [...this._dirtyKeys]) {
+        if (!this._inFlight.has(k)) {
+          this._drainKey(k);
+        }
+      }
+    }, delay);
+    if (typeof this._retryTimer.unref === 'function') this._retryTimer.unref();
+  }
+
+  _drainKey(key) {
+    if (!this.isPgEnabled) return Promise.resolve(true);
+    if (this._inFlight.has(key)) return this._inFlight.get(key);
+
+    const p = (async () => {
+      while (this._dirtyKeys.has(key)) {
+        const snapVer = this._keyVersions.get(key) || 0;
+        const latest = this.profiles.get(key);
+        this._dirtyKeys.delete(key);
+        if (!latest) break;
+        const clone = {
+          ...latest,
+          weekly: latest.weekly ? { ...latest.weekly, claimed: { ...(latest.weekly.claimed || {}) } } : {},
+          hudLayout: latest.hudLayout ? JSON.parse(JSON.stringify(latest.hudLayout)) : null,
+        };
+        try {
+          await this._pgStore.upsertProfile(clone);
+          // Only mark healthy if no other dirty keys remain
+          if (this._dirtyKeys.size === 0) {
+            this.lastSaveOk = true;
+            this.lastSaveError = null;
+            this._retryAttempt = 0;
+            if (this._retryTimer) {
+              clearTimeout(this._retryTimer);
+              this._retryTimer = null;
+            }
+          }
+          // If a newer mutation arrived mid-flight, re-mark dirty so the loop persists it next
+          if ((this._keyVersions.get(key) || 0) !== snapVer) {
+            this._dirtyKeys.add(key);
+          }
+        } catch (err) {
+          this._dirtyKeys.add(key);
+          const clean = sanitizePgError(err);
+          this.lastSaveOk = false;
+          this.lastSaveError = { code: clean.code, message: clean.message, at: Date.now() };
+          this.logger.error(`[profiles] PostgreSQL upsert failed (${clean.code}): ${clean.message}`);
+          this._scheduleRetry();
+          return false;
+        }
+      }
+      return true;
+    })().finally(() => {
+      this._inFlight.delete(key);
+    });
+
+    this._inFlight.set(key, p);
+    return p;
+  }
+
+  _markDirtyAndSave(key) {
+    if (this._closing) {
+      return { ok: false, error: 'SHUTTING_DOWN' };
+    }
+    if (!this.isPgEnabled) {
+      return this._save();
+    }
+    if (!this._initialized || this.startupReadFailed) {
+      this.lastSaveOk = false;
+      return { ok: false, error: 'STARTUP_READ_FAILED' };
+    }
+    this._keyVersions.set(key, (this._keyVersions.get(key) || 0) + 1);
+    this._dirtyKeys.add(key);
+    this._drainKey(key);
+    return { ok: true, pending: true, error: null };
   }
 
   _load() {
@@ -312,6 +514,9 @@ export class ProfileStore {
     const key = normalizeKey(callsign);
     let rec = this.profiles.get(key);
     if (!rec) {
+      if (this._closing) {
+        return { ok: false, persisted: false, error: 'Server shutting down' };
+      }
       const salt = crypto.randomBytes(8).toString('hex');
       rec = {
         callsign: key,
@@ -330,10 +535,11 @@ export class ProfileStore {
         createdAt: Date.now(),
       };
       this.profiles.set(key, rec);
-      const saveRes = this._save();
+      const saveRes = this._markDirtyAndSave(key);
       return {
         ok: true,
-        persisted: saveRes.ok,
+        persisted: this.isPgEnabled ? false : saveRes.ok,
+        ...(saveRes.pending ? { persistencePending: true } : {}),
         ...(saveRes.ok ? {} : { storageError: saveRes.error }),
         profile: this._publicView(rec),
       };
@@ -353,6 +559,7 @@ export class ProfileStore {
   }
 
   recordEvent(callsign, { xp = 0, kills = 0, deaths = 0, wins = 0, headshots = 0 } = {}) {
+    if (this._closing) return null;
     const key = normalizeKey(callsign);
     let rec = this.profiles.get(key);
     if (!rec) {
@@ -377,7 +584,7 @@ export class ProfileStore {
       }
     }
 
-    this._save();
+    this._markDirtyAndSave(key);
     return this._publicView(rec);
   }
 
@@ -390,16 +597,20 @@ export class ProfileStore {
   }
 
   setCosmetics(callsign, { skinId, camoId } = {}) {
+    if (this._closing) return null;
     const key = normalizeKey(callsign);
     const rec = this.profiles.get(key);
     if (!rec) return null;
     if (typeof skinId === 'string' && skinId) rec.skinId = skinId;
     if (typeof camoId === 'string' && camoId) rec.camoId = camoId;
-    this._save();
+    this._markDirtyAndSave(key);
     return this._publicView(rec);
   }
 
   reportPlayer({ reporter = 'ANON', target = '', reason = 'unsporting' } = {}) {
+    if (this._closing) {
+      return { ok: false, error: 'Server shutting down' };
+    }
     const repKey = normalizeKey(reporter);
     const tgtKey = normalizeKey(target);
     const cleanReason = String(reason || 'unsporting').trim().slice(0, 64) || 'unsporting';
@@ -413,7 +624,7 @@ export class ProfileStore {
       const rec = this.profiles.get(tgtKey);
       if (rec) {
         rec.reportCount = (rec.reportCount || 0) + 1;
-        this._save();
+        this._markDirtyAndSave(tgtKey);
       }
     }
     const totalForTarget = this.reports.filter((r) => r.target === tgtKey).length;
@@ -426,6 +637,9 @@ export class ProfileStore {
   }
 
   saveHudLayout(callsign, hudLayout, pin = '') {
+    if (this._closing) {
+      return { ok: false, persisted: false, status: 503, error: 'Server shutting down', profile: null };
+    }
     const key = normalizeKey(callsign);
     let rec = this.profiles.get(key);
     if (!rec) {
@@ -441,10 +655,11 @@ export class ProfileStore {
     const clean = sanitizeHudLayout(hudLayout);
     if (!clean) return { ok: false, status: 400, profile: null };
     rec.hudLayout = clean;
-    const saveRes = this._save();
+    const saveRes = this._markDirtyAndSave(key);
     return {
       ok: saveRes.ok,
-      persisted: saveRes.ok,
+      persisted: this.isPgEnabled ? false : saveRes.ok,
+      ...(saveRes.pending ? { persistencePending: true } : {}),
       status: saveRes.ok ? 200 : 500,
       profile: this._publicView(rec),
       ...(saveRes.ok ? {} : { error: `Failed to persist HUD layout (${saveRes.error})` }),

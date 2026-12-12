@@ -41,7 +41,10 @@ import { getBotDifficulty, normalizeBotDifficulty } from '../shared/bot-difficul
 import { decodeMovePacket, encodeReconcilePacket } from '../shared/net-protocol.js';
 import { ProfileStore } from './profiles.js';
 
-const profileStore = new ProfileStore();
+const profileStore = new ProfileStore({
+  databaseUrl: process.env.DATABASE_URL || '',
+});
+let shuttingDown = false;
 
 function readJsonBody(req) {
   return new Promise((resolve) => {
@@ -166,15 +169,42 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (urlPath === '/api/profile/login' && req.method === 'POST') {
+    if (shuttingDown) {
+      sendJson(res, 503, { ok: false, persisted: false, error: 'Server shutting down' });
+      return;
+    }
     const body = await readJsonBody(req);
     const result = profileStore.loginOrCreate(body.callsign, body.pin || '');
+    if (result.ok && profileStore.isPgEnabled && result.profile) {
+      result.persisted = await profileStore.flushKey(result.profile.callsign);
+      delete result.persistencePending;
+      if (!result.persisted) result.storageError = profileStore.lastSaveError?.code || 'DB_WRITE_FAILED';
+    }
     sendJson(res, result.ok ? 200 : 401, result);
     return;
   }
   if (urlPath === '/api/profile/hud' && req.method === 'POST') {
+    if (shuttingDown) {
+      sendJson(res, 503, { ok: false, persisted: false, profile: null, error: 'Server shutting down' });
+      return;
+    }
     const body = await readJsonBody(req);
     const result = profileStore.saveHudLayout(body.callsign, body.hudLayout, body.pin || '');
-    sendJson(res, result.status, { ok: result.ok, profile: result.profile, error: result.error });
+    if (result.ok && profileStore.isPgEnabled && result.profile) {
+      const saved = await profileStore.flushKey(result.profile.callsign);
+      result.persisted = saved;
+      if (!saved) {
+        result.ok = false;
+        result.status = 503;
+        result.error = 'Database persistence unavailable';
+      }
+    }
+    sendJson(res, result.status, {
+      ok: result.ok,
+      persisted: result.persisted,
+      profile: result.profile,
+      error: result.error,
+    });
     return;
   }
   if (urlPath === '/api/leaderboard' && req.method === 'GET') {
@@ -182,12 +212,19 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (urlPath === '/api/report' && req.method === 'POST') {
+    if (shuttingDown) {
+      sendJson(res, 503, { ok: false, error: 'Server shutting down' });
+      return;
+    }
     const body = await readJsonBody(req);
     const result = profileStore.reportPlayer({
       reporter: body.reporter,
       target: body.target,
       reason: body.reason,
     });
+    if (result.ok && profileStore.isPgEnabled && result.target) {
+      result.persisted = await profileStore.flushKey(result.target);
+    }
     sendJson(res, result.ok ? 200 : 400, result);
     return;
   }
@@ -1585,7 +1622,7 @@ let lastTick = Date.now();
 
 syncBotCount(matchState.botCount);
 
-setInterval(() => {
+const tickTimer = setInterval(() => {
   const now = Date.now();
   const dt = Math.min((now - lastTick) / 1000, 0.1);
   lastTick = now;
@@ -2406,15 +2443,31 @@ const heartbeatTimer = setInterval(() => {
 }, 30000);
 
 function shutdownGracefully() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(tickTimer);
   clearInterval(heartbeatTimer);
+  profileStore.beginShutdown();
+  const forceTimer = setTimeout(() => process.exit(1), 5000);
+  forceTimer.unref();
   wss.close(() => {
-    server.close(() => process.exit(0));
+    server.close(async () => {
+      const closeRes = await profileStore.close();
+      clearTimeout(forceTimer);
+      process.exit(closeRes.ok ? 0 : 1);
+    });
   });
-  setTimeout(() => process.exit(0), 3000).unref();
 }
 
 process.on('SIGTERM', shutdownGracefully);
 process.on('SIGINT', shutdownGracefully);
+
+try {
+  await profileStore.init();
+} catch (err) {
+  console.error('[server] Failed to initialize profile storage; refusing to start.');
+  process.exit(1);
+}
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`SECTOR ZERO PvP server running at http://localhost:${PORT}`);
