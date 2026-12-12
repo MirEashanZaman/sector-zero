@@ -44,7 +44,8 @@ Add every CC-BY or royalty-free asset as you drop files in:
 | `public/assets/audio/flashbang.{ogg,m4a}` | craigsmith (`G39-18-Phony Flashbulb.wav`) | https://freesound.org/people/craigsmith/sounds/438635/ | CC0 | 2026-12-04 |
 | `public/assets/audio/smoke_hiss.{ogg,m4a}` | HECKFRICKER (`Gas Meter, Two Perspectives`) | https://freesound.org/people/HECKFRICKER/sounds/723697/ | CC0 | 2026-12-04 |
 | `public/assets/audio/shot_plasma.{ogg,m4a}` | Patrick_Corra (`Random sci-fi sounds`) | https://freesound.org/people/Patrick_Corra/sounds/633234/ | CC0 | 2026-12-04 |
-| `public/assets/models/weapons/{pulse,rail,plasma,pistol}.glb` | Quaternius (`Ultimate Guns Pack`, Meshopt-compressed GLB) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/models/weapons/{rail,plasma,pistol}.glb` | Quaternius (`Ultimate Guns Pack`, Meshopt-compressed GLB) | https://quaternius.com | CC0 | 2026-12-04 |
+| `public/assets/models/weapons/pulse.glb` | Mateusz Woliński / SpatialNeglect (`AR-15 style rifle`, modified: Meshopt + 512px WebP compression preserving all 12 articulated meshes) | https://sketchfab.com/3d-models/ar-15-style-rifle-50d33435445e439c95e3b36e9d4bd798 | CC-BY 4.0 (http://creativecommons.org/licenses/by/4.0/) | 2026-12-12 |
 | `public/assets/models/weapons/{scar,smg,shotgun,lmg}.glb` | Quaternius (`Modular Sci-Fi Guns Pack`, Meshopt-compressed GLB) | https://quaternius.com | CC0 | 2026-12-04 |
 | `public/assets/models/props/{barrier,container,crate}.glb` | Quaternius (`Downtown City MegaKit`, Meshopt + WebP 512px GLB) | https://quaternius.com | CC0 | 2026-12-04 |
 | `public/assets/models/props/sandbags.glb` | Sector Zero (Stacked tactical sandbags, Meshopt GLB) | In-repo generated | CC0 | 2026-12-04 |
