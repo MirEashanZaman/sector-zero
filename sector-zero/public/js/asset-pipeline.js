@@ -475,11 +475,36 @@ export async function loadOptionalPropGltf(propName, targetSize, renderer = null
   });
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
-  if (size.x > 0.01 && size.y > 0.01 && size.z > 0.01) {
-    root.scale.set(targetSize[0] / size.x, targetSize[1] / size.y, targetSize[2] / size.z);
+  const maxDim = Math.max(size.x, size.y, size.z);
+  if (typeof targetSize === 'number' && Number.isFinite(targetSize) && targetSize > 0) {
+    if (Number.isFinite(maxDim) && maxDim > 0.01) {
+      const s = targetSize / maxDim;
+      root.scale.setScalar(s);
+    } else {
+      console.warn(`[asset-pipeline] Prop "${propName}" has invalid native bounds`, size.toArray());
+    }
+  } else if (
+    Array.isArray(targetSize) &&
+    targetSize.length === 3 &&
+    targetSize.every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
+  ) {
+    if (size.x > 0.01 && size.y > 0.01 && size.z > 0.01) {
+      root.scale.set(targetSize[0] / size.x, targetSize[1] / size.y, targetSize[2] / size.z);
+    } else {
+      console.warn(`[asset-pipeline] Prop "${propName}" has invalid native bounds`, size.toArray());
+    }
+  } else {
+    console.warn(`[asset-pipeline] Prop "${propName}" received invalid targetSize:`, targetSize);
   }
   const boxAfter = new THREE.Box3().setFromObject(root);
   const center = boxAfter.getCenter(new THREE.Vector3());
-  root.position.set(-center.x, -boxAfter.min.y, -center.z);
+  if (
+    !boxAfter.isEmpty() &&
+    Number.isFinite(center.x) &&
+    Number.isFinite(boxAfter.min.y) &&
+    Number.isFinite(center.z)
+  ) {
+    root.position.set(-center.x, -boxAfter.min.y, -center.z);
+  }
   return root;
 }

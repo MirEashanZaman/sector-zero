@@ -876,7 +876,22 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           const b = new THREE.Box3().setFromObject(template);
           const bSize = b.getSize(new THREE.Vector3());
           const bCenter = b.getCenter(new THREE.Vector3());
-          const proxyGeom = isSmall ? null : new THREE.BoxGeometry(Math.max(0.3, bSize.x), Math.max(0.3, bSize.y), Math.max(0.3, bSize.z));
+          const validBounds =
+            !b.isEmpty() &&
+            Number.isFinite(bSize.x) &&
+            Number.isFinite(bSize.y) &&
+            Number.isFinite(bSize.z) &&
+            Number.isFinite(bCenter.x) &&
+            Number.isFinite(bCenter.y) &&
+            Number.isFinite(bCenter.z);
+          if (!validBounds) {
+            console.warn(`[arena-view] Prop "${propName}" produced non-finite LOD bounds:`, bSize.toArray());
+          }
+          const proxyW = validBounds ? Math.max(0.3, bSize.x) : 1.0;
+          const proxyH = validBounds ? Math.max(0.3, bSize.y) : 1.0;
+          const proxyD = validBounds ? Math.max(0.3, bSize.z) : 1.0;
+          const proxyCenter = validBounds ? bCenter : new THREE.Vector3(0, 0.5, 0);
+          const proxyGeom = isSmall ? null : new THREE.BoxGeometry(proxyW, proxyH, proxyD);
           for (let i = 0; i < list.length; i++) {
             const p = list[i];
             const lod = new THREE.LOD();
@@ -884,7 +899,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             lod.addLevel(nearObj, 0);
             if (proxyGeom) {
               const farMesh = new THREE.Mesh(proxyGeom, proxyMat);
-              farMesh.position.copy(bCenter);
+              farMesh.position.copy(proxyCenter);
               farMesh.castShadow = false;
               farMesh.receiveShadow = true;
               lod.addLevel(farMesh, farDist);
