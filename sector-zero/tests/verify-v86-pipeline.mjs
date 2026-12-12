@@ -146,14 +146,30 @@ const pulseCaps = detectWeaponCapabilities(pulseReal, { muzzle: null });
 assert.equal(pulseCaps.isPlaceholder, false, 'pulse.glb (V8.6 Phase B AR-15 pilot) must classify as bespoke weapon');
 assert.equal(pulseCaps.hasAuthoredOptics, true, 'pulse.glb (ACOG optic) must suppress procedural tacticalKit');
 assert.equal(pulseCaps.hasAuthoredPBR, true, 'pulse.glb must preserve authored PBR textures');
-for (const wid of ['scar', 'smg', 'shotgun', 'lmg', 'rail', 'plasma', 'pistol']) {
+
+const scarReal = loadRealGlbSceneProxy(path.join(ASSETS, 'models', 'weapons', 'scar.glb'));
+const scarCaps = detectWeaponCapabilities(scarReal, { muzzle: null });
+assert.equal(scarCaps.isPlaceholder, false, 'scar.glb (V8.6 Phase 3.3 FN SCAR-H) must classify as bespoke weapon');
+assert.equal(scarCaps.hasAuthoredOptics, true, 'scar.glb (extras.sectorZero.hasAuthoredOptics) must suppress procedural tacticalKit');
+assert.equal(scarCaps.hasAuthoredPBR, true, 'scar.glb must preserve converted metallic-roughness PBR textures');
+
+const plasmaBuf = fs.readFileSync(path.join(ASSETS, 'models', 'weapons', 'plasma.glb'));
+const plasmaJson = JSON.parse(plasmaBuf.subarray(20, 20 + plasmaBuf.readUInt32LE(12)).toString('utf8'));
+assert.equal(plasmaJson.meshes?.length, 4, 'plasma.glb (V8.6 Phase 3.3 RBG-6) must retain all 4 meshes');
+assert.ok(
+  Math.abs((plasmaJson.nodes?.[0]?.rotation?.[1] || 0) - Math.SQRT1_2) < 0.01 &&
+    Math.abs((plasmaJson.nodes?.[0]?.rotation?.[2] || 0) - Math.SQRT1_2) < 0.01,
+  'plasma.glb must preserve corrected 180-degree Y-axis root rotation'
+);
+
+for (const wid of ['smg', 'shotgun', 'lmg', 'rail', 'pistol']) {
   const realWeapon = loadRealGlbSceneProxy(path.join(ASSETS, 'models', 'weapons', `${wid}.glb`));
   const caps = detectWeaponCapabilities(realWeapon, { muzzle: null });
   assert.equal(caps.isPlaceholder, true, `${wid}.glb should currently classify as placeholder`);
   assert.equal(caps.hasAuthoredOptics, false, `${wid}.glb should retain procedural tacticalKit`);
   assert.equal(caps.hasAuthoredPBR, false, `${wid}.glb has no PBR normal/roughness maps`);
 }
-console.log('  PASS: pulse.glb verified as bespoke PBR+ACOG pilot; remaining 7 Quaternius weapons preserved as placeholders');
+console.log('  PASS: pulse.glb, scar.glb, and plasma.glb verified; remaining 5 Quaternius weapons preserved as placeholders');
 
 console.log('\n=== 3. Exact Bone Matching, Prefix-Mismatch & Non-Bone Rejection ===');
 const mixamoBones = ['mixamorig:Hips', 'mixamorig:Spine', 'mixamorig:Head', 'mixamorig:LeftArm', 'mixamorig:RightArm'];
