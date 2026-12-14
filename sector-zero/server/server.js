@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import zlib from 'node:zlib';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
@@ -41,6 +41,7 @@ import { getBotDifficulty, normalizeBotDifficulty } from '../shared/bot-difficul
 import { decodeMovePacket, encodeReconcilePacket } from '../shared/net-protocol.js';
 import { ProfileStore } from './profiles.js';
 import { PlayerHistoryBuffer, getRewoundPosition } from './player-history.js';
+import { StaticCache } from './static-cache.js';
 
 const profileStore = new ProfileStore({
   databaseUrl: process.env.DATABASE_URL || '',
@@ -92,45 +93,7 @@ const THREE_ROOT = fs.existsSync(path.join(ROOT, 'node_modules', 'three'))
   : path.resolve(ROOT, '..', 'node_modules', 'three');
 const PORT = Number(process.env.PORT || 3000);
 
-const COMPRESSIBLE_EXT = new Set([
-  '.html', '.css', '.js', '.mjs', '.json', '.svg', '.hdr', '.glb',
-]);
-
-const staticCache = new Map();
-
-function getCachedStaticFile(resolved, ext, callback) {
-  fs.stat(resolved, (statErr, stat) => {
-    if (statErr || !stat.isFile()) {
-      callback(statErr || new Error('Not a file'));
-      return;
-    }
-    const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
-    const cached = staticCache.get(resolved);
-    if (cached && cached.etag === etag) {
-      callback(null, cached);
-      return;
-    }
-    fs.readFile(resolved, (readErr, raw) => {
-      if (readErr) {
-        callback(readErr);
-        return;
-      }
-      const entry = {
-        etag,
-        raw,
-        gzip: null,
-        br: null,
-        compressible: COMPRESSIBLE_EXT.has(ext) && raw.length >= 1024,
-      };
-      if (staticCache.size > 200) {
-        const firstKey = staticCache.keys().next().value;
-        staticCache.delete(firstKey);
-      }
-      staticCache.set(resolved, entry);
-      callback(null, entry);
-    });
-  });
-}
+const staticCache = new StaticCache();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -261,48 +224,70 @@ const server = http.createServer(async (req, res) => {
   }
 
   const ext = path.extname(resolved);
-  getCachedStaticFile(resolved, ext, (err, entry) => {
-    if (err) {
-      res.writeHead(404, SECURITY_HEADERS);
-      res.end('Not Found');
-      return;
-    }
-    const isStaticAsset = urlPath.startsWith('/assets/') || urlPath.startsWith('/vendor/');
-    const cacheControl = isStaticAsset
-      ? 'public, max-age=604800, immutable'
-      : ext === '.html'
-        ? 'no-cache'
-        : 'public, max-age=3600';
-    if (req.headers['if-none-match'] === entry.etag) {
-      res.writeHead(304, {
-        ...SECURITY_HEADERS,
-        ETag: entry.etag,
-        'Cache-Control': cacheControl,
-        Vary: 'Accept-Encoding',
-      });
-      res.end();
-      return;
+  const isStaticAsset = urlPath.startsWith('/assets/') || urlPath.startsWith('/vendor/');
+  const cacheControl = isStaticAsset
+    ? 'public, max-age=604800, immutable'
+    : ext === '.html'
+      ? 'no-cache'
+      : 'public, max-age=3600';
+  let entry;
+  let encoding = null;
+  let payload = null;
+  let source = null;
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      entry = await staticCache.getFile(resolved, ext);
+      if (req.headers['if-none-match'] === entry.etag) {
+        res.writeHead(304, {
+          ...SECURITY_HEADERS,
+          ETag: entry.etag,
+          'Cache-Control': cacheControl,
+          Vary: 'Accept-Encoding',
+        });
+        res.end();
+        return;
+      }
+
+      const ae = String(req.headers['accept-encoding'] || '');
+      encoding = entry.compressible
+        ? ae.includes('br')
+          ? 'br'
+          : ae.includes('gzip')
+            ? 'gzip'
+            : null
+        : null;
+
+      if (entry.streamOnly) {
+        if (req.method !== 'HEAD') {
+          try {
+            source = await staticCache.openReadStream(entry);
+          } catch (error) {
+            if (error.code === 'ERR_STATIC_FILE_CHANGED') continue;
+            throw error;
+          }
+        }
+        payload = null;
+        break;
+      }
+
+      payload = entry.raw;
+      if (encoding) {
+        try {
+          const compressed = await staticCache.getCompressed(entry, encoding);
+          if (compressed) payload = compressed;
+          else encoding = null;
+        } catch (error) {
+          console.error(`[static-cache] ${encoding} compression failed for ${resolved}; serving identity`, error);
+          encoding = null;
+        }
+      }
+      break;
     }
 
-    const ae = String(req.headers['accept-encoding'] || '');
-    let encoding = null;
-    let payload = entry.raw;
-    if (entry.compressible) {
-      if (ae.includes('br')) {
-        if (!entry.br) {
-          entry.br = zlib.brotliCompressSync(entry.raw, {
-            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-          });
-        }
-        payload = entry.br;
-        encoding = 'br';
-      } else if (ae.includes('gzip')) {
-        if (!entry.gzip) {
-          entry.gzip = zlib.gzipSync(entry.raw, { level: 6 });
-        }
-        payload = entry.gzip;
-        encoding = 'gzip';
-      }
+    if (!entry || (entry.streamOnly && req.method !== 'HEAD' && !source)) {
+      throw Object.assign(new Error('Static file changed repeatedly while opening'), {
+        code: 'ERR_STATIC_FILE_CHANGED',
+      });
     }
 
     const headers = {
@@ -311,7 +296,7 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': cacheControl,
       ETag: entry.etag,
       Vary: 'Accept-Encoding',
-      'Content-Length': payload.length,
+      'Content-Length': entry.streamOnly ? entry.size : payload.length,
     };
     if (encoding) headers['Content-Encoding'] = encoding;
 
@@ -320,8 +305,27 @@ const server = http.createServer(async (req, res) => {
       res.end();
       return;
     }
+    if (entry.streamOnly) {
+      pipeline(source, res, (error) => {
+        if (error) {
+          console.error(`[static-cache] streaming failed for ${resolved}`, error);
+          if (!res.destroyed) res.destroy(error);
+        }
+      });
+      return;
+    }
     res.end(payload);
-  });
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ERR_STATIC_FILE_CHANGED') {
+      console.error(`[static-cache] failed to serve ${resolved}`, error);
+    }
+    if (!res.headersSent) {
+      res.writeHead(404, SECURITY_HEADERS);
+      res.end('Not Found');
+    } else if (!res.destroyed) {
+      res.destroy(error);
+    }
+  }
 });
 
 const MAX_KILLS = Math.max(1, Number(process.env.MAX_KILLS) || 15);
