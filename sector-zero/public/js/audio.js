@@ -1,3 +1,5 @@
+import { versionedAssetUrl } from './asset-pipeline.js';
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -107,7 +109,7 @@ class SoundEngine {
       'smoke_hiss',
     ];
     const loadOne = (key) =>
-      fetch(`/assets/audio/${key}.${ext}`)
+      fetch(versionedAssetUrl(`/assets/audio/${key}.${ext}`))
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
         .then((decoded) => {
