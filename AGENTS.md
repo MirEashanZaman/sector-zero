@@ -13,6 +13,6 @@ These permanent rules apply to all Antigravity tasks in this repository.
 9. **Never claim a task is complete when important work remains.** Clearly distinguish completed code/pipeline work from remaining 3D art dependencies (e.g., commercial/Blender operator and weapon models).
 10. **Keep all assets properly licensed and attributed.** Record every external asset's source URL, author, and license in `sector-zero/ASSETS_LICENSES.md`. Never use ripped game assets or `CC-BY-NC` assets.
 11. **Preserve the 25 MB public payload budget.** Keep `sector-zero/public/` under 25 MB (verified by `verify-v2-features.mjs`) unless a documented technical assessment explicitly approves a change.
-12. **Make small, logical Git commits.** Commit and push changes cleanly without mixing unrelated files or overwriting user work.
+12. **Always commit and push files individually.** Stage, commit, and push every modified file one by one with its own commit (never bundle multiple files into one commit and never use `git add .` or `git add -A`), without mixing unrelated files or overwriting user work.
 13. **Report transparently at completion.** Always report modified files, commit hashes, automated test results, browser verification findings, and remaining limitations.
 14. **Never silently remove or weaken functionality or tests to make tests pass.** Also keep historical benchmark baselines (such as the V8.5 baseline in `game-performance-profiler`) immutable and compare new runs against them.
