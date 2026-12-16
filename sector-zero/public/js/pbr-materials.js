@@ -655,12 +655,23 @@ function buildFastGradientSkyTexture() {
   return equirect;
 }
 
-export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/env/sky.hdr', { lowPower = false, timeOfDay = 'noon' } = {}) {
+export function createAtmosphericEnvironment(
+  renderer,
+  scene,
+  hdrUrl = '/assets/env/sky.hdr',
+  { lowPower = false, timeOfDay = 'noon', onIblSettled = null } = {}
+) {
   let iblEnabled = !lowPower;
   let currentEnvRT = null;
   let currentBgTex = null;
   let hdrTimer = null;
   let envDisposed = false;
+  let iblSettled = false;
+  const markIblSettled = () => {
+    if (envDisposed || iblSettled) return;
+    iblSettled = true;
+    onIblSettled?.();
+  };
 
   const skyPalette =
     timeOfDay === 'night_ops'
@@ -719,7 +730,9 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
 
   if (lowPower) {
     scene.environment = null;
+    markIblSettled();
     return {
+      isIblSettled: () => true,
       setIblEnabled() {
         scene.environment = null;
       },
@@ -770,16 +783,24 @@ export function createAtmosphericEnvironment(renderer, scene, hdrUrl = '/assets/
               }
               hdrTex.mapping = THREE.EquirectangularReflectionMapping;
               applyEquirect(hdrTex, true);
+              markIblSettled();
             },
             undefined,
-            () => {}
+            () => {
+              markIblSettled();
+            }
           );
         })
-        .catch(() => {});
+        .catch(() => {
+          markIblSettled();
+        });
     }, 350);
+  } else {
+    markIblSettled();
   }
 
   return {
+    isIblSettled: () => iblSettled,
     setIblEnabled(enabled) {
       iblEnabled = !!enabled;
       scene.environment = iblEnabled && currentEnvRT ? currentEnvRT.texture : null;
