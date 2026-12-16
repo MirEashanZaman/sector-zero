@@ -1,5 +1,78 @@
 import * as THREE from 'three';
 
+export const ASSET_VERSION = 'v8.6-p8.3';
+
+export function canonicalAssetUrl(url) {
+  if (typeof url !== 'string' || !url) return url;
+  const hashIdx = url.indexOf('#');
+  const withoutHash = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+  const qIdx = withoutHash.indexOf('?');
+  return qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+}
+
+export function versionedAssetUrl(url, version = ASSET_VERSION) {
+  if (typeof url !== 'string' || !url || !version) return url;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) return url;
+  if (!url.startsWith('/assets/')) return url;
+
+  const hashIdx = url.indexOf('#');
+  const hash = hashIdx >= 0 ? url.slice(hashIdx) : '';
+  const withoutHash = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+  const qIdx = withoutHash.indexOf('?');
+  const basePath = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  const rawQuery = qIdx >= 0 ? withoutHash.slice(qIdx + 1) : '';
+  const params = new URLSearchParams(rawQuery);
+  if (params.has('v')) return url;
+  params.set('v', version);
+  return `${basePath}?${params.toString()}${hash}`;
+}
+
+export function createSceneReadinessTracker({ expectedProps = 0, iblRequired = false } = {}) {
+  let safeExpected = Math.max(0, Math.floor(Number(expectedProps) || 0));
+  const needIbl = Boolean(iblRequired);
+  const settledPropNames = new Set();
+  const attachedPropNames = new Set();
+  let iblSettled = !needIbl;
+  let disposed = false;
+
+  return {
+    setExpectedProps(count) {
+      if (disposed) return false;
+      safeExpected = Math.max(0, Math.floor(Number(count) || 0));
+      return true;
+    },
+    markPropSettled(propName, attached = true) {
+      if (disposed || !propName) return false;
+      settledPropNames.add(propName);
+      if (attached) attachedPropNames.add(propName);
+      return true;
+    },
+    markIblSettled() {
+      if (disposed) return false;
+      iblSettled = true;
+      return true;
+    },
+    dispose() {
+      disposed = true;
+    },
+    isReady() {
+      if (disposed) return false;
+      return settledPropNames.size >= safeExpected && (!needIbl || iblSettled);
+    },
+    getStatus() {
+      return {
+        ready: !disposed && settledPropNames.size >= safeExpected && (!needIbl || iblSettled),
+        disposed,
+        expectedProps: safeExpected,
+        settledProps: settledPropNames.size,
+        attachedProps: attachedPropNames.size,
+        iblRequired: needIbl,
+        iblSettled,
+      };
+    },
+  };
+}
+
 let sharedLoader = null;
 let sharedLoaderPromise = null;
 let skeletonUtilsMod = null;
@@ -38,23 +111,25 @@ export async function getAssetGltfLoader() {
 }
 
 export async function loadOptionalGltf(url) {
-  if (gltfCache.has(url)) return gltfCache.get(url);
-  if (pendingCache.has(url)) return pendingCache.get(url);
+  const cacheKey = canonicalAssetUrl(url);
+  if (gltfCache.has(cacheKey)) return gltfCache.get(cacheKey);
+  if (pendingCache.has(cacheKey)) return pendingCache.get(cacheKey);
 
+  const requestUrl = versionedAssetUrl(url);
   const p = getAssetGltfLoader()
-    .then((loader) => loader.loadAsync(url))
+    .then((loader) => loader.loadAsync(requestUrl))
     .then((gltf) => {
-      gltfCache.set(url, gltf || null);
-      pendingCache.delete(url);
+      gltfCache.set(cacheKey, gltf || null);
+      pendingCache.delete(cacheKey);
       return gltf || null;
     })
     .catch(() => {
-      gltfCache.set(url, null);
-      pendingCache.delete(url);
+      gltfCache.set(cacheKey, null);
+      pendingCache.delete(cacheKey);
       return null;
     });
 
-  pendingCache.set(url, p);
+  pendingCache.set(cacheKey, p);
   return p;
 }
 
@@ -406,7 +481,7 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
   if (!sharedTexLoader) sharedTexLoader = new THREE.TextureLoader();
   const tryLoad = (file, isColor, onLoaded) => {
     const url = `${folderUrl}/${file}`;
-    const cacheKey = `${url}_${repeatX}_${repeatY}_${maxAniso}`;
+    const cacheKey = `${canonicalAssetUrl(url)}_${repeatX}_${repeatY}_${maxAniso}`;
     if (texCache.has(cacheKey)) {
       const cached = texCache.get(cacheKey);
       if (cached) {
@@ -416,7 +491,7 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
       return;
     }
     sharedTexLoader.load(
-      url,
+      versionedAssetUrl(url),
       (tex) => {
         if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
         tex.wrapS = THREE.RepeatWrapping;
