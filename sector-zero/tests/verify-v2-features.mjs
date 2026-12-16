@@ -56,43 +56,104 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await sleep(900);
 
 try {
+  const waitForState = (client, predicate, timeoutMs = 6000) =>
+    new Promise((resolve, reject) => {
+      const check = (msg) => {
+        if (msg && msg.type === 'state' && predicate(msg)) {
+          clearTimeout(timer);
+          client.stateListeners.delete(check);
+          resolve(msg);
+          return true;
+        }
+        return false;
+      };
+      const timer = setTimeout(() => {
+        client.stateListeners.delete(check);
+        reject(new Error('Timed out waiting for authoritative state snapshot'));
+      }, timeoutMs);
+      client.stateListeners.add(check);
+      const current = client.getState();
+      if (current) check(current);
+    });
+
   const connectClient = (name) =>
     new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
       const inbox = [];
-      let state = null;
-      ws.on('open', () => {
-        ws.send(
-          JSON.stringify({
-            type: 'join',
-            name,
-            botCount: 0,
-            mapId: 'compound',
-            mode: 'ffa',
-            roomCode: 'PUBLIC',
-          })
-        );
-      });
+      const stateListeners = new Set();
+      let welcome = null;
+      let latestState = null;
+      let joined = false;
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`WS join timeout for ${name}`));
+        }
+      }, 6000);
       ws.on('message', (raw, isBinary) => {
         if (isBinary) return;
         const m = JSON.parse(raw.toString());
         inbox.push(m);
-        if (m.type === 'welcome') {
-          state = m;
-          resolve({ ws, inbox, welcome: state });
+        if (m.type === 'welcome' && !joined) {
+          welcome = m;
+          joined = true;
+          ws.send(
+            JSON.stringify({
+              type: 'join',
+              name,
+              botCount: 0,
+              mapId: 'compound',
+              mode: 'ffa',
+              roomCode: 'PUBLIC',
+            })
+          );
+          return;
+        }
+        if (m.type === 'state') {
+          latestState = m;
+          for (const fn of [...stateListeners]) fn(m);
+          if (
+            !settled &&
+            joined &&
+            m.mode === 'ffa' &&
+            m.players?.some((p) => p.id === welcome.id && p.name === name)
+          ) {
+            settled = true;
+            clearTimeout(timer);
+            resolve({ ws, inbox, welcome, stateListeners, getState: () => latestState });
+          }
         }
       });
-      ws.on('error', reject);
+      ws.on('error', (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
     });
 
   const cA = await connectClient('VOTE_ALPHA');
   const cB = await connectClient('VOTE_BRAVO');
-  await sleep(250);
+
+  // Wait for post-join state confirming both joined players before reading authoritative positions
+  await Promise.all([
+    waitForState(
+      cA,
+      (st) => st.mode === 'ffa' && st.players?.some((p) => p.id === cA.welcome.id) && st.players?.some((p) => p.id === cB.welcome.id)
+    ),
+    waitForState(
+      cB,
+      (st) => st.mode === 'ffa' && st.players?.some((p) => p.id === cA.welcome.id) && st.players?.some((p) => p.id === cB.welcome.id)
+    ),
+  ]);
 
   const getPos = (client) => {
-    const st = [...client.inbox].reverse().find((m) => m.type === 'state');
+    const st = client.getState();
     const self = st?.players?.find((p) => p.id === client.welcome.id);
-    return self ? { x: self.x, z: self.z } : client.welcome.spawn;
+    assert.ok(self, `Authoritative state must contain player ${client.welcome.id}`);
+    return { x: self.x, y: self.y ?? 0.1, z: self.z };
   };
 
   const stepToward = async (client, start, target, steps = 24) => {
@@ -121,12 +182,21 @@ try {
     stepToward(cB, getPos(cB), { x: 0, z: 2 }),
   ]);
 
+  // Wait for a fresh state snapshot after movement completes before firing
+  const afterMoveT = cA.getState()?.t || 0;
+  await waitForState(cA, (st) => st.t > afterMoveT);
+
   for (let shot = 0; shot < 4; shot++) {
+    const aPos = getPos(cA);
+    const bPos = getPos(cB);
+    const dx = bPos.x - aPos.x;
+    const dz = bPos.z - aPos.z;
+    const dLen = Math.hypot(dx, dz) || 1;
     cA.ws.send(
       JSON.stringify({
         type: 'fire',
-        origin: [0, 1.65, -2],
-        dir: [0, 0, 1],
+        origin: [aPos.x, aPos.y + 1.4, aPos.z],
+        dir: [dx / dLen, 0, dz / dLen],
         weapon: 'rail',
         latencyMs: 20,
       })
