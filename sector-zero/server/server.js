@@ -333,6 +333,7 @@ const MATCH_DURATION_SEC = 300;
 const RESPAWN_TIME_SEC = 3.0;
 const MAX_UNLAG_MS = 1000;
 const MAX_BOTS = 11;
+const MAX_TOTAL_BOTS = 16;
 const INTEREST_RADIUS_SQ = 72 * 72;
 
 const PLAYER_COLORS = [
@@ -562,7 +563,7 @@ function refillPlayerAmmo(p) {
   p.reloadingUntil = 0;
 }
 
-function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characterId = 'vanguard' }) {
+function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characterId = 'vanguard', roomCode = 'PUBLIC' }) {
   const id = `${isBot ? 'bot' : 'p'}_${nextId++}`;
   const sp = pickSpawnPoint(id);
   const char = getCharacter(characterId);
@@ -587,7 +588,7 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     maxShield: char.maxShield,
     alive: true,
     paused: !isBot,
-    roomCode: 'PUBLIC',
+    roomCode: sanitizeRoomCode(roomCode),
     team: pickBalancedTeam(),
     stance: 'stand',
     lean: 0,
@@ -693,25 +694,57 @@ function respawnPlayer(p) {
   }
 }
 
-function syncBotCount(desired) {
-  const clamped = Math.max(0, Math.min(MAX_BOTS, desired | 0));
-  matchState.botCount = clamped;
-  const bots = [...players.values()].filter((p) => p.isBot);
-  while (bots.length < clamped) {
-    const idx = bots.length;
+function cleanupRoomBotsIfEmpty(roomCode) {
+  const room = sanitizeRoomCode(roomCode);
+  if (room === 'PUBLIC') return 0;
+  for (const p of players.values()) {
+    if (!p.isBot && (p.roomCode || 'PUBLIC') === room) return 0;
+  }
+  let removed = 0;
+  for (const [id, p] of players.entries()) {
+    if (p.isBot && (p.roomCode || 'PUBLIC') === room) {
+      players.delete(id);
+      removed++;
+    }
+  }
+  recentGunfireByRoom.delete(room);
+  roomDestructibles.delete(room);
+  return removed;
+}
+
+function syncBotCount(desired, roomCode = 'PUBLIC') {
+  const room = sanitizeRoomCode(roomCode);
+  const requested = Math.max(0, Math.min(MAX_BOTS, Math.floor(Number(desired) || 0)));
+  const roomBots = [];
+  let totalBots = 0;
+  for (const p of players.values()) {
+    if (!p.isBot) continue;
+    totalBots++;
+    if ((p.roomCode || 'PUBLIC') === room) roomBots.push(p);
+  }
+  const otherBots = totalBots - roomBots.length;
+  const maxAllowedForRoom = Math.max(0, MAX_TOTAL_BOTS - otherBots);
+  const target = Math.min(requested, maxAllowedForRoom);
+  while (roomBots.length < target) {
+    const idx = roomBots.length;
     const charId = CHARACTER_ORDER[(idx + 1) % CHARACTER_ORDER.length];
     const b = createPlayer({
       isBot: true,
       name: BOT_NAMES[idx % BOT_NAMES.length],
       colorIndex: idx + 1,
       characterId: charId,
+      roomCode: room,
     });
-    bots.push(b);
+    roomBots.push(b);
   }
-  while (bots.length > clamped) {
-    const removed = bots.pop();
+  while (roomBots.length > target) {
+    const removed = roomBots.pop();
     players.delete(removed.id);
   }
+  if (room === 'PUBLIC') {
+    matchState.botCount = roomBots.length;
+  }
+  return roomBots.length;
 }
 
 function send(ws, obj) {
@@ -1642,7 +1675,7 @@ function updateBot(bot, dt, now) {
 const TICK_MS = 50;
 let lastTick = Date.now();
 
-syncBotCount(matchState.botCount);
+syncBotCount(matchState.botCount, 'PUBLIC');
 
 const tickTimer = setInterval(() => {
   const now = Date.now();
@@ -2115,9 +2148,11 @@ const tickTimer = setInterval(() => {
 
   const playerSnaps = new Array(allPlayers.length);
   const roomUav = new Map();
+  const roomBotCounts = new Map();
   for (let i = 0; i < allPlayers.length; i++) {
     const p = allPlayers[i];
     const rc = p.roomCode || 'PUBLIC';
+    if (p.isBot) roomBotCounts.set(rc, (roomBotCounts.get(rc) || 0) + 1);
     if ((p.uavActiveUntil || 0) > now) {
       let u = roomUav.get(rc);
       if (!u) {
@@ -2251,7 +2286,7 @@ const tickTimer = setInterval(() => {
       uavActive: hasTeamUav,
       grenades: visibleGrenades,
       timeLeft: timeLeftCeil,
-      botCount: matchState.botCount,
+      botCount: roomBotCounts.get(rc) || 0,
       botDifficulty: matchState.botDifficulty,
       mapId: matchState.mapId,
       players: visiblePlayers,
@@ -2316,9 +2351,11 @@ wss.on('connection', (ws) => {
         refillPlayerAmmo(player);
       }
       if (typeof msg.roomCode === 'string') {
-        player.roomCode = sanitizeRoomCode(msg.roomCode);
-        for (const p of players.values()) {
-          if (p.isBot) p.roomCode = player.roomCode;
+        const prevRoom = player.roomCode || 'PUBLIC';
+        const nextRoom = sanitizeRoomCode(msg.roomCode);
+        player.roomCode = nextRoom;
+        if (prevRoom !== nextRoom) {
+          cleanupRoomBotsIfEmpty(prevRoom);
         }
       }
       if (typeof msg.name === 'string' && msg.name.trim()) {
@@ -2339,7 +2376,7 @@ wss.on('connection', (ws) => {
         respawnPlayer(player);
       }
       if (typeof msg.botCount === 'number') {
-        syncBotCount(msg.botCount);
+        syncBotCount(msg.botCount, player.roomCode || 'PUBLIC');
       }
       if (typeof msg.botDifficulty === 'string') {
         matchState.botDifficulty = normalizeBotDifficulty(msg.botDifficulty);
@@ -2386,7 +2423,7 @@ wss.on('connection', (ws) => {
       player.paused = false;
       resetMatch();
     } else if (msg.type === 'set_bots' && typeof msg.botCount === 'number') {
-      syncBotCount(msg.botCount);
+      syncBotCount(msg.botCount, player.roomCode || 'PUBLIC');
     } else if (msg.type === 'set_bot_difficulty' && typeof msg.difficulty === 'string') {
       matchState.botDifficulty = normalizeBotDifficulty(msg.difficulty);
     } else if (msg.type === 'activate_uav' && player.alive && matchState.phase === 'playing') {
@@ -2507,8 +2544,10 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    const leavingRoom = player.roomCode || 'PUBLIC';
     matchVotes.delete(player.id);
     players.delete(player.id);
+    cleanupRoomBotsIfEmpty(leavingRoom);
   });
 });
 
