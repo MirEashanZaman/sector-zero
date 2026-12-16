@@ -27,6 +27,7 @@ import {
 import { CHARACTER_ORDER, getCharacter } from '/shared/characters.js';
 import { OPERATOR_SKINS, OPERATOR_SKIN_ORDER, WEAPON_CAMOS, WEAPON_CAMO_ORDER } from '/shared/cosmetics.js';
 import { buildArenaScene, createAvatarMesh } from './arena-view.js';
+import { ASSET_VERSION } from './asset-pipeline.js';
 import { createViewmodelRig } from './viewmodel.js';
 import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
 import { HUDController } from './hud.js';
@@ -75,10 +76,62 @@ scene.add(camera);
 let composer = null;
 let postFxLoading = false;
 let gtaoPass = null;
+let gtaoModule = null;
+let gtaoLoading = false;
 let bloomPass = null;
 let filmicGradePass = null;
 let gtaoDesired = false;
 let contextLost = false;
+
+function disposeGtaoPass() {
+  if (!gtaoPass) return;
+  if (composer) composer.removePass(gtaoPass);
+  gtaoPass.dispose?.();
+  gtaoPass = null;
+}
+
+function syncGtaoPass() {
+  if (!gtaoDesired) {
+    disposeGtaoPass();
+    return;
+  }
+  if (!composer) return;
+  if (gtaoPass) {
+    if (!composer.passes.includes(gtaoPass)) {
+      composer.insertPass(gtaoPass, 1);
+    }
+    gtaoPass.enabled = true;
+    return;
+  }
+  if (gtaoModule) {
+    const { GTAOPass } = gtaoModule;
+    const nextGtao = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+    nextGtao.output = GTAOPass.OUTPUT.Default;
+    nextGtao.updateGtaoMaterial({
+      radius: 0.42,
+      distanceExponent: 1.4,
+      thickness: 1.0,
+      scale: 1.1,
+      samples: 8,
+    });
+    nextGtao.blendIntensity = 0.58;
+    nextGtao.enabled = true;
+    gtaoPass = nextGtao;
+    composer.insertPass(gtaoPass, 1);
+    return;
+  }
+  if (gtaoLoading) return;
+  gtaoLoading = true;
+  import('three/addons/postprocessing/GTAOPass.js')
+    .then((mod) => {
+      gtaoLoading = false;
+      gtaoModule = mod;
+      syncGtaoPass();
+    })
+    .catch(() => {
+      gtaoLoading = false;
+    });
+}
 
 function ensurePostFx() {
   if (composer || postFxLoading) return;
@@ -86,33 +139,21 @@ function ensurePostFx() {
   Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'),
     import('three/addons/postprocessing/RenderPass.js'),
-    import('three/addons/postprocessing/GTAOPass.js'),
     import('three/addons/postprocessing/UnrealBloomPass.js'),
     import('three/addons/postprocessing/ShaderPass.js'),
     import('three/addons/postprocessing/OutputPass.js'),
   ])
-    .then(([ecMod, rpMod, gtaoMod, bloomMod, spMod, opMod]) => {
+    .then(([ecMod, rpMod, bloomMod, spMod, opMod]) => {
+      postFxLoading = false;
       if (composer) return;
       const { EffectComposer } = ecMod;
       const { RenderPass } = rpMod;
-      const { GTAOPass } = gtaoMod;
       const { UnrealBloomPass } = bloomMod;
       const { ShaderPass } = spMod;
       const { OutputPass } = opMod;
 
       const nextComposer = new EffectComposer(renderer);
       const renderPass = new RenderPass(scene, camera);
-      gtaoPass = new GTAOPass(scene, camera, Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
-      gtaoPass.output = GTAOPass.OUTPUT.Default;
-      gtaoPass.updateGtaoMaterial({
-        radius: 0.42,
-        distanceExponent: 1.4,
-        thickness: 1.0,
-        scale: 1.1,
-        samples: 8,
-      });
-      gtaoPass.blendIntensity = 0.58;
-      gtaoPass.enabled = gtaoDesired;
 
       bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
@@ -172,12 +213,12 @@ function ensurePostFx() {
 
       const outputPass = new OutputPass();
       nextComposer.addPass(renderPass);
-      nextComposer.addPass(gtaoPass);
       nextComposer.addPass(bloomPass);
       nextComposer.addPass(filmicGradePass);
       nextComposer.addPass(outputPass);
       nextComposer.setSize(window.innerWidth, window.innerHeight);
       composer = nextComposer;
+      syncGtaoPass();
     })
     .catch(() => {
       postFxLoading = false;
@@ -187,7 +228,7 @@ function ensurePostFx() {
 function resizePostFx() {
   if (!composer) return;
   composer.setSize(window.innerWidth, window.innerHeight);
-  gtaoPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+  if (gtaoPass) gtaoPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
   bloomPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
 }
 
@@ -197,7 +238,7 @@ function renderFrame() {
   if (settings.bloomEnabled || gtaoDesired) {
     ensurePostFx();
     if (composer) {
-      gtaoPass.enabled = gtaoDesired;
+      if (gtaoPass) gtaoPass.enabled = gtaoDesired;
       filmicGradePass.uniforms.uTime.value = elapsed;
       filmicGradePass.uniforms.uChromatic.value = Math.min(1, shake.trauma * 1.1);
       composer.render();
@@ -273,6 +314,9 @@ const settings = {
 
 function applyQualityPreset(level) {
   settings.quality = level;
+  autoLevel = 0;
+  goodWindows = 0;
+  qualityCooldown = 3;
   const effective = resolveEffectiveQuality(level, detectedTier);
   if (shouldRebuildArenaForTierChange(activeArenaTier, effective)) {
     rebuildArenaForCurrentMap(effective);
@@ -289,7 +333,7 @@ function applyQualityPreset(level) {
   arenaView.setIblEnabled(budget.ibl);
   arenaView.setDustVisible(budget.dust);
   gtaoDesired = budget.gtao;
-  if (gtaoPass) gtaoPass.enabled = gtaoDesired;
+  syncGtaoPass();
   settings.bloomEnabled = budget.bloom;
   camera.far = budget.cameraFar;
   vfx.setQualityScale(budget.vfxScale);
@@ -318,6 +362,7 @@ let goodWindows = 0;
 let lastFps = 0;
 
 function applyAutoLevel(level) {
+  if (settings.quality !== 'auto') return;
   if (level === autoLevel) return;
   autoLevel = level;
   qualityCooldown = 3;
@@ -341,7 +386,7 @@ function applyAutoLevel(level) {
   const wantIbl = level < 3 && budget.ibl;
 
   gtaoDesired = wantPostFx && budget.gtao;
-  if (gtaoPass) gtaoPass.enabled = gtaoDesired;
+  syncGtaoPass();
   settings.bloomEnabled = wantPostFx && budget.bloom;
   if (hud.el.bloomCheck) hud.el.bloomCheck.checked = settings.bloomEnabled;
 
@@ -400,6 +445,13 @@ window.__szQuality = () => {
     triangles: renderer.info.render.triangles,
     geometries: renderer.info.memory.geometries,
     textures: renderer.info.memory.textures,
+    bloomEnabled: Boolean(settings.bloomEnabled),
+    gtaoDesired: Boolean(gtaoDesired),
+    gtaoAllocated: Boolean(gtaoPass),
+    shadowsEnabled: Boolean(renderer.shadowMap.enabled),
+    composerPasses: composer ? composer.passes.map((p) => p.constructor?.name || 'Pass') : [],
+    sceneReady: Boolean(arenaView.isSceneReady?.()) && (!(settings.bloomEnabled || gtaoDesired) || Boolean(composer)),
+    assetVersion: ASSET_VERSION,
     ...propStats,
   };
 };
@@ -2104,7 +2156,7 @@ hud.el.shadowsCheck?.addEventListener('change', () => {
 });
 hud.el.aoCheck?.addEventListener('change', () => {
   gtaoDesired = hud.el.aoCheck.checked;
-  if (gtaoPass) gtaoPass.enabled = gtaoDesired;
+  syncGtaoPass();
 });
 hud.el.resScaleSlider?.addEventListener('input', () => {
   const pct = Number(hud.el.resScaleSlider.value);
@@ -2884,7 +2936,7 @@ renderer.setAnimationLoop(() => {
     fpsAccum = 0;
     if (samples >= 20 && avgFps < 480 && avgFps > displayHz) displayHz = avgFps;
 
-    if (qualityCooldown <= 0) {
+    if (settings.quality === 'auto' && qualityCooldown <= 0) {
       const smoothTarget = 1000 / (1000 / displayHz + 1.5);
       if (avgFps < smoothTarget) {
         goodWindows = 0;
