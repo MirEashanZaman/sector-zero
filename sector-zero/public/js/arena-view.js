@@ -22,6 +22,8 @@ import {
   loadOptionalPropGltf,
   shouldPreserveAuthoredPBR,
   isSkinTintExcludedMaterial,
+  versionedAssetUrl,
+  createSceneReadinessTracker,
 } from './asset-pipeline.js';
 
 export function getSharedGltfLoader() {
@@ -33,7 +35,7 @@ export async function loadAnimatedGltfClone(url) {
     getAssetGltfLoader(),
     import('three/addons/utils/SkeletonUtils.js'),
   ]);
-  const gltf = await loader.loadAsync(url);
+  const gltf = await loader.loadAsync(versionedAssetUrl(url));
   const root = SkeletonUtils.clone(gltf.scene);
   root.traverse((o) => {
     if (o.isMesh) {
@@ -296,9 +298,11 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           ? { fog: 0x768594, sky: 0xbcd2ea, gnd: 0x423f3a, sunCol: 0xffe0b8, sunInt: isLow ? 2.9 : 3.7, sunPos: [-38, 25, 24] }
           : { fog: 0x8592a0, sky: 0xc2d5ea, gnd: 0x44403a, sunCol: 0xffecd2, sunInt: isLow ? 2.9 : 3.7, sunPos: [28, 36, 18] };
 
-  const envControl = createAtmosphericEnvironment(renderer, scene, isLow ? null : '/assets/env/sky.hdr', {
+  const readiness = createSceneReadinessTracker({ expectedProps: 0, iblRequired: !isLow });
+  const envControl = createAtmosphericEnvironment(renderer, scene, isLow ? null : versionedAssetUrl('/assets/env/sky.hdr'), {
     lowPower: isLow,
     timeOfDay: tod,
+    onIblSettled: () => readiness.markIblSettled(),
   });
   scene.fog = new THREE.FogExp2(todLighting.fog, tod === 'night_ops' ? 0.014 : arenaHalf > 35 ? 0.0056 : 0.0074);
 
@@ -988,61 +992,71 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       if (!grouped.has(p.name)) grouped.set(p.name, []);
       grouped.get(p.name).push(p);
     }
+    readiness.setExpectedProps(grouped.size);
     let delayMs = 120;
     for (const [propName, list] of grouped.entries()) {
       const tid = setTimeout(() => {
         if (disposed) return;
-        loadOptionalPropGltf(propName, list[0].size, renderer).then((template) => {
-          if (!template || disposed) return;
-          const allowShadow = !noShadowProps.has(propName);
-          template.traverse((o) => {
-            if (o.isMesh) {
-              o.castShadow = allowShadow;
-              o.receiveShadow = true;
+        loadOptionalPropGltf(propName, list[0].size, renderer)
+          .then((template) => {
+            if (disposed) return;
+            if (!template) {
+              readiness.markPropSettled(propName, false);
+              return;
             }
+            const allowShadow = !noShadowProps.has(propName);
+            template.traverse((o) => {
+              if (o.isMesh) {
+                o.castShadow = allowShadow;
+                o.receiveShadow = true;
+              }
+            });
+            const isSmall = smallCullProps.has(propName);
+            const compactMap = arenaHalf <= 32;
+            const farDist = isSmall ? (compactMap ? 26 : 34) : compactMap ? 42 : 52;
+            const b = new THREE.Box3().setFromObject(template);
+            const bSize = b.getSize(new THREE.Vector3());
+            const bCenter = b.getCenter(new THREE.Vector3());
+            const validBounds =
+              !b.isEmpty() &&
+              Number.isFinite(bSize.x) &&
+              Number.isFinite(bSize.y) &&
+              Number.isFinite(bSize.z) &&
+              Number.isFinite(bCenter.x) &&
+              Number.isFinite(bCenter.y) &&
+              Number.isFinite(bCenter.z);
+            if (!validBounds) {
+              console.warn(`[arena-view] Prop "${propName}" produced non-finite LOD bounds:`, bSize.toArray());
+            }
+            const proxyW = validBounds ? Math.max(0.3, bSize.x) : 1.0;
+            const proxyH = validBounds ? Math.max(0.3, bSize.y) : 1.0;
+            const proxyD = validBounds ? Math.max(0.3, bSize.z) : 1.0;
+            const proxyCenter = validBounds ? bCenter : new THREE.Vector3(0, 0.5, 0);
+            const proxyGeom = isSmall ? null : new THREE.BoxGeometry(proxyW, proxyH, proxyD);
+            for (let i = 0; i < list.length; i++) {
+              const p = list[i];
+              const lod = new THREE.LOD();
+              const nearObj = i === 0 ? template : template.clone(true);
+              lod.addLevel(nearObj, 0);
+              if (proxyGeom) {
+                const farMesh = new THREE.Mesh(proxyGeom, proxyMat);
+                farMesh.position.copy(proxyCenter);
+                farMesh.castShadow = false;
+                farMesh.receiveShadow = true;
+                lod.addLevel(farMesh, farDist);
+              } else {
+                lod.addLevel(new THREE.Object3D(), farDist);
+              }
+              lod.position.set(p.x, p.y || 0, p.z);
+              lod.rotation.y = p.ry;
+              propGroup.add(lod);
+            }
+            loadedPropNames.add(propName);
+            readiness.markPropSettled(propName, true);
+          })
+          .catch(() => {
+            if (!disposed) readiness.markPropSettled(propName, false);
           });
-          const isSmall = smallCullProps.has(propName);
-          const compactMap = arenaHalf <= 32;
-          const farDist = isSmall ? (compactMap ? 26 : 34) : compactMap ? 42 : 52;
-          const b = new THREE.Box3().setFromObject(template);
-          const bSize = b.getSize(new THREE.Vector3());
-          const bCenter = b.getCenter(new THREE.Vector3());
-          const validBounds =
-            !b.isEmpty() &&
-            Number.isFinite(bSize.x) &&
-            Number.isFinite(bSize.y) &&
-            Number.isFinite(bSize.z) &&
-            Number.isFinite(bCenter.x) &&
-            Number.isFinite(bCenter.y) &&
-            Number.isFinite(bCenter.z);
-          if (!validBounds) {
-            console.warn(`[arena-view] Prop "${propName}" produced non-finite LOD bounds:`, bSize.toArray());
-          }
-          const proxyW = validBounds ? Math.max(0.3, bSize.x) : 1.0;
-          const proxyH = validBounds ? Math.max(0.3, bSize.y) : 1.0;
-          const proxyD = validBounds ? Math.max(0.3, bSize.z) : 1.0;
-          const proxyCenter = validBounds ? bCenter : new THREE.Vector3(0, 0.5, 0);
-          const proxyGeom = isSmall ? null : new THREE.BoxGeometry(proxyW, proxyH, proxyD);
-          for (let i = 0; i < list.length; i++) {
-            const p = list[i];
-            const lod = new THREE.LOD();
-            const nearObj = i === 0 ? template : template.clone(true);
-            lod.addLevel(nearObj, 0);
-            if (proxyGeom) {
-              const farMesh = new THREE.Mesh(proxyGeom, proxyMat);
-              farMesh.position.copy(proxyCenter);
-              farMesh.castShadow = false;
-              farMesh.receiveShadow = true;
-              lod.addLevel(farMesh, farDist);
-            } else {
-              lod.addLevel(new THREE.Object3D(), farDist);
-            }
-            lod.position.set(p.x, p.y || 0, p.z);
-            lod.rotation.y = p.ry;
-            propGroup.add(lod);
-          }
-          loadedPropNames.add(propName);
-        });
       }, delayMs);
       propTimers.push(tid);
       delayMs += 90;
@@ -1311,6 +1325,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         loadedPropNames: Array.from(loadedPropNames).sort(),
       };
     },
+    isSceneReady() {
+      return readiness.isReady();
+    },
+    getReadinessStatus() {
+      return readiness.getStatus();
+    },
     setDestructibleBroken(id, broken = true) {
       const m = destructibleMeshes.get(id);
       if (m) m.visible = !broken;
@@ -1323,6 +1343,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     },
     dispose() {
       disposed = true;
+      readiness.dispose();
       if (soldierPreloadTimer) clearTimeout(soldierPreloadTimer);
       for (const tid of propTimers) clearTimeout(tid);
       propTimers.length = 0;
