@@ -227,38 +227,97 @@ const srv = spawn(process.execPath, ['server/server.js'], {
 await sleep(900);
 
 try {
+  const waitForState = (client, predicate, timeoutMs = 6000) =>
+    new Promise((resolve, reject) => {
+      const check = (msg) => {
+        if (msg && msg.type === 'state' && predicate(msg)) {
+          clearTimeout(timer);
+          client.stateListeners.delete(check);
+          resolve(msg);
+          return true;
+        }
+        return false;
+      };
+      const timer = setTimeout(() => {
+        client.stateListeners.delete(check);
+        reject(new Error('Timed out waiting for authoritative state snapshot'));
+      }, timeoutMs);
+      client.stateListeners.add(check);
+      const current = client.getState();
+      if (current) check(current);
+    });
+
   const connectClient = (weapon) =>
     new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
       const inbox = [];
+      const stateListeners = new Set();
       let state = null;
-      ws.on('open', () => {
-        ws.send(
-          JSON.stringify({
-            type: 'join',
-            roomCode: 'HIST_TEST',
-            mode: 'ffa',
-            mapId: 'compound',
-            botCount: 0,
-            characterId: 'vanguard',
-          })
-        );
-      });
+      let id = null;
+      let spawn = null;
+      let joined = false;
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('WS join timeout'));
+        }
+      }, 6000);
       ws.on('message', (raw) => {
         if (typeof raw !== 'string' && !(raw instanceof Buffer)) return;
         const text = raw.toString();
         if (!text.startsWith('{')) return;
         const msg = JSON.parse(text);
         inbox.push(msg);
-        if (msg.type === 'state') state = msg;
-        if (msg.type === 'welcome') resolve({ ws, id: msg.id, spawn: msg.spawn, inbox, getState: () => state, weapon });
+        if (msg.type === 'welcome' && !joined) {
+          id = msg.id;
+          spawn = msg.spawn;
+          joined = true;
+          ws.send(
+            JSON.stringify({
+              type: 'join',
+              roomCode: 'PUBLIC',
+              mode: 'ffa',
+              mapId: 'compound',
+              botCount: 0,
+              characterId: 'vanguard',
+            })
+          );
+          return;
+        }
+        if (msg.type === 'state') {
+          state = msg;
+          for (const fn of [...stateListeners]) fn(msg);
+          if (!settled && joined && msg.mode === 'ffa' && msg.players?.some((p) => p.id === id)) {
+            settled = true;
+            clearTimeout(timer);
+            resolve({ ws, id, spawn, inbox, stateListeners, getState: () => state, weapon });
+          }
+        }
       });
-      ws.on('error', reject);
-      setTimeout(() => reject(new Error('WS timeout')), 6000);
+      ws.on('error', (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
     });
 
   const shooter = await connectClient('rail');
   const victim = await connectClient('pulse');
+
+  // Wait for a fresh post-join state snapshot confirming both clients in the same FFA room
+  await Promise.all([
+    waitForState(
+      shooter,
+      (st) => st.mode === 'ffa' && st.players?.some((p) => p.id === shooter.id) && st.players?.some((p) => p.id === victim.id)
+    ),
+    waitForState(
+      victim,
+      (st) => st.mode === 'ffa' && st.players?.some((p) => p.id === shooter.id) && st.players?.some((p) => p.id === victim.id)
+    ),
+  ]);
 
   let seqS = 1;
   let seqV = 1;
@@ -282,10 +341,10 @@ try {
   const getPos = (client) => {
     const st = client.getState();
     const self = st?.players?.find((p) => p.id === client.id);
-    return self ? { x: self.x, y: self.y, z: self.z } : client.spawn;
+    assert.ok(self, `Authoritative state must contain player ${client.id}`);
+    return { x: self.x, y: self.y, z: self.z };
   };
 
-  await sleep(200);
   // Run 42 ticks (~2.3s) so server's 32-slot circular buffer wraps around cleanly.
   // Steps 1..24: move into center courtyard at (0, -2) and (0, 2).
   // Steps 25..34: victim holds at (0, 2) while history continues wrapping.
@@ -335,11 +394,16 @@ try {
   for (let s = 0; s < 3 && !victim.inbox.some((m) => m.type === 'killcam'); s++) {
     sendMove(victim, 0, 2, seqV++);
     await sleep(980);
+    const curS = getPos(shooter);
+    const curV = getPos(victim);
+    const fdx = curV.x - curS.x;
+    const fdz = curV.z - curS.z;
+    const fLen = Math.hypot(fdx, fdz) || 1;
     shooter.ws.send(
       JSON.stringify({
         type: 'fire',
-        origin: [0, 1.65, -2],
-        dir: [0, 0, 1],
+        origin: [curS.x, curS.y + 1.4, curS.z],
+        dir: [fdx / fLen, 0, fdz / fLen],
         weapon: 'rail',
         latencyMs: 50,
       })
