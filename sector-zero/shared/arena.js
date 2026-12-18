@@ -12,12 +12,12 @@ export function getActiveMapId() {
   return activeMapId;
 }
 
-export function getArenaHalf() {
-  return activeHalf;
+export function getArenaHalf(mapId = null) {
+  return mapId ? getMapData(mapId).half : activeHalf;
 }
 
-export function getWallHeight() {
-  return activeWallHeight;
+export function getWallHeight(mapId = null) {
+  return mapId ? getMapData(mapId).wallHeight : activeWallHeight;
 }
 
 export const MAP_CALLOUTS = [...MAPS.compound.callouts];
@@ -174,22 +174,47 @@ function replaceArray(target, next) {
   for (const item of next) target.push(item);
 }
 
-replaceArray(DESTRUCTIBLE_PROPS, buildDestructibleProps(ARENA_BOXES));
+const MAP_DATA_CACHE = Object.create(null);
+for (const id of MAP_ORDER) {
+  const def = id === 'compound' ? DEFAULT_COMPOUND : MAPS[id];
+  const boxes = Object.freeze([...def.boxes]);
+  const destructibles = Object.freeze(buildDestructibleProps(boxes));
+  MAP_DATA_CACHE[id] = Object.freeze({
+    id,
+    half: def.half,
+    wallHeight: def.wallHeight,
+    boxes,
+    destructibles,
+    jumpPads: Object.freeze([...def.jumpPads]),
+    pickups: Object.freeze([...def.pickups]),
+    spawns: Object.freeze([...def.spawns]),
+    domZones: Object.freeze([...def.domZones]),
+    bombSites: Object.freeze([...def.bombSites]),
+    callouts: Object.freeze([...(def.callouts || [])]),
+  });
+}
+
+export function getMapData(mapId = activeMapId) {
+  if (mapId == null || mapId === activeMapId) return MAP_DATA_CACHE[activeMapId];
+  return MAP_DATA_CACHE[normalizeMapId(mapId)];
+}
+
+replaceArray(DESTRUCTIBLE_PROPS, MAP_DATA_CACHE.compound.destructibles);
 
 export function setActiveMap(mapId) {
   const id = normalizeMapId(mapId);
   activeMapId = id;
-  const def = id === 'compound' ? DEFAULT_COMPOUND : MAPS[id];
-  activeHalf = def.half;
-  activeWallHeight = def.wallHeight;
-  replaceArray(ARENA_BOXES, def.boxes);
-  replaceArray(DESTRUCTIBLE_PROPS, buildDestructibleProps(def.boxes));
-  replaceArray(JUMP_PADS, def.jumpPads);
-  replaceArray(PICKUP_SPAWNS, def.pickups);
-  replaceArray(SPAWN_POINTS, def.spawns);
-  replaceArray(DOMINATION_ZONES, def.domZones);
-  replaceArray(BOMB_SITES, def.bombSites);
-  replaceArray(MAP_CALLOUTS, def.callouts || []);
+  const cached = MAP_DATA_CACHE[id];
+  activeHalf = cached.half;
+  activeWallHeight = cached.wallHeight;
+  replaceArray(ARENA_BOXES, cached.boxes);
+  replaceArray(DESTRUCTIBLE_PROPS, cached.destructibles);
+  replaceArray(JUMP_PADS, cached.jumpPads);
+  replaceArray(PICKUP_SPAWNS, cached.pickups);
+  replaceArray(SPAWN_POINTS, cached.spawns);
+  replaceArray(DOMINATION_ZONES, cached.domZones);
+  replaceArray(BOMB_SITES, cached.bombSites);
+  replaceArray(MAP_CALLOUTS, cached.callouts);
   return id;
 }
 
@@ -222,11 +247,12 @@ export function intersectRayAABB(ox, oy, oz, dx, dy, dz, b, maxDist = Infinity) 
   return tmin >= 0 && tmin <= maxDist ? tmin : null;
 }
 
-export function raycastDestructible(ox, oy, oz, dx, dy, dz, maxDist = 200, brokenSet = null) {
+export function raycastDestructible(ox, oy, oz, dx, dy, dz, maxDist = 200, brokenSet = null, mapId = null) {
+  const props = mapId ? getMapData(mapId).destructibles : DESTRUCTIBLE_PROPS;
   let closest = maxDist;
   let hitProp = null;
-  for (let i = 0; i < DESTRUCTIBLE_PROPS.length; i++) {
-    const p = DESTRUCTIBLE_PROPS[i];
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
     if (brokenSet && brokenSet.has(p.id)) continue;
     const t = intersectRayAABB(ox, oy, oz, dx, dy, dz, p, closest);
     if (t !== null && t < closest) {
@@ -243,7 +269,8 @@ export function raycastDestructible(ox, oy, oz, dx, dy, dz, maxDist = 200, broke
     : null;
 }
 
-export function raycastArena(ox, oy, oz, dx, dy, dz, maxDist = 200) {
+export function raycastArena(ox, oy, oz, dx, dy, dz, maxDist = 200, mapId = null) {
+  const boxes = mapId ? getMapData(mapId).boxes : ARENA_BOXES;
   let closest = maxDist;
   let hit = false;
   let hitNormal = [0, 1, 0];
@@ -259,8 +286,8 @@ export function raycastArena(ox, oy, oz, dx, dy, dz, maxDist = 200) {
     }
   }
 
-  for (let i = 0; i < ARENA_BOXES.length; i++) {
-    const b = ARENA_BOXES[i];
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
     const t = intersectRayAABB(ox, oy, oz, dx, dy, dz, b, closest);
     if (t !== null && t < closest) {
       closest = t;
@@ -289,10 +316,11 @@ export function raycastArena(ox, oy, oz, dx, dy, dz, maxDist = 200) {
     : null;
 }
 
-export function getSurfaceMaterialAt(x, y, z) {
+export function getSurfaceMaterialAt(x, y, z, mapId = null) {
   if (y <= 0.08) return 'concrete';
-  for (let i = 0; i < ARENA_BOXES.length; i++) {
-    const b = ARENA_BOXES[i];
+  const boxes = mapId ? getMapData(mapId).boxes : ARENA_BOXES;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
     if (
       x >= b.min[0] - 0.5 &&
       x <= b.max[0] + 0.5 &&
@@ -308,10 +336,11 @@ export function getSurfaceMaterialAt(x, y, z) {
   return 'concrete';
 }
 
-export function getFloorHeightAt(x, z, maxY = 10) {
+export function getFloorHeightAt(x, z, maxY = 10, mapId = null) {
+  const boxes = mapId ? getMapData(mapId).boxes : ARENA_BOXES;
   let best = 0;
-  for (let i = 0; i < ARENA_BOXES.length; i++) {
-    const b = ARENA_BOXES[i];
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
     if (b.max[1] > maxY) continue;
     if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2]) {
       if (b.max[1] > best) best = b.max[1];
@@ -320,17 +349,17 @@ export function getFloorHeightAt(x, z, maxY = 10) {
   return best;
 }
 
-export function getGroundSupportAt(x, y, z, yaw = 0) {
+export function getGroundSupportAt(x, y, z, yaw = 0, mapId = null) {
   const step = 0.42;
   const fx = -Math.sin(yaw) * step;
   const fz = -Math.cos(yaw) * step;
   const rx = Math.cos(yaw) * 0.24;
   const rz = -Math.sin(yaw) * 0.24;
   const ceiling = y + 0.9;
-  const hFwd = getFloorHeightAt(x + fx, z + fz, ceiling);
-  const hBack = getFloorHeightAt(x - fx, z - fz, ceiling);
-  const hLeft = getFloorHeightAt(x - rx, z - rz, ceiling);
-  const hRight = getFloorHeightAt(x + rx, z + rz, ceiling);
+  const hFwd = getFloorHeightAt(x + fx, z + fz, ceiling, mapId);
+  const hBack = getFloorHeightAt(x - fx, z - fz, ceiling, mapId);
+  const hLeft = getFloorHeightAt(x - rx, z - rz, ceiling, mapId);
+  const hRight = getFloorHeightAt(x + rx, z + rz, ceiling, mapId);
   const slopePitch = Math.max(-0.48, Math.min(0.48, Math.atan2(hFwd - hBack, step * 2)));
   const footDeltaL = Math.max(-0.28, Math.min(0.28, hLeft - y));
   const footDeltaR = Math.max(-0.28, Math.min(0.28, hRight - y));
@@ -338,7 +367,16 @@ export function getGroundSupportAt(x, y, z, yaw = 0) {
   return { slopePitch, footDeltaL, footDeltaR, hipDrop };
 }
 
-export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT, brokenSet = null) {
+export function resolvePlayerCollisions(
+  x,
+  y,
+  z,
+  vy,
+  radius = PLAYER_RADIUS,
+  height = PLAYER_HEIGHT,
+  brokenSet = null,
+  mapId = null
+) {
   let grounded = false;
 
   if (y <= 0) {
@@ -394,16 +432,21 @@ export function resolvePlayerCollisions(x, y, z, vy, radius = PLAYER_RADIUS, hei
     }
   };
 
-  for (let i = 0; i < ARENA_BOXES.length; i++) {
-    collideBox(ARENA_BOXES[i]);
+  const mapData = mapId ? getMapData(mapId) : null;
+  const boxes = mapData ? mapData.boxes : ARENA_BOXES;
+  const destructibles = mapData ? mapData.destructibles : DESTRUCTIBLE_PROPS;
+  const half = mapData ? mapData.half : activeHalf;
+
+  for (let i = 0; i < boxes.length; i++) {
+    collideBox(boxes[i]);
   }
-  for (let i = 0; i < DESTRUCTIBLE_PROPS.length; i++) {
-    const dp = DESTRUCTIBLE_PROPS[i];
+  for (let i = 0; i < destructibles.length; i++) {
+    const dp = destructibles[i];
     if (brokenSet && brokenSet.has(dp.id)) continue;
     collideBox(dp);
   }
 
-  const limit = activeHalf - radius;
+  const limit = half - radius;
   x = Math.max(-limit, Math.min(limit, x));
   z = Math.max(-limit, Math.min(limit, z));
 
@@ -426,10 +469,11 @@ export function intersectRaySphere(ox, oy, oz, dx, dy, dz, sx, sy, sz, radius, m
   return null;
 }
 
-export function canVaultCover(x, y, z, fwdX, fwdZ) {
+export function canVaultCover(x, y, z, fwdX, fwdZ, mapId = null) {
+  const boxes = mapId ? getMapData(mapId).boxes : ARENA_BOXES;
   const probeX = x + fwdX * 1.05;
   const probeZ = z + fwdZ * 1.05;
-  for (const b of ARENA_BOXES) {
+  for (const b of boxes) {
     if (b.style === 'wall') continue;
     if (
       probeX >= b.min[0] - 0.25 &&
