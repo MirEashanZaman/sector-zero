@@ -667,6 +667,12 @@ let selfAvatar = null;
 const remoteAvatars = new Map();
 const projectileMeshes = new Map();
 const grenadeMeshes = new Map();
+const SHARED_GRENADE_GEOM = new THREE.CylinderGeometry(0.055, 0.055, 0.14, 8);
+const SHARED_GRENADE_MATERIALS = {
+  frag: new THREE.MeshStandardMaterial({ color: 0x3b4534, roughness: 0.55, metalness: 0.4 }),
+  smoke: new THREE.MeshStandardMaterial({ color: 0x6b7268, roughness: 0.55, metalness: 0.4 }),
+  flash: new THREE.MeshStandardMaterial({ color: 0xb8b8be, roughness: 0.55, metalness: 0.4 }),
+};
 const supplyDropMeshes = new Map();
 let supplyReadyState = false;
 let overdriveUntilMs = 0;
@@ -1773,11 +1779,8 @@ function handleStateSnapshot(msg) {
     activeGrenades.add(gr.id);
     let gm = grenadeMeshes.get(gr.id);
     if (!gm) {
-      const col = gr.kind === 'smoke' ? 0x6b7268 : gr.kind === 'flash' ? 0xb8b8be : 0x3b4534;
-      gm = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.055, 0.055, 0.14, 8),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.55, metalness: 0.4 })
-      );
+      const mat = SHARED_GRENADE_MATERIALS[gr.kind] || SHARED_GRENADE_MATERIALS.frag;
+      gm = new THREE.Mesh(SHARED_GRENADE_GEOM, mat);
       scene.add(gm);
       grenadeMeshes.set(gr.id, gm);
     }
@@ -1787,8 +1790,6 @@ function handleStateSnapshot(msg) {
   for (const [id, gm] of grenadeMeshes.entries()) {
     if (!activeGrenades.has(id)) {
       scene.remove(gm);
-      gm.geometry.dispose();
-      gm.material.dispose();
       grenadeMeshes.delete(id);
     }
   }
