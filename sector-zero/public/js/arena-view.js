@@ -215,6 +215,45 @@ function getCompoundSignMaterial() {
   return compoundSignMaterial;
 }
 
+const districtSignMaterials = new Map();
+function getDistrictSignMaterial(key, title, subtitle, accentHex = '#e6a84c') {
+  if (districtSignMaterials.has(key)) return districtSignMaterials.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1b222c';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, c.width, 14);
+  ctx.fillRect(0, c.height - 10, c.width, 10);
+  ctx.strokeStyle = '#3d4958';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 22, c.width - 20, c.height - 40);
+  ctx.fillStyle = '#eef2f6';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 40px sans-serif';
+  ctx.fillText(title, c.width / 2, 78);
+  ctx.fillStyle = '#b4c0ce';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText(subtitle, c.width / 2, 118);
+
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({
+    map: texture,
+    emissive: new THREE.Color(accentHex),
+    emissiveMap: texture,
+    emissiveIntensity: 0.22,
+    roughness: 0.65,
+    metalness: 0.2,
+    side: THREE.DoubleSide,
+  });
+  districtSignMaterials.set(key, mat);
+  return mat;
+}
+
 function mergeStaticGroupByMaterial(group) {
   group.updateMatrixWorld(true);
   const buckets = new Map();
@@ -286,6 +325,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
 
   const isCompound = activeMap.id === 'compound';
+  const isDistrict = activeMap.id === 'district';
   const tod = activeMap.timeOfDay || 'noon';
   renderer.toneMappingExposure =
     tod === 'night_ops' ? 1.14 : tod === 'dusk' ? 1.08 : tod === 'dawn' ? 1.05 : 1.0;
@@ -333,6 +373,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const floorRepeat = Math.max(14, Math.round(arenaHalf * 0.5));
   const floorMat = createConcreteFloorPBR(floorRepeat, floorRepeat, maxAniso, true);
   if (isCompound) floorMat.color.setHex(0xd0c8b7);
+  else if (isDistrict) floorMat.color.setHex(0xb2b6bc);
   applyExternalPbrMaps(floorMat, '/assets/textures/ground', floorRepeat, floorRepeat, maxAniso);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(arenaHalf * 2, arenaHalf * 2),
@@ -345,12 +386,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   let sharedSkylineMat = null;
   const materials = {
-    wall: createPanelPBR({ baseHex: isCompound ? '#77746a' : '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: true }),
-    pillar: createPanelPBR({ baseHex: isCompound ? '#66645a' : '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
-    cover: createPanelPBR({ baseHex: isCompound ? '#465044' : '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso, fastMode: isLow }),
-    platform: createPanelPBR({ baseHex: isCompound ? '#505653' : '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso, fastMode: isLow }),
-    bridge: createPanelPBR({ baseHex: isCompound ? '#414a46' : '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso, fastMode: isLow }),
-    ramp: createPanelPBR({ baseHex: isCompound ? '#626154' : '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso, fastMode: isLow }),
+    wall: createPanelPBR({ baseHex: isCompound ? '#77746a' : isDistrict ? '#666a70' : '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: true }),
+    pillar: createPanelPBR({ baseHex: isCompound ? '#66645a' : isDistrict ? '#565c64' : '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
+    cover: createPanelPBR({ baseHex: isCompound ? '#465044' : isDistrict ? '#434b52' : '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso, fastMode: isLow }),
+    platform: createPanelPBR({ baseHex: isCompound ? '#505653' : isDistrict ? '#4c5258' : '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso, fastMode: isLow }),
+    bridge: createPanelPBR({ baseHex: isCompound ? '#414a46' : isDistrict ? '#444b52' : '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso, fastMode: isLow }),
+    ramp: createPanelPBR({ baseHex: isCompound ? '#626154' : isDistrict ? '#585c62' : '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso, fastMode: isLow }),
   };
   applyExternalPbrMaps(materials.wall, '/assets/textures/wall', 2, 1, maxAniso);
   applyExternalPbrMaps(materials.pillar, '/assets/textures/pillar', 1, 2, maxAniso);
@@ -364,7 +405,11 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     : createGunmetalPBR('#2a2d30', maxAniso);
   const rustSteelMat = new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.78, metalness: 0.65 });
   const galvRailMat = new THREE.MeshStandardMaterial({ color: 0x73787c, roughness: 0.45, metalness: 0.82 });
-  const concreteCapMat = new THREE.MeshStandardMaterial({ color: isCompound ? 0x605e53 : 0x62605a, roughness: 0.9, metalness: 0.04 });
+  const concreteCapMat = new THREE.MeshStandardMaterial({
+    color: isCompound ? 0x605e53 : isDistrict ? 0x50555d : 0x62605a,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
   const archGlassMat = new THREE.MeshStandardMaterial({
     color: tod === 'night_ops' || tod === 'dusk' ? 0x2a3e54 : 0x1e2c38,
     emissive: tod === 'night_ops' || tod === 'dusk' ? 0x5c4224 : 0x0a1016,
@@ -442,6 +487,102 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       baseSkirt.position.set(b.center[0], 0.07, b.center[2]);
       baseSkirt.receiveShadow = true;
       arenaGroup.add(baseSkirt);
+    } else if (isDistrict && b.style === 'pillar' && b.size[0] >= 3.0) {
+      const plinth = new THREE.Mesh(
+        new THREE.BoxGeometry(b.size[0] + 0.24, 0.52, b.size[2] + 0.24),
+        concreteCapMat
+      );
+      plinth.position.set(b.center[0], 0.26, b.center[2]);
+      plinth.receiveShadow = !isLow;
+      arenaGroup.add(plinth);
+
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const pilaster = new THREE.Mesh(
+            new THREE.BoxGeometry(0.26, b.size[1] + 0.08, 0.26),
+            darkSteelMat
+          );
+          pilaster.position.set(
+            b.center[0] + sx * (b.size[0] * 0.5 + 0.02),
+            b.center[1] + 0.04,
+            b.center[2] + sz * (b.size[2] * 0.5 + 0.02)
+          );
+          pilaster.receiveShadow = !isLow;
+          arenaGroup.add(pilaster);
+        }
+      }
+
+      const belt = new THREE.Mesh(
+        new THREE.BoxGeometry(b.size[0] + 0.28, 0.22, b.size[2] + 0.28),
+        concreteCapMat
+      );
+      belt.position.set(b.center[0], b.min[1] + 3.35, b.center[2]);
+      belt.receiveShadow = !isLow;
+      arenaGroup.add(belt);
+
+      const roofCap = new THREE.Mesh(
+        new THREE.BoxGeometry(b.size[0] + 0.3, 0.24, b.size[2] + 0.3),
+        concreteCapMat
+      );
+      roofCap.position.set(b.center[0], b.max[1] + 0.12, b.center[2]);
+      roofCap.receiveShadow = !isLow;
+      arenaGroup.add(roofCap);
+
+      if (!isLow) {
+        for (const lvl of [1.95, 4.9]) {
+          const winFrameZ = new THREE.Mesh(
+            new THREE.BoxGeometry(1.48, 1.35, b.size[2] + 0.12),
+            darkSteelMat
+          );
+          winFrameZ.position.set(b.center[0], b.min[1] + lvl, b.center[2]);
+          arenaGroup.add(winFrameZ);
+          const winPaneZ = new THREE.Mesh(
+            new THREE.BoxGeometry(1.26, 1.12, b.size[2] + 0.16),
+            archGlassMat
+          );
+          winPaneZ.position.copy(winFrameZ.position);
+          arenaGroup.add(winPaneZ);
+
+          const winFrameX = new THREE.Mesh(
+            new THREE.BoxGeometry(b.size[0] + 0.12, 1.35, 1.48),
+            darkSteelMat
+          );
+          winFrameX.position.set(b.center[0], b.min[1] + lvl, b.center[2]);
+          arenaGroup.add(winFrameX);
+          const winPaneX = new THREE.Mesh(
+            new THREE.BoxGeometry(b.size[0] + 0.16, 1.12, 1.26),
+            archGlassMat
+          );
+          winPaneX.position.copy(winFrameX.position);
+          arenaGroup.add(winPaneX);
+        }
+
+        const isWaterTankTower = b.id === 'pillar_dne' || b.id === 'pillar_dsw';
+        if (isWaterTankTower) {
+          const tankBase = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.42, 1.2), darkSteelMat);
+          tankBase.position.set(b.center[0] - 0.35, b.max[1] + 0.45, b.center[2] - 0.25);
+          arenaGroup.add(tankBase);
+          const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.35, 10), hvacMat);
+          tank.position.set(b.center[0] - 0.35, b.max[1] + 1.32, b.center[2] - 0.25);
+          arenaGroup.add(tank);
+          const tankLid = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.38, 10), darkSteelMat);
+          tankLid.position.set(b.center[0] - 0.35, b.max[1] + 2.18, b.center[2] - 0.25);
+          arenaGroup.add(tankLid);
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 2.3, 6), galvRailMat);
+          mast.position.set(b.center[0] + 0.85, b.max[1] + 1.38, b.center[2] + 0.75);
+          arenaGroup.add(mast);
+        } else {
+          const hvac = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.76, 0.96), hvacMat);
+          hvac.position.set(b.center[0] + 0.35, b.max[1] + 0.62, b.center[2] - 0.25);
+          arenaGroup.add(hvac);
+          const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.24, 10), darkSteelMat);
+          vent.position.set(hvac.position.x, b.max[1] + 1.1, hvac.position.z);
+          arenaGroup.add(vent);
+          const duct = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 1.1), galvRailMat);
+          duct.position.set(b.center[0] - 0.55, b.max[1] + 0.4, b.center[2] + 0.35);
+          arenaGroup.add(duct);
+        }
+      }
     } else if (b.style === 'pillar' && b.size[0] >= 4.0) {
       const ribCount = 4;
       for (let r = 0; r < ribCount; r++) {
@@ -582,6 +723,171 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     }
   }
 
+  if (isDistrict && !isUltraLow) {
+    // 1. Urban asphalt Main Boulevard (N-S) & Cross Avenue (E-W), merged into arenaGroup
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x2d3239, roughness: 0.88, metalness: 0.06 });
+    const sidewalkTrimMat = new THREE.MeshStandardMaterial({ color: 0x737982, roughness: 0.9, metalness: 0.04 });
+    const roadYellowMat = new THREE.MeshStandardMaterial({ color: 0xd9b85b, roughness: 0.78, metalness: 0.04 });
+    const roadWhiteMat = new THREE.MeshStandardMaterial({ color: 0xcfd6de, roughness: 0.8, metalness: 0.04 });
+
+    const blvdNS = new THREE.Mesh(new THREE.PlaneGeometry(21.6, arenaHalf * 2 - 2.4), asphaltMat);
+    blvdNS.rotation.x = -Math.PI / 2;
+    blvdNS.position.set(0, 0.014, 0);
+    blvdNS.receiveShadow = !isLow;
+    arenaGroup.add(blvdNS);
+
+    const aveEW = new THREE.Mesh(new THREE.PlaneGeometry(arenaHalf * 2 - 2.4, 14.8), asphaltMat);
+    aveEW.rotation.x = -Math.PI / 2;
+    aveEW.position.set(0, 0.012, 0);
+    aveEW.receiveShadow = !isLow;
+    arenaGroup.add(aveEW);
+
+    // Flush curb borders along N-S Boulevard & E-W Avenue (split around central intersection)
+    for (const side of [-1, 1]) {
+      for (const zSeg of [-27.2, 27.2]) {
+        const curbNS = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.04, 38.6), sidewalkTrimMat);
+        curbNS.position.set(side * 11.0, 0.02, zSeg);
+        curbNS.receiveShadow = !isLow;
+        arenaGroup.add(curbNS);
+      }
+      for (const xSeg of [-29.0, 29.0]) {
+        const curbEW = new THREE.Mesh(new THREE.BoxGeometry(35.0, 0.04, 0.45), sidewalkTrimMat);
+        curbEW.position.set(xSeg, 0.02, side * 7.6);
+        curbEW.receiveShadow = !isLow;
+        arenaGroup.add(curbEW);
+      }
+    }
+
+    // Double yellow centerlines & dashed lane dividers
+    const dblLineGeomNS = new THREE.PlaneGeometry(0.14, 11.0);
+    for (const zCenter of [-38.5, 38.5]) {
+      for (const dx of [-0.2, 0.2]) {
+        const line = new THREE.Mesh(dblLineGeomNS, roadYellowMat);
+        line.rotation.x = -Math.PI / 2;
+        line.position.set(dx, 0.018, zCenter);
+        arenaGroup.add(line);
+      }
+    }
+    const dblLineGeomEW = new THREE.PlaneGeometry(28.0, 0.14);
+    for (const xCenter of [-30.0, 30.0]) {
+      for (const dz of [-0.2, 0.2]) {
+        const line = new THREE.Mesh(dblLineGeomEW, roadYellowMat);
+        line.rotation.x = -Math.PI / 2;
+        line.position.set(xCenter, 0.018, dz);
+        arenaGroup.add(line);
+      }
+    }
+    const dashGeomNS = new THREE.PlaneGeometry(0.2, 2.2);
+    for (const xLane of [-5.5, 5.5]) {
+      for (const zDash of [-42, -36, -15, -11, 11, 15, 36, 42]) {
+        const dash = new THREE.Mesh(dashGeomNS, roadWhiteMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(xLane, 0.018, zDash);
+        arenaGroup.add(dash);
+      }
+    }
+
+    // Zebra crosswalks around central Main Blvd intersection
+    const xwalkNS = new THREE.PlaneGeometry(0.75, 2.6);
+    for (const zWalk of [-9.2, 9.2]) {
+      for (let sx = -8.5; sx <= 8.5; sx += 1.7) {
+        const bar = new THREE.Mesh(xwalkNS, roadWhiteMat);
+        bar.rotation.x = -Math.PI / 2;
+        bar.position.set(sx, 0.019, zWalk);
+        arenaGroup.add(bar);
+      }
+    }
+    const xwalkEW = new THREE.PlaneGeometry(2.6, 0.75);
+    for (const xWalk of [-13.0, 13.0]) {
+      for (let sz = -5.4; sz <= 5.4; sz += 1.8) {
+        const bar = new THREE.Mesh(xwalkEW, roadWhiteMat);
+        bar.rotation.x = -Math.PI / 2;
+        bar.position.set(xWalk, 0.019, sz);
+        arenaGroup.add(bar);
+      }
+    }
+
+    // 2. North HQ & South Depot architectural facade detailing + sector signage
+    const nhqSignMat = getDistrictSignMaterial('nhq', 'NORTH HQ', 'SECTOR 04 — COMMAND', '#e6a84c');
+    const sdepSignMat = getDistrictSignMaterial('sdep', 'SOUTH DEPOT', 'TRANSIT & LOGISTICS', '#5ec2e6');
+    const westSignMat = getDistrictSignMaterial('west', 'WEST ALLEY', 'INDUSTRIAL ACCESS', '#d98a4e');
+    const eastSignMat = getDistrictSignMaterial('east', 'EAST MARKET', 'COMMERCIAL PLAZA', '#63c4a7');
+
+    const bldgConfigs = [
+      { z: -24, signMat: nhqSignMat, faceSignZ: -18.62, faceRot: 0 },
+      { z: 24, signMat: sdepSignMat, faceSignZ: 18.62, faceRot: Math.PI },
+    ];
+    for (const cfg of bldgConfigs) {
+      // Facade cornice belt at roofline y=3.86
+      const cornice = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.24, 10.4), concreteCapMat);
+      cornice.position.set(0, 3.86, cfg.z);
+      cornice.receiveShadow = !isLow;
+      arenaGroup.add(cornice);
+
+      // Vertical corner & entrance-flanking pilasters
+      for (const px of [-7.05, -2.05, 2.05, 7.05]) {
+        for (const pz of [cfg.z - 5.05, cfg.z + 5.05]) {
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.9, 0.28), darkSteelMat);
+          pil.position.set(px, 1.95, pz);
+          arenaGroup.add(pil);
+        }
+      }
+
+      // Rooftop illuminated header signboard facing Main Blvd (above 2nd-floor rail, zero sightline block)
+      const signFrame = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.55, 0.18), darkSteelMat);
+      signFrame.position.set(0, 5.95, cfg.faceSignZ);
+      arenaGroup.add(signFrame);
+      const signFace = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 1.35), cfg.signMat);
+      signFace.position.set(0, 5.95, cfg.faceSignZ + (cfg.faceRot === 0 ? 0.11 : -0.11));
+      signFace.rotation.y = cfg.faceRot;
+      arenaGroup.add(signFace);
+
+      // Side parapet sign struts
+      for (const sx of [-2.4, 2.4]) {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 0.12), darkSteelMat);
+        strut.position.set(sx, 5.2, cfg.faceSignZ);
+        arenaGroup.add(strut);
+      }
+
+      // Rooftop comms mast on west corner of roof parapet (non-blocking)
+      if (!isLow) {
+        const roofMast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 3.2, 6), galvRailMat);
+        roofMast.position.set(-6.7, 6.8, cfg.z + (cfg.z < 0 ? -4.7 : 4.7));
+        arenaGroup.add(roofMast);
+      }
+    }
+
+    // 3. Perimeter urban architectural horizontal reveal bands & district wall signage
+    const perimSignGeom = new THREE.PlaneGeometry(7.2, 2.25);
+    const perimSigns = [
+      { x: 0, z: -arenaHalf + 0.74, ry: 0, mat: nhqSignMat },
+      { x: 0, z: arenaHalf - 0.74, ry: Math.PI, mat: sdepSignMat },
+      { x: -arenaHalf + 0.74, z: 0, ry: Math.PI / 2, mat: westSignMat },
+      { x: arenaHalf - 0.74, z: 0, ry: -Math.PI / 2, mat: eastSignMat },
+    ];
+    for (const ps of perimSigns) {
+      const sMesh = new THREE.Mesh(perimSignGeom, ps.mat);
+      sMesh.position.set(ps.x, 5.8, ps.z);
+      sMesh.rotation.y = ps.ry;
+      arenaGroup.add(sMesh);
+    }
+    if (!isLow) {
+      // Mid-height architectural reveal band along all 4 perimeter walls
+      const bandNS = new THREE.BoxGeometry(arenaHalf * 2 - 1.2, 0.34, 0.22);
+      const bandEW = new THREE.BoxGeometry(0.22, 0.34, arenaHalf * 2 - 1.2);
+      for (const zSide of [-1, 1]) {
+        const bMesh = new THREE.Mesh(bandNS, concreteCapMat);
+        bMesh.position.set(0, 4.4, zSide * (arenaHalf - 0.72));
+        arenaGroup.add(bMesh);
+      }
+      for (const xSide of [-1, 1]) {
+        const bMesh = new THREE.Mesh(bandEW, concreteCapMat);
+        bMesh.position.set(xSide * (arenaHalf - 0.72), 4.4, 0);
+        arenaGroup.add(bMesh);
+      }
+    }
+  }
+
   if (isCompound && !isUltraLow) {
     const signGeom = new THREE.PlaneGeometry(6.4, 2.4);
     const signMat = getCompoundSignMaterial();
@@ -635,12 +941,19 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       roughness: 0.2,
     });
 
-    const floodPositions = [
-      [-23, 12.2, -23],
-      [23, 12.2, -23],
-      [-23, 12.2, 23],
-      [23, 12.2, 23],
-    ];
+    const floodPositions = isDistrict
+      ? [
+          [-37, 13.5, -37],
+          [37, 13.5, -37],
+          [-37, 13.5, 37],
+          [37, 13.5, 37],
+        ]
+      : [
+          [-23, 12.2, -23],
+          [23, 12.2, -23],
+          [-23, 12.2, 23],
+          [23, 12.2, 23],
+        ];
     for (const [fx, fy, fz] of floodPositions) {
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, fy, 8), lampHousingMat);
       mast.position.set(fx * 1.12, fy / 2, fz * 1.12);
@@ -728,6 +1041,92 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           beacon.castShadow = false;
           beacon.receiveShadow = false;
           arenaGroup.add(beacon);
+        }
+      }
+    } else if (isDistrict) {
+      // Coherent dusk urban skyline (stepped towers, rooftop penthouses, aviation beacons, no silos)
+      const makeUrbanFacadeTex = (tintHex, litChance) => {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = tintHex;
+        ctx.fillRect(0, 0, 256, 512);
+        for (let row = 0; row < 16; row++) {
+          const y = row * 32;
+          ctx.fillStyle = 'rgba(12,16,22,0.52)';
+          ctx.fillRect(0, y, 256, 7);
+          for (let col = 0; col < 6; col++) {
+            const x = 10 + col * 40;
+            const seed = Math.sin(row * 23.1 + col * 47.3) * 43758.5453;
+            const rnd = seed - Math.floor(seed);
+            if (rnd < litChance) {
+              ctx.fillStyle = rnd < litChance * 0.48 ? '#ffcf88' : '#a9d0ee';
+            } else {
+              ctx.fillStyle = '#18202a';
+            }
+            ctx.fillRect(x, y + 10, 28, 17);
+            ctx.fillStyle = 'rgba(255,255,255,0.09)';
+            ctx.fillRect(x, y + 10, 28, 3);
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      };
+      const urbanSkyMatA = new THREE.MeshStandardMaterial({
+        map: makeUrbanFacadeTex('#3b424c', 0.36),
+        color: 0xa2aab4,
+        roughness: 0.78,
+        metalness: 0.24,
+      });
+      const urbanSkyMatB = new THREE.MeshStandardMaterial({
+        map: makeUrbanFacadeTex('#4a4648', 0.28),
+        color: 0x9ca0a8,
+        roughness: 0.82,
+        metalness: 0.18,
+      });
+      const aviationRedMat = new THREE.MeshStandardMaterial({
+        color: 0xff453a,
+        emissive: 0xff2d20,
+        emissiveIntensity: 1.8,
+        roughness: 0.25,
+      });
+      sharedSkylineMat = urbanSkyMatA;
+      const towerCount = 24;
+      for (let i = 0; i < towerCount; i++) {
+        const angle = (i / towerCount) * Math.PI * 2 + 0.08;
+        const dist = arenaHalf + 18 + (i % 3) * 11;
+        const w = 9 + (i % 3) * 3.5;
+        const d = 8.5 + ((i + 1) % 3) * 3.0;
+        const h = 18 + ((i * 11) % 28);
+        const bx = Math.cos(angle) * dist;
+        const bz = Math.sin(angle) * dist;
+        const mat = i % 2 === 0 ? urbanSkyMatA : urbanSkyMatB;
+
+        const baseTower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        baseTower.position.set(bx, h / 2 - 1.5, bz);
+        baseTower.rotation.y = angle;
+        arenaGroup.add(baseTower);
+
+        // Stepped upper penthouse on taller towers
+        if (h >= 28) {
+          const phH = 5.5 + (i % 3) * 2.2;
+          const ph = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, phH, d * 0.62), mat);
+          ph.position.set(bx, h - 1.5 + phH / 2, bz);
+          ph.rotation.y = angle;
+          arenaGroup.add(ph);
+
+          if (!isLow) {
+            const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.2, 5), darkSteelMat);
+            spire.position.set(bx, h - 1.5 + phH + 2.1, bz);
+            arenaGroup.add(spire);
+            const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), aviationRedMat);
+            beacon.position.set(bx, h - 1.5 + phH + 4.3, bz);
+            arenaGroup.add(beacon);
+          }
         }
       }
     } else {
@@ -948,7 +1347,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
     const doorwayCoords =
       mapId === 'district'
-        ? [[0, 0, -21.0, 3.0, 2.8, 0]]
+        ? [
+            [0, 0, -19.0, 3.2, 2.8, 0],
+            [0, 0, -29.0, 3.2, 2.8, Math.PI],
+            [0, 0, 19.0, 3.2, 2.8, Math.PI],
+            [0, 0, 29.0, 3.2, 2.8, 0],
+          ]
         : mapId === 'aiub'
           ? [[-18.0, 0, 0, 3.0, 2.8, Math.PI / 2]]
           : mapId === 'outpost'
@@ -972,7 +1376,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
     const interiorLightCoords =
       mapId === 'district'
-        ? [[0, 3.1, -25.0, 0xffd29a]]
+        ? [
+            [0, 3.1, -24.0, 0xffd29a],
+            [0, 3.1, 24.0, 0xc8e2ff],
+          ]
         : mapId === 'outpost'
           ? [[0, 3.3, 0, 0xffc985]]
           : mapId === 'aiub'
@@ -1065,7 +1472,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   let windFoliageGroup = null;
   if (!isLow) {
-    if (!isCompound) {
+    if (!isCompound && !isDistrict) {
       const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
       const bldgMat = sharedSkylineMat || new THREE.MeshStandardMaterial({ color: 0x4b5055, roughness: 0.82, metalness: 0.18 });
       const bldgCount = 24;
@@ -1111,7 +1518,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    if (activeMap.id === 'district' || activeMap.id === 'compound') {
+    if (activeMap.id === 'compound') {
       const roadLineMat = new THREE.MeshBasicMaterial({ color: 0xd4bb6a, transparent: true, opacity: 0.52 });
       const dashGeom = new THREE.PlaneGeometry(0.28, 2.4);
       for (let z = -arenaHalf + 6; z <= arenaHalf - 6; z += 5.2) {
