@@ -121,6 +121,12 @@ export class HUDController {
       subtitleBar: document.getElementById('subtitle-bar'),
     };
 
+    this.scoreboardVisible = false;
+    this.latestScoreboardPlayers = null;
+    this.latestScoreboardSelfId = null;
+    this.lastScoreboardRenderAt = -Infinity;
+    this.scoreboardRefreshMs = 500;
+
     this._last = {
       hp: -1,
       shield: -1,
@@ -441,12 +447,20 @@ export class HUDController {
     setTimeout(() => item.remove(), 5500);
   }
 
-  setScoreboardVisible(vis) {
-    this.el.scoreboard.classList.toggle('hidden', !vis);
+  setScoreboardVisible(vis, now = performance.now()) {
+    const nextVis = Boolean(vis);
+    const wasVis = this.scoreboardVisible;
+    this.scoreboardVisible = nextVis;
+    this.el.scoreboard.classList.toggle('hidden', !nextVis);
+    if (nextVis && (!wasVis || now - this.lastScoreboardRenderAt >= this.scoreboardRefreshMs)) {
+      this._renderScoreboardNow(now);
+    }
   }
 
-  updateScoreboard(playersList, selfId) {
-    const sorted = [...playersList].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+  _renderScoreboardNow(now = performance.now()) {
+    if (!this.latestScoreboardPlayers || !this.el.scoreboardBody) return false;
+    const selfId = this.latestScoreboardSelfId;
+    const sorted = [...this.latestScoreboardPlayers].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
     const html = sorted
       .map((p) => {
         const actionBtn =
@@ -463,6 +477,16 @@ export class HUDController {
       })
       .join('');
     this.el.scoreboardBody.innerHTML = html;
+    this.lastScoreboardRenderAt = now;
+    return true;
+  }
+
+  updateScoreboard(playersList, selfId, now = performance.now()) {
+    this.latestScoreboardPlayers = playersList;
+    this.latestScoreboardSelfId = selfId;
+    if (!this.scoreboardVisible) return false;
+    if (now - this.lastScoreboardRenderAt < this.scoreboardRefreshMs) return false;
+    return this._renderScoreboardNow(now);
   }
 
   setUavReady(ready, active = false) {
