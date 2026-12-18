@@ -15,19 +15,11 @@ import {
   sampleDiscSpread,
 } from '../shared/weapons.js';
 import {
-  ARENA_HALF,
   getArenaHalf,
-  setActiveMap,
+  getMapData,
   normalizeMapId,
-  BOMB_SITES,
-  DOMINATION_ZONES,
-  MAP_CALLOUTS,
   PLAYER_EYE_HEIGHT,
   PLAYER_RADIUS,
-  JUMP_PADS,
-  PICKUP_SPAWNS,
-  SPAWN_POINTS,
-  DESTRUCTIBLE_PROPS,
   raycastDestructible,
   raycastArena,
   raycastPlayerHitbox,
@@ -393,38 +385,90 @@ function applyDestructibleHit(roomCode, prop, rawDamage = 25) {
   return { broken, prop };
 }
 let nextSupplyId = 1;
-const pickups = PICKUP_SPAWNS.map((p) => ({
-  ...p,
-  active: true,
-  respawnAt: 0,
-}));
 
-const domZones = DOMINATION_ZONES.map((z) => ({
-  ...z,
-  owner: null,
-  progress: 0,
-  capturingTeam: null,
-}));
+function createSndState() {
+  return {
+    round: 1,
+    roundResetAt: 0,
+    banner: '',
+    bomb: {
+      state: 'idle',
+      siteId: null,
+      x: 0,
+      z: 0,
+      fuseLeft: 35,
+      progress: 0,
+    },
+  };
+}
 
-let matchState = {
-  phase: 'playing',
-  mode: 'tdm',
-  timeLeft: MATCH_DURATION_SEC,
-  winnerId: null,
-  winnerName: null,
-  resetAt: 0,
-  botCount: 4,
-  botDifficulty: 'medium',
-  mapId: 'compound',
-  teamScores: { alpha: 0, bravo: 0 },
-};
+function clonePickupsForMap(mapId) {
+  return getMapData(mapId).pickups.map((p) => ({
+    ...p,
+    active: true,
+    respawnAt: 0,
+  }));
+}
 
-const matchVotes = new Map();
+function cloneDomZonesForMap(mapId) {
+  return getMapData(mapId).domZones.map((z) => ({
+    ...z,
+    owner: null,
+    progress: 0,
+    capturingTeam: null,
+  }));
+}
 
-function buildVoteSummary() {
+function removeEntitiesForRoom(arr, roomCode) {
+  const rc = sanitizeRoomCode(roomCode);
+  for (let i = arr.length - 1; i >= 0; i--) {
+    if ((arr[i].roomCode || 'PUBLIC') === rc) {
+      arr.splice(i, 1);
+    }
+  }
+}
+
+const roomStates = new Map();
+
+function createRoomState(roomCode) {
+  const rc = sanitizeRoomCode(roomCode);
+  const mapId = 'compound';
+  return {
+    roomCode: rc,
+    phase: 'playing',
+    mode: 'tdm',
+    timeLeft: MATCH_DURATION_SEC,
+    winnerId: null,
+    winnerName: null,
+    resetAt: 0,
+    botCount: rc === 'PUBLIC' ? 4 : 0,
+    botDifficulty: 'medium',
+    mapId,
+    teamScores: { alpha: 0, bravo: 0 },
+    matchVotes: new Map(),
+    sndState: createSndState(),
+    domZones: cloneDomZonesForMap(mapId),
+    pickups: clonePickupsForMap(mapId),
+  };
+}
+
+function getRoomState(roomCode = 'PUBLIC') {
+  const rc = sanitizeRoomCode(roomCode);
+  let room = roomStates.get(rc);
+  if (!room) {
+    room = createRoomState(rc);
+    roomStates.set(rc, room);
+  }
+  return room;
+}
+
+getRoomState('PUBLIC');
+
+function buildVoteSummary(room) {
   const counts = {};
   for (const id of MAP_ORDER) counts[id] = 0;
-  for (const mapId of matchVotes.values()) {
+  if (!room) return counts;
+  for (const mapId of room.matchVotes.values()) {
     if (counts[mapId] !== undefined) counts[mapId] += 1;
   }
   return counts;
@@ -437,36 +481,22 @@ function buildVoteOptions() {
   });
 }
 
-function switchServerMap(nextMapId) {
+function switchRoomMap(room, nextMapId) {
   const clean = normalizeMapId(nextMapId);
-  if (matchState.mapId === clean) return false;
-  matchState.mapId = setActiveMap(clean);
-  pickups.length = 0;
-  for (const pk of PICKUP_SPAWNS) pickups.push({ ...pk, active: true, respawnAt: 0 });
-  domZones.length = 0;
-  for (const z of DOMINATION_ZONES) domZones.push({ ...z, owner: null, progress: 0, capturingTeam: null });
+  if (room.mapId === clean) return false;
+  room.mapId = clean;
+  room.pickups = clonePickupsForMap(clean);
+  room.domZones = cloneDomZonesForMap(clean);
+  roomDestructibles.delete(room.roomCode);
   return true;
 }
 
-let sndState = {
-  round: 1,
-  roundResetAt: 0,
-  banner: '',
-  bomb: {
-    state: 'idle',
-    siteId: null,
-    x: 0,
-    z: 0,
-    fuseLeft: 35,
-    progress: 0,
-  },
-};
-
-function resetSndRound(incrementRound = false) {
-  if (incrementRound) sndState.round += 1;
-  sndState.roundResetAt = 0;
-  sndState.banner = '';
-  sndState.bomb = {
+function resetSndRound(room, incrementRound = false) {
+  const rc = room.roomCode;
+  if (incrementRound) room.sndState.round += 1;
+  room.sndState.roundResetAt = 0;
+  room.sndState.banner = '';
+  room.sndState.bomb = {
     state: 'idle',
     siteId: null,
     x: 0,
@@ -474,34 +504,42 @@ function resetSndRound(incrementRound = false) {
     fuseLeft: 35,
     progress: 0,
   };
-  matchState.timeLeft = 90;
-  projectiles.length = 0;
-  grenades.length = 0;
-  smokeClouds.length = 0;
+  room.timeLeft = 90;
+  removeEntitiesForRoom(projectiles, rc);
+  removeEntitiesForRoom(grenades, rc);
+  removeEntitiesForRoom(smokeClouds, rc);
   for (const p of players.values()) {
+    if ((p.roomCode || 'PUBLIC') !== rc) continue;
     p.bombHolding = false;
     respawnPlayer(p);
   }
 }
 
-function awardSndRound(team, reason) {
-  if (sndState.roundResetAt > 0 || matchState.phase !== 'playing') return;
-  matchState.teamScores[team] = (matchState.teamScores[team] || 0) + 1;
-  sndState.banner = `${team.toUpperCase()} WINS ROUND (${reason})`;
-  broadcast({ type: 'bomb_event', event: 'round_win', team, reason, scores: matchState.teamScores });
-  if (matchState.teamScores[team] >= 4) {
-    endMatch({ id: team, name: `${team.toUpperCase()} SQUAD` });
+function awardSndRound(room, team, reason) {
+  if (room.sndState.roundResetAt > 0 || room.phase !== 'playing') return;
+  room.teamScores[team] = (room.teamScores[team] || 0) + 1;
+  room.sndState.banner = `${team.toUpperCase()} WINS ROUND (${reason})`;
+  broadcast(
+    { type: 'bomb_event', event: 'round_win', team, reason, scores: room.teamScores },
+    null,
+    room.roomCode
+  );
+  if (room.teamScores[team] >= 4) {
+    endMatch(room.roomCode, { id: team, name: `${team.toUpperCase()} SQUAD` });
   } else {
-    sndState.roundResetAt = Date.now() + 3500;
+    room.sndState.roundResetAt = Date.now() + 3500;
   }
 }
 
-function isTeamMode() {
-  return matchState.mode === 'tdm' || matchState.mode === 'domination' || matchState.mode === 'snd';
+function isTeamMode(roomCode = 'PUBLIC') {
+  const mode = getRoomState(roomCode).mode;
+  return mode === 'tdm' || mode === 'domination' || mode === 'snd';
 }
 
 function isSameTeam(a, b) {
-  return isTeamMode() && a && b && a.team && b.team && a.team === b.team;
+  if (!a || !b || !a.team || !b.team || a.team !== b.team) return false;
+  if (!isSameRoom(a, b)) return false;
+  return isTeamMode(a.roomCode || 'PUBLIC');
 }
 
 function isSameRoom(a, b) {
@@ -509,18 +547,22 @@ function isSameRoom(a, b) {
   return (a.roomCode || 'PUBLIC') === (b.roomCode || 'PUBLIC');
 }
 
-function pickBalancedTeam() {
+function pickBalancedTeam(roomCode = 'PUBLIC') {
+  const rc = sanitizeRoomCode(roomCode);
   let alpha = 0;
   let bravo = 0;
   for (const p of players.values()) {
+    if ((p.roomCode || 'PUBLIC') !== rc) continue;
     if (p.team === 'alpha') alpha += 1;
     else if (p.team === 'bravo') bravo += 1;
   }
   return alpha <= bravo ? 'alpha' : 'bravo';
 }
 
-function isBlockedBySmoke(ax, az, bx, bz) {
+function isBlockedBySmoke(ax, az, bx, bz, roomCode = 'PUBLIC') {
+  const rc = sanitizeRoomCode(roomCode);
   for (const sm of smokeClouds) {
+    if ((sm.roomCode || 'PUBLIC') !== rc) continue;
     const abx = bx - ax;
     const abz = bz - az;
     const lenSq = abx * abx + abz * abz || 1e-6;
@@ -532,13 +574,15 @@ function isBlockedBySmoke(ax, az, bx, bz) {
   return false;
 }
 
-function pickSpawnPoint(excludeId) {
-  let best = SPAWN_POINTS[0];
+function pickSpawnPoint(excludeId, roomCode = 'PUBLIC') {
+  const rc = sanitizeRoomCode(roomCode);
+  const spawns = getMapData(getRoomState(rc).mapId).spawns;
+  let best = spawns[0];
   let bestMinDist = -1;
-  for (const sp of SPAWN_POINTS) {
+  for (const sp of spawns) {
     let minD = Infinity;
     for (const p of players.values()) {
-      if (p.id === excludeId || !p.alive) continue;
+      if (p.id === excludeId || !p.alive || (p.roomCode || 'PUBLIC') !== rc) continue;
       const dx = sp.x - p.x;
       const dz = sp.z - p.z;
       const d = Math.hypot(dx, dz);
@@ -564,8 +608,9 @@ function refillPlayerAmmo(p) {
 }
 
 function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characterId = 'vanguard', roomCode = 'PUBLIC' }) {
+  const rc = sanitizeRoomCode(roomCode);
   const id = `${isBot ? 'bot' : 'p'}_${nextId++}`;
-  const sp = pickSpawnPoint(id);
+  const sp = pickSpawnPoint(id, rc);
   const char = getCharacter(characterId);
   const p = {
     id,
@@ -588,8 +633,8 @@ function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characte
     maxShield: char.maxShield,
     alive: true,
     paused: !isBot,
-    roomCode: sanitizeRoomCode(roomCode),
-    team: pickBalancedTeam(),
+    roomCode: rc,
+    team: pickBalancedTeam(rc),
     stance: 'stand',
     lean: 0,
     attachments: {},
@@ -655,7 +700,7 @@ function applyCharacterToPlayer(p, characterId) {
 }
 
 function respawnPlayer(p) {
-  const sp = pickSpawnPoint(p.id);
+  const sp = pickSpawnPoint(p.id, p.roomCode || 'PUBLIC');
   p.x = sp.x;
   p.y = sp.y;
   p.z = sp.z;
@@ -709,6 +754,12 @@ function cleanupRoomBotsIfEmpty(roomCode) {
   }
   recentGunfireByRoom.delete(room);
   roomDestructibles.delete(room);
+  roomStates.delete(room);
+  removeEntitiesForRoom(projectiles, room);
+  removeEntitiesForRoom(grenades, room);
+  removeEntitiesForRoom(smokeClouds, room);
+  removeEntitiesForRoom(radarPings, room);
+  removeEntitiesForRoom(supplyDrops, room);
   return removed;
 }
 
@@ -741,9 +792,8 @@ function syncBotCount(desired, roomCode = 'PUBLIC') {
     const removed = roomBots.pop();
     players.delete(removed.id);
   }
-  if (room === 'PUBLIC') {
-    matchState.botCount = roomBots.length;
-  }
+  const roomState = getRoomState(room);
+  roomState.botCount = roomBots.length;
   return roomBots.length;
 }
 
@@ -765,7 +815,10 @@ function broadcast(obj, excludeId = null, roomCode = null) {
 }
 
 function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockbackVec = null) {
-  if (!victim.alive || matchState.phase !== 'playing') return;
+  const victimRoom = victim.roomCode || 'PUBLIC';
+  const room = getRoomState(victimRoom);
+  if (!victim.alive || room.phase !== 'playing') return;
+  if (attacker && attacker.id !== victim.id && !isSameRoom(attacker, victim)) return;
   const overdriveMult = attacker && (attacker.overdriveUntil || 0) > Date.now() ? 1.2 : 1.0;
   let dmg = Math.max(1, Math.round(amount * overdriveMult));
   victim.lastDamagedAt = Date.now();
@@ -801,8 +854,8 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
         attacker.supplyReady = true;
         if (attacker.ws) send(attacker.ws, { type: 'supply_ready', streak: attacker.streak });
       }
-      if (matchState.mode === 'tdm' && attacker.team) {
-        matchState.teamScores[attacker.team] = (matchState.teamScores[attacker.team] || 0) + 1;
+      if (room.mode === 'tdm' && attacker.team) {
+        room.teamScores[attacker.team] = (room.teamScores[attacker.team] || 0) + 1;
       }
       if (!attacker.isBot) {
         const xpGain = 100 + (zone === 'head' ? 50 : 0);
@@ -873,7 +926,7 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
         damage: Math.round(amount),
         killerPos: attacker ? [+attacker.x.toFixed(2), +attacker.y.toFixed(2), +attacker.z.toFixed(2)] : null,
         victimPos: [+victim.x.toFixed(2), +victim.y.toFixed(2), +victim.z.toFixed(2)],
-        respawnInSec: matchState.mode === 'snd' ? 0 : RESPAWN_TIME_SEC,
+        respawnInSec: room.mode === 'snd' ? 0 : RESPAWN_TIME_SEC,
         trail,
       });
     }
@@ -889,24 +942,26 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
       position: [victim.x, victim.y + 1.0, victim.z],
     }, null, victim.roomCode || 'PUBLIC');
 
-    if (matchState.mode === 'tdm') {
-      if (matchState.teamScores.alpha >= 30) endMatch({ id: 'alpha', name: 'ALPHA SQUAD' });
-      else if (matchState.teamScores.bravo >= 30) endMatch({ id: 'bravo', name: 'BRAVO SQUAD' });
-    } else if (matchState.mode === 'ffa' && attacker && attacker.kills >= MAX_KILLS) {
-      endMatch(attacker);
+    if (room.mode === 'tdm') {
+      if (room.teamScores.alpha >= 30) endMatch(victimRoom, { id: 'alpha', name: 'ALPHA SQUAD' });
+      else if (room.teamScores.bravo >= 30) endMatch(victimRoom, { id: 'bravo', name: 'BRAVO SQUAD' });
+    } else if (room.mode === 'ffa' && attacker && attacker.kills >= MAX_KILLS) {
+      endMatch(victimRoom, attacker);
     }
   }
 }
 
-function endMatch(winner) {
-  matchState.phase = 'ended';
-  matchState.winnerId = winner ? winner.id : null;
-  matchState.winnerName = winner ? winner.name : 'DRAW';
-  matchState.resetAt = Date.now() + 8000;
-  matchVotes.clear();
+function endMatch(roomCode, winner) {
+  const rc = sanitizeRoomCode(roomCode);
+  const room = getRoomState(rc);
+  room.phase = 'ended';
+  room.winnerId = winner ? winner.id : null;
+  room.winnerName = winner ? winner.name : 'DRAW';
+  room.resetAt = Date.now() + 8000;
+  room.matchVotes.clear();
   if (winner) {
     for (const p of players.values()) {
-      if (p.isBot) continue;
+      if (p.isBot || (p.roomCode || 'PUBLIC') !== rc) continue;
       const isWinner = p.id === winner.id || (p.team && p.team === winner.id);
       if (isWinner) {
         const prof = profileStore.recordEvent(p.name, { xp: 200, wins: 1 });
@@ -914,21 +969,25 @@ function endMatch(winner) {
       }
     }
   }
-  broadcast({
-    type: 'match_end',
-    winnerId: matchState.winnerId,
-    winnerName: matchState.winnerName,
-    scoreboard: buildScoreboard(),
-    voteOptions: buildVoteOptions(),
-    votes: buildVoteSummary(),
-    resetInSec: 8,
-  });
+  broadcast(
+    {
+      type: 'match_end',
+      winnerId: room.winnerId,
+      winnerName: room.winnerName,
+      scoreboard: buildScoreboard(rc),
+      voteOptions: buildVoteOptions(),
+      votes: buildVoteSummary(room),
+      resetInSec: 8,
+    },
+    null,
+    rc
+  );
 }
 
-function resolveVotedMap() {
-  if (matchVotes.size === 0) return matchState.mapId;
-  const tally = buildVoteSummary();
-  let bestId = matchState.mapId;
+function resolveVotedMap(room) {
+  if (!room || room.matchVotes.size === 0) return room ? room.mapId : 'compound';
+  const tally = buildVoteSummary(room);
+  let bestId = room.mapId;
   let bestCount = -1;
   for (const id of MAP_ORDER) {
     const c = tally[id] || 0;
@@ -937,49 +996,51 @@ function resolveVotedMap() {
       bestId = id;
     }
   }
-  return bestCount > 0 ? bestId : matchState.mapId;
+  return bestCount > 0 ? bestId : room.mapId;
 }
 
-function resetMatch() {
-  const nextMap = resolveVotedMap();
-  matchVotes.clear();
-  switchServerMap(nextMap);
-  matchState.phase = 'playing';
-  matchState.timeLeft = matchState.mode === 'snd' ? 90 : MATCH_DURATION_SEC;
-  matchState.winnerId = null;
-  matchState.winnerName = null;
-  matchState.teamScores = { alpha: 0, bravo: 0 };
-  sndState.round = 1;
-  sndState.roundResetAt = 0;
-  sndState.banner = '';
-  sndState.bomb = { state: 'idle', siteId: null, x: 0, z: 0, fuseLeft: 35, progress: 0 };
-  projectiles.length = 0;
-  grenades.length = 0;
-  smokeClouds.length = 0;
-  radarPings.length = 0;
-  supplyDrops.length = 0;
-  recentGunfireByRoom.clear();
-  roomDestructibles.clear();
-  for (const z of domZones) {
+function resetMatch(roomCode = 'PUBLIC') {
+  const rc = sanitizeRoomCode(roomCode);
+  const room = getRoomState(rc);
+  const nextMap = resolveVotedMap(room);
+  room.matchVotes.clear();
+  switchRoomMap(room, nextMap);
+  room.phase = 'playing';
+  room.timeLeft = room.mode === 'snd' ? 90 : MATCH_DURATION_SEC;
+  room.winnerId = null;
+  room.winnerName = null;
+  room.teamScores = { alpha: 0, bravo: 0 };
+  room.sndState = createSndState();
+  removeEntitiesForRoom(projectiles, rc);
+  removeEntitiesForRoom(grenades, rc);
+  removeEntitiesForRoom(smokeClouds, rc);
+  removeEntitiesForRoom(radarPings, rc);
+  removeEntitiesForRoom(supplyDrops, rc);
+  recentGunfireByRoom.delete(rc);
+  roomDestructibles.delete(rc);
+  for (const z of room.domZones) {
     z.owner = null;
     z.progress = 0;
     z.capturingTeam = null;
   }
-  for (const pk of pickups) {
+  for (const pk of room.pickups) {
     pk.active = true;
     pk.respawnAt = 0;
   }
   for (const p of players.values()) {
+    if ((p.roomCode || 'PUBLIC') !== rc) continue;
     p.kills = 0;
     p.deaths = 0;
     p.streak = 0;
     respawnPlayer(p);
   }
-  broadcast({ type: 'match_reset', mapId: matchState.mapId });
+  broadcast({ type: 'match_reset', mapId: room.mapId }, null, rc);
 }
 
-function buildScoreboard() {
+function buildScoreboard(roomCode = null) {
+  const rc = roomCode ? sanitizeRoomCode(roomCode) : null;
   return [...players.values()]
+    .filter((p) => !rc || (p.roomCode || 'PUBLIC') === rc)
     .map((p) => ({
       id: p.id,
       name: p.name,
@@ -993,7 +1054,10 @@ function buildScoreboard() {
 }
 
 function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
-  if (!shooter.alive || matchState.phase !== 'playing') return;
+  const roomCode = shooter.roomCode || 'PUBLIC';
+  const room = getRoomState(roomCode);
+  const mapId = room.mapId;
+  if (!shooter.alive || room.phase !== 'playing') return;
   const baseWeapon = WEAPONS[weaponId] || WEAPONS.pulse;
   const weapon = applyAttachments(baseWeapon, shooter.attachments || {});
 
@@ -1060,6 +1124,7 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     projectiles.push({
       id,
       ownerId: shooter.id,
+      roomCode,
       weaponId: weapon.id,
       x: origin[0] + dx * 0.65,
       y: origin[1] + dy * 0.65,
@@ -1070,14 +1135,18 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
       gravity: weapon.projectileGravity,
       bornAt: Date.now(),
     });
-    broadcast({
-      type: 'fx_shot',
-      shooterId: shooter.id,
-      weapon: weapon.id,
-      origin,
-      end: [origin[0] + dx * 3, origin[1] + dy * 3, origin[2] + dz * 3],
-      isProjectile: true,
-    });
+    broadcast(
+      {
+        type: 'fx_shot',
+        shooterId: shooter.id,
+        weapon: weapon.id,
+        origin,
+        end: [origin[0] + dx * 3, origin[1] + dy * 3, origin[2] + dz * 3],
+        isProjectile: true,
+      },
+      null,
+      roomCode
+    );
     return;
   }
 
@@ -1098,7 +1167,6 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     return hitFound;
   }
 
-  const roomCode = shooter.roomCode || 'PUBLIC';
   const roomDest = getRoomDestructibles(roomCode);
 
   if (weapon.pellets && weapon.pellets > 1) {
@@ -1122,9 +1190,9 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
       const rdx = plx / plen;
       const rdy = ply / plen;
       const rdz = plz / plen;
-      const aHit = raycastArena(origin[0], origin[1], origin[2], rdx, rdy, rdz, weapon.range);
+      const aHit = raycastArena(origin[0], origin[1], origin[2], rdx, rdy, rdz, weapon.range, mapId);
       const lim = aHit ? aHit.distance : weapon.range;
-      const dHit = raycastDestructible(origin[0], origin[1], origin[2], rdx, rdy, rdz, lim, roomDest.broken);
+      const dHit = raycastDestructible(origin[0], origin[1], origin[2], rdx, rdy, rdz, lim, roomDest.broken, mapId);
       if (dHit) {
         const entry = destPelletDmg.get(dHit.prop.id) || { prop: dHit.prop, dmg: 0 };
         entry.dmg += computeDamageWithFalloff(weapon, dHit.distance, 'body');
@@ -1167,7 +1235,7 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   let effDx = dx;
   let effDy = dy;
   let effDz = dz;
-  const arenaHitPre = raycastArena(origin[0], origin[1], origin[2], dx, dy, dz, weapon.range);
+  const arenaHitPre = raycastArena(origin[0], origin[1], origin[2], dx, dy, dz, weapon.range, mapId);
   const estDist = arenaHitPre ? arenaHitPre.distance : weapon.range;
   let ballisticAdjusted = false;
   if (weapon.ballisticSpeed && estDist > 25) {
@@ -1182,10 +1250,10 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
   }
 
   const arenaHit = ballisticAdjusted
-    ? raycastArena(origin[0], origin[1], origin[2], effDx, effDy, effDz, weapon.range)
+    ? raycastArena(origin[0], origin[1], origin[2], effDx, effDy, effDz, weapon.range, mapId)
     : arenaHitPre;
   const maxDist = arenaHit ? arenaHit.distance : weapon.range;
-  const destHit = raycastDestructible(origin[0], origin[1], origin[2], effDx, effDy, effDz, maxDist, roomDest.broken);
+  const destHit = raycastDestructible(origin[0], origin[1], origin[2], effDx, effDy, effDz, maxDist, roomDest.broken, mapId);
   if (destHit) {
     applyDestructibleHit(roomCode, destHit.prop, computeDamageWithFalloff(weapon, destHit.distance, 'body'));
   }
@@ -1208,7 +1276,7 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
         const px = origin[0] + effDx * stepPast;
         const py = origin[1] + effDy * stepPast;
         const pz = origin[2] + effDz * stepPast;
-        const secondWall = raycastArena(px, py, pz, effDx, effDy, effDz, remRange);
+        const secondWall = raycastArena(px, py, pz, effDx, effDy, effDz, remRange, mapId);
         const secondLimit = secondWall ? secondWall.distance : remRange;
         const penHit = findBestPlayerHit(px, py, pz, secondLimit);
         if (penHit) {
@@ -1291,11 +1359,12 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
 }
 
 function explodeProjectile(proj, hitPos, directVictimId = null) {
+  const projRoom = proj.roomCode || 'PUBLIC';
   const weapon = WEAPONS[proj.weaponId] || WEAPONS.plasma;
   const attacker = players.get(proj.ownerId) || null;
 
   for (const target of players.values()) {
-    if (!target.alive) continue;
+    if (!target.alive || (target.roomCode || 'PUBLIC') !== projRoom) continue;
     const tx = target.x;
     const ty = target.y + 0.95;
     const tz = target.z;
@@ -1329,18 +1398,26 @@ function explodeProjectile(proj, hitPos, directVictimId = null) {
     }
   }
 
-  broadcast({
-    type: 'fx_explosion',
-    position: hitPos,
-    radius: weapon.splashRadius,
-  });
+  broadcast(
+    {
+      type: 'fx_explosion',
+      position: hitPos,
+      radius: weapon.splashRadius,
+    },
+    null,
+    projRoom
+  );
 }
 
 const BOT_TARGET_SCAN_MS = 150;
 
 function updateBot(bot, dt, now) {
   const ai = bot.ai;
-  const diffCfg = getBotDifficulty(matchState.botDifficulty);
+  const roomCode = bot.roomCode || 'PUBLIC';
+  const room = getRoomState(roomCode);
+  const mapId = room.mapId;
+  const mapData = getMapData(mapId);
+  const diffCfg = getBotDifficulty(room.botDifficulty);
 
   let bestTarget = null;
   let bestDist = Infinity;
@@ -1373,7 +1450,7 @@ function updateBot(bot, dt, now) {
     hasLOS = false;
     for (const other of players.values()) {
       if (other.id === bot.id || !other.alive || other.paused || !isSameRoom(bot, other) || isSameTeam(bot, other)) continue;
-      if (isBlockedBySmoke(bot.x, bot.z, other.x, other.z)) continue;
+      if (isBlockedBySmoke(bot.x, bot.z, other.x, other.z, roomCode)) continue;
       const dx = other.x - bot.x;
       const dy = other.y + 1.2 - (bot.y + PLAYER_EYE_HEIGHT);
       const dz = other.z - bot.z;
@@ -1386,7 +1463,8 @@ function updateBot(bot, dt, now) {
           dx / dist,
           dy / dist,
           dz / dist,
-          dist - 0.5
+          dist - 0.5,
+          mapId
         );
         if (!wall) {
           bestDist = dist;
@@ -1413,13 +1491,12 @@ function updateBot(bot, dt, now) {
     ai.lastSeenAt = now;
   } else {
     ai.targetId = null;
-    const gunRoom = bot.roomCode || 'PUBLIC';
-    const recentGunfire = recentGunfireByRoom.get(gunRoom);
+    const recentGunfire = recentGunfireByRoom.get(roomCode);
     if (
       recentGunfire &&
       now - recentGunfire.at < 2600 &&
       recentGunfire.shooterId !== bot.id &&
-      (matchState.mode === 'ffa' || recentGunfire.team !== bot.team)
+      (room.mode === 'ffa' || recentGunfire.team !== bot.team)
     ) {
       const hearDist = Math.hypot(recentGunfire.x - bot.x, recentGunfire.z - bot.z);
       if (hearDist < 28 && (!ai.lastKnownPos || now - (ai.lastSeenAt || 0) > 1200)) {
@@ -1439,7 +1516,7 @@ function updateBot(bot, dt, now) {
   let seekPickup = null;
   if (bot.hp < diffCfg.pickupHpThreshold) {
     let minPk = Infinity;
-    for (const pk of pickups) {
+    for (const pk of room.pickups) {
       if (!pk.active) continue;
       const d = Math.hypot(pk.x - bot.x, pk.z - bot.z);
       if (d < minPk) {
@@ -1492,14 +1569,14 @@ function updateBot(bot, dt, now) {
     const dz = ai.lastKnownPos.z - bot.z;
     const d = Math.hypot(dx, dz);
     if (
-      matchState.botDifficulty !== 'easy' &&
+      room.botDifficulty !== 'easy' &&
       d >= 8 &&
       d <= 22 &&
       now - (ai.lastSeenAt || 0) < 1800 &&
       now > (ai.nextGrenadeAt || 0)
     ) {
       const invD = 1 / (d || 1);
-      const throwBlocked = raycastArena(bot.x, bot.y + 1.4, bot.z, dx * invD, 0.18, dz * invD, 4.5);
+      const throwBlocked = raycastArena(bot.x, bot.y + 1.4, bot.z, dx * invD, 0.18, dz * invD, 4.5, mapId);
       let allyNearTarget = false;
       for (const other of players.values()) {
         if (other.id !== bot.id && other.alive && isSameRoom(bot, other) && isSameTeam(bot, other)) {
@@ -1511,7 +1588,7 @@ function updateBot(bot, dt, now) {
       }
       if (!throwBlocked && !allyNearTarget) {
         const cfg = EQUIPMENT.frag;
-        ai.nextGrenadeAt = now + (matchState.botDifficulty === 'hard' ? 14000 : 20000);
+        ai.nextGrenadeAt = now + (room.botDifficulty === 'hard' ? 14000 : 20000);
         grenades.push({
           id: `g_${nextGrenadeId++}`,
           kind: cfg.id,
@@ -1549,15 +1626,15 @@ function updateBot(bot, dt, now) {
 
     if (!ai.waypoint || Math.hypot(ai.waypoint.x - bot.x, ai.waypoint.z - bot.z) < 2.8) {
       const candidates = [];
-      if (matchState.mode === 'domination') {
-        for (const z of domZones) {
+      if (room.mode === 'domination') {
+        for (const z of room.domZones) {
           if (z.owner !== bot.team) candidates.push({ x: z.x, z: z.z });
         }
-      } else if (matchState.mode === 'snd') {
-        for (const s of BOMB_SITES) candidates.push({ x: s.x, z: s.z });
+      } else if (room.mode === 'snd') {
+        for (const s of mapData.bombSites) candidates.push({ x: s.x, z: s.z });
       }
-      for (const co of MAP_CALLOUTS) candidates.push({ x: co.x, z: co.z });
-      for (const sp of SPAWN_POINTS) candidates.push({ x: sp.x * 0.72, z: sp.z * 0.72 });
+      for (const co of mapData.callouts) candidates.push({ x: co.x, z: co.z });
+      for (const sp of mapData.spawns) candidates.push({ x: sp.x * 0.72, z: sp.z * 0.72 });
       ai.waypoint = candidates[Math.floor(Math.random() * candidates.length)] || { x: 0, z: 0 };
     }
     const dx = ai.waypoint.x - bot.x;
@@ -1565,7 +1642,7 @@ function updateBot(bot, dt, now) {
     const d = Math.hypot(dx, dz) || 1;
     let dirX = dx / d;
     let dirZ = dz / d;
-    const aheadHit = raycastArena(bot.x, bot.y + 0.9, bot.z, dirX, 0, dirZ, 2.2);
+    const aheadHit = raycastArena(bot.x, bot.y + 0.9, bot.z, dirX, 0, dirZ, 2.2, mapId);
     if (aheadHit) {
       const turn = ai.strafeDir >= 0 ? 1.15 : -1.15;
       const cs = Math.cos(turn);
@@ -1593,15 +1670,15 @@ function updateBot(bot, dt, now) {
   const nx = bot.x + bot.vx * dt;
   const ny = bot.y + bot.vy * dt;
   const nz = bot.z + bot.vz * dt;
-  const botDestBroken = getRoomDestructibles(bot.roomCode).broken;
-  const res = resolvePlayerCollisions(nx, ny, nz, bot.vy, PLAYER_RADIUS, undefined, botDestBroken);
+  const botDestBroken = getRoomDestructibles(roomCode).broken;
+  const res = resolvePlayerCollisions(nx, ny, nz, bot.vy, PLAYER_RADIUS, undefined, botDestBroken, mapId);
   bot.x = res.x;
   bot.y = res.y;
   bot.z = res.z;
   bot.vy = res.vy;
   bot.grounded = res.grounded;
 
-  for (const pad of JUMP_PADS) {
+  for (const pad of mapData.jumpPads) {
     if (Math.hypot(bot.x - pad.x, bot.z - pad.z) < pad.radius && bot.y < 1.2) {
       bot.vy = pad.boostY;
       bot.vx += pad.boostX;
@@ -1675,72 +1752,107 @@ function updateBot(bot, dt, now) {
 const TICK_MS = 50;
 let lastTick = Date.now();
 
-syncBotCount(matchState.botCount, 'PUBLIC');
+syncBotCount(getRoomState('PUBLIC').botCount, 'PUBLIC');
 
 const tickTimer = setInterval(() => {
   const now = Date.now();
   const dt = Math.min((now - lastTick) / 1000, 0.1);
   lastTick = now;
 
-  if (matchState.phase === 'ended') {
-    if (now >= matchState.resetAt) {
-      resetMatch();
-    }
-    return;
-  }
+  const dtMs = dt * 1000;
+  const roomHumanCounts = new Map();
+  const roomActiveHumanCounts = new Map();
+  let totalHumans = 0;
 
-  let humanCount = 0;
-  let activeHumans = 0;
   for (const p of players.values()) {
     if (!p.isBot) {
-      humanCount += 1;
-      if (!p.paused) activeHumans += 1;
+      totalHumans += 1;
+      const rc = p.roomCode || 'PUBLIC';
+      roomHumanCounts.set(rc, (roomHumanCounts.get(rc) || 0) + 1);
+      if (!p.paused) {
+        roomActiveHumanCounts.set(rc, (roomActiveHumanCounts.get(rc) || 0) + 1);
+      }
     }
   }
+
+  for (const [rc, room] of [...roomStates.entries()]) {
+    if (room.phase === 'ended' && now >= room.resetAt) {
+      resetMatch(rc);
+    }
+  }
+
   // Idle server: zero connected humans -> skip simulation & bot AI to preserve CPU on free tier
-  if (humanCount === 0) {
-    return;
-  }
-  if (humanCount > 0 && activeHumans === 0) {
-    const dtMs = dt * 1000;
-    for (const p of players.values()) {
-      if (!p.alive && p.respawnAt > 0) p.respawnAt += dtMs;
-    }
-    for (const pk of pickups) {
-      if (!pk.active && pk.respawnAt > 0) pk.respawnAt += dtMs;
-    }
-    for (const pr of projectiles) {
-      pr.bornAt += dtMs;
-    }
-    for (const gr of grenades) {
-      gr.detonateAt += dtMs;
-    }
-    for (const sm of smokeClouds) {
-      sm.expiresAt += dtMs;
-    }
-    for (const sd of supplyDrops) {
-      sd.expiresAt += dtMs;
-    }
+  if (totalHumans === 0) {
     return;
   }
 
-  matchState.timeLeft = Math.max(0, matchState.timeLeft - dt);
-  if (matchState.timeLeft <= 0) {
-    if (matchState.mode === 'snd') {
-      if (sndState.bomb.state === 'idle' && sndState.roundResetAt === 0) {
-        awardSndRound('bravo', 'TIME EXPIRED');
+  const activeRooms = new Set();
+  const pausedRooms = new Set();
+  for (const [rc, room] of roomStates.entries()) {
+    const humans = roomHumanCounts.get(rc) || 0;
+    const activeHumans = roomActiveHumanCounts.get(rc) || 0;
+    if (room.phase !== 'playing') continue;
+    if (humans > 0 && activeHumans === 0) {
+      pausedRooms.add(rc);
+    } else if (activeHumans > 0) {
+      activeRooms.add(rc);
+    }
+  }
+
+  if (pausedRooms.size > 0) {
+    for (const p of players.values()) {
+      const rc = p.roomCode || 'PUBLIC';
+      if (pausedRooms.has(rc) && !p.alive && p.respawnAt > 0) p.respawnAt += dtMs;
+    }
+    for (const rc of pausedRooms) {
+      const room = roomStates.get(rc);
+      if (!room) continue;
+      for (const pk of room.pickups) {
+        if (!pk.active && pk.respawnAt > 0) pk.respawnAt += dtMs;
       }
-    } else {
-      const sb = buildScoreboard();
-      const top = sb[0] ? players.get(sb[0].id) : null;
-      endMatch(top);
-      return;
+    }
+    for (const pr of projectiles) {
+      if (pausedRooms.has(pr.roomCode || 'PUBLIC')) pr.bornAt += dtMs;
+    }
+    for (const gr of grenades) {
+      if (pausedRooms.has(gr.roomCode || 'PUBLIC')) gr.detonateAt += dtMs;
+    }
+    for (const sm of smokeClouds) {
+      if (pausedRooms.has(sm.roomCode || 'PUBLIC')) sm.expiresAt += dtMs;
+    }
+    for (const sd of supplyDrops) {
+      if (pausedRooms.has(sd.roomCode || 'PUBLIC')) sd.expiresAt += dtMs;
+    }
+  }
+
+  for (const rc of [...activeRooms]) {
+    const room = roomStates.get(rc);
+    if (!room || room.phase !== 'playing') {
+      activeRooms.delete(rc);
+      continue;
+    }
+    room.timeLeft = Math.max(0, room.timeLeft - dt);
+    if (room.timeLeft <= 0) {
+      if (room.mode === 'snd') {
+        if (room.sndState.bomb.state === 'idle' && room.sndState.roundResetAt === 0) {
+          awardSndRound(room, 'bravo', 'TIME EXPIRED');
+        }
+      } else {
+        const sb = buildScoreboard(rc);
+        const top = sb[0] ? players.get(sb[0].id) : null;
+        endMatch(rc, top);
+        activeRooms.delete(rc);
+      }
     }
   }
 
   for (const p of players.values()) {
+    const rc = p.roomCode || 'PUBLIC';
+    if (!activeRooms.has(rc)) continue;
+    const room = roomStates.get(rc);
+    if (!room) continue;
     if (!p.alive) {
-      if (matchState.mode !== 'snd' && now >= p.respawnAt) respawnPlayer(p);
+      if (room.mode !== 'snd' && now >= p.respawnAt) respawnPlayer(p);
       continue;
     }
 
@@ -1763,7 +1875,7 @@ const tickTimer = setInterval(() => {
 
     p.history.push(now, p.x, p.y, p.z, +p.yaw.toFixed(3), +p.pitch.toFixed(3), !!p.crouching);
 
-    for (const pk of pickups) {
+    for (const pk of room.pickups) {
       if (!pk.active) continue;
       const d = Math.hypot(p.x - pk.x, p.y + 0.9 - pk.y, p.z - pk.z);
       if (d < 1.55) {
@@ -1792,14 +1904,19 @@ const tickTimer = setInterval(() => {
     }
   }
 
-  for (const pk of pickups) {
-    if (!pk.active && now >= pk.respawnAt) {
-      pk.active = true;
+  for (const rc of activeRooms) {
+    const room = roomStates.get(rc);
+    if (!room) continue;
+    for (const pk of room.pickups) {
+      if (!pk.active && now >= pk.respawnAt) {
+        pk.active = true;
+      }
     }
   }
 
   for (let i = supplyDrops.length - 1; i >= 0; i--) {
     const sd = supplyDrops[i];
+    if (!activeRooms.has(sd.roomCode || 'PUBLIC')) continue;
     if (now >= sd.expiresAt) {
       supplyDrops.splice(i, 1);
       continue;
@@ -1846,6 +1963,9 @@ const tickTimer = setInterval(() => {
 
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const pr = projectiles[i];
+    const prRoom = pr.roomCode || 'PUBLIC';
+    if (!activeRooms.has(prRoom)) continue;
+    const prMapId = getRoomState(prRoom).mapId;
     if (now - pr.bornAt > 5000) {
       projectiles.splice(i, 1);
       continue;
@@ -1869,7 +1989,7 @@ const tickTimer = setInterval(() => {
     let hitTarget = null;
     let bestT = segLen;
     for (const p of players.values()) {
-      if (!p.alive || p.id === pr.ownerId) continue;
+      if (!p.alive || p.id === pr.ownerId || (p.roomCode || 'PUBLIC') !== prRoom) continue;
       const hit = raycastPlayerHitbox(prevX, prevY, prevZ, dx, dy, dz, p, bestT);
       if (hit) {
         bestT = hit.distance;
@@ -1877,7 +1997,7 @@ const tickTimer = setInterval(() => {
       }
     }
 
-    const wallHit = raycastArena(prevX, prevY, prevZ, dx, dy, dz, bestT);
+    const wallHit = raycastArena(prevX, prevY, prevZ, dx, dy, dz, bestT, prMapId);
     if (wallHit) {
       explodeProjectile(pr, wallHit.point, null);
       projectiles.splice(i, 1);
@@ -1901,11 +2021,14 @@ const tickTimer = setInterval(() => {
 
   for (let i = grenades.length - 1; i >= 0; i--) {
     const gr = grenades[i];
+    const grRoom = gr.roomCode || 'PUBLIC';
+    if (!activeRooms.has(grRoom)) continue;
+    const grMapId = getRoomState(grRoom).mapId;
     gr.vy -= gr.gravity * dt;
     let nx = gr.x + gr.vx * dt;
     let ny = gr.y + gr.vy * dt;
     let nz = gr.z + gr.vz * dt;
-    const floorY = getFloorHeightAt(nx, nz, gr.y + 0.5) + 0.14;
+    const floorY = getFloorHeightAt(nx, nz, gr.y + 0.5, grMapId) + 0.14;
     if (ny <= floorY) {
       ny = floorY;
       gr.vy = -gr.vy * 0.42;
@@ -1915,7 +2038,7 @@ const tickTimer = setInterval(() => {
     const grSpd = Math.hypot(gr.vx, gr.vy, gr.vz);
     const wall =
       grSpd > 0.01
-        ? raycastArena(gr.x, gr.y, gr.z, gr.vx / grSpd, gr.vy / grSpd, gr.vz / grSpd, grSpd * dt + 0.2)
+        ? raycastArena(gr.x, gr.y, gr.z, gr.vx / grSpd, gr.vy / grSpd, gr.vz / grSpd, grSpd * dt + 0.2, grMapId)
         : null;
     if (wall && wall.normal) {
       const dot = gr.vx * wall.normal[0] + gr.vy * wall.normal[1] + gr.vz * wall.normal[2];
@@ -1923,7 +2046,7 @@ const tickTimer = setInterval(() => {
       gr.vy = (gr.vy - 2 * dot * wall.normal[1]) * 0.55;
       gr.vz = (gr.vz - 2 * dot * wall.normal[2]) * 0.55;
     } else {
-      const arenaHalfNow = getArenaHalf();
+      const arenaHalfNow = getArenaHalf(grMapId);
       gr.x = Math.max(-arenaHalfNow + 0.5, Math.min(arenaHalfNow - 0.5, nx));
       gr.y = ny;
       gr.z = Math.max(-arenaHalfNow + 0.5, Math.min(arenaHalfNow - 0.5, nz));
@@ -1934,9 +2057,9 @@ const tickTimer = setInterval(() => {
       const pos = [gr.x, gr.y, gr.z];
       if (gr.kind === 'frag') {
         const cfg = EQUIPMENT.frag;
-        broadcast({ type: 'explosion', position: pos, radius: cfg.splashRadius, ownerId: gr.ownerId, kind: 'frag' });
+        broadcast({ type: 'explosion', position: pos, radius: cfg.splashRadius, ownerId: gr.ownerId, kind: 'frag' }, null, grRoom);
         for (const p of players.values()) {
-          if (!p.alive || (owner && p.id !== owner.id && isSameTeam(owner, p))) continue;
+          if (!p.alive || (p.roomCode || 'PUBLIC') !== grRoom || (owner && p.id !== owner.id && isSameTeam(owner, p))) continue;
           const d = Math.hypot(p.x - gr.x, p.y + 0.9 - gr.y, p.z - gr.z);
           if (d <= cfg.splashRadius) {
             const falloff = 1 - (d / cfg.splashRadius) * 0.72;
@@ -1953,18 +2076,19 @@ const tickTimer = setInterval(() => {
         const cfg = EQUIPMENT.smoke;
         smokeClouds.push({
           id: gr.id,
+          roomCode: grRoom,
           x: gr.x,
           y: gr.y,
           z: gr.z,
           radius: cfg.radius,
           expiresAt: now + cfg.durationSec * 1000,
         });
-        broadcast({ type: 'smoke_deploy', position: pos, duration: cfg.durationSec, radius: cfg.radius });
+        broadcast({ type: 'smoke_deploy', position: pos, duration: cfg.durationSec, radius: cfg.radius }, null, grRoom);
       } else if (gr.kind === 'flash') {
         const cfg = EQUIPMENT.flash;
-        broadcast({ type: 'flash_burst', position: pos, radius: cfg.radius });
+        broadcast({ type: 'flash_burst', position: pos, radius: cfg.radius }, null, grRoom);
         for (const p of players.values()) {
-          if (!p.alive || !p.ws || (owner && p.id !== owner.id && isSameTeam(owner, p))) continue;
+          if (!p.alive || !p.ws || (p.roomCode || 'PUBLIC') !== grRoom || (owner && p.id !== owner.id && isSameTeam(owner, p))) continue;
           const d = Math.hypot(p.x - gr.x, p.y + 1.2 - gr.y, p.z - gr.z);
           if (d <= cfg.radius) {
             const intensity = Math.max(0.25, 1 - d / cfg.radius);
@@ -1976,136 +2100,144 @@ const tickTimer = setInterval(() => {
     }
   }
 
-  if (matchState.mode === 'domination') {
-    for (const z of domZones) {
-      let aCount = 0;
-      let bCount = 0;
-      for (const p of players.values()) {
-        if (!p.alive || p.paused) continue;
-        if (Math.hypot(p.x - z.x, p.z - z.z) <= z.radius) {
-          if (p.team === 'alpha') aCount += 1;
-          else if (p.team === 'bravo') bCount += 1;
+  for (const rc of [...activeRooms]) {
+    const room = roomStates.get(rc);
+    if (!room || room.phase !== 'playing') continue;
+
+    if (room.mode === 'domination') {
+      for (const z of room.domZones) {
+        let aCount = 0;
+        let bCount = 0;
+        for (const p of players.values()) {
+          if (!p.alive || p.paused || (p.roomCode || 'PUBLIC') !== rc) continue;
+          if (Math.hypot(p.x - z.x, p.z - z.z) <= z.radius) {
+            if (p.team === 'alpha') aCount += 1;
+            else if (p.team === 'bravo') bCount += 1;
+          }
+        }
+        if (aCount > 0 && bCount === 0) {
+          if (z.owner !== 'alpha') {
+            z.capturingTeam = 'alpha';
+            z.progress = Math.min(1, z.progress + dt * 0.35 * aCount);
+            if (z.progress >= 1) {
+              z.owner = 'alpha';
+              z.progress = 0;
+              z.capturingTeam = null;
+            }
+          }
+        } else if (bCount > 0 && aCount === 0) {
+          if (z.owner !== 'bravo') {
+            z.capturingTeam = 'bravo';
+            z.progress = Math.min(1, z.progress + dt * 0.35 * bCount);
+            if (z.progress >= 1) {
+              z.owner = 'bravo';
+              z.progress = 0;
+              z.capturingTeam = null;
+            }
+          }
+        } else {
+          z.capturingTeam = null;
+        }
+        if (z.owner) {
+          room.teamScores[z.owner] = Math.min(100, room.teamScores[z.owner] + dt * 1.15);
         }
       }
-      if (aCount > 0 && bCount === 0) {
-        if (z.owner !== 'alpha') {
-          z.capturingTeam = 'alpha';
-          z.progress = Math.min(1, z.progress + dt * 0.35 * aCount);
-          if (z.progress >= 1) {
-            z.owner = 'alpha';
-            z.progress = 0;
-            z.capturingTeam = null;
-          }
-        }
-      } else if (bCount > 0 && aCount === 0) {
-        if (z.owner !== 'bravo') {
-          z.capturingTeam = 'bravo';
-          z.progress = Math.min(1, z.progress + dt * 0.35 * bCount);
-          if (z.progress >= 1) {
-            z.owner = 'bravo';
-            z.progress = 0;
-            z.capturingTeam = null;
-          }
+      if (room.teamScores.alpha >= 100) {
+        endMatch(rc, { id: 'alpha', name: 'ALPHA SQUAD' });
+        continue;
+      }
+      if (room.teamScores.bravo >= 100) {
+        endMatch(rc, { id: 'bravo', name: 'BRAVO SQUAD' });
+        continue;
+      }
+    }
+
+    if (room.mode === 'snd') {
+      const snd = room.sndState;
+      const bombSites = getMapData(room.mapId).bombSites;
+      if (snd.roundResetAt > 0) {
+        if (now >= snd.roundResetAt) {
+          resetSndRound(room, true);
         }
       } else {
-        z.capturingTeam = null;
-      }
-      if (z.owner) {
-        matchState.teamScores[z.owner] = Math.min(100, matchState.teamScores[z.owner] + dt * 1.15);
-      }
-    }
-    if (matchState.teamScores.alpha >= 100) {
-      endMatch({ id: 'alpha', name: 'ALPHA SQUAD' });
-      return;
-    }
-    if (matchState.teamScores.bravo >= 100) {
-      endMatch({ id: 'bravo', name: 'BRAVO SQUAD' });
-      return;
-    }
-  }
-
-  if (matchState.mode === 'snd') {
-    if (sndState.roundResetAt > 0) {
-      if (now >= sndState.roundResetAt) {
-        resetSndRound(true);
-      }
-    } else {
-      const bomb = sndState.bomb;
-      if (bomb.state === 'idle') {
-        let planter = null;
-        let site = null;
-        for (const p of players.values()) {
-          if (!p.alive || p.paused || p.team !== 'alpha' || !p.bombHolding) continue;
-          for (const s of BOMB_SITES) {
-            if (Math.hypot(p.x - s.x, p.z - s.z) <= s.radius) {
-              planter = p;
-              site = s;
+        const bomb = snd.bomb;
+        if (bomb.state === 'idle') {
+          let planter = null;
+          let site = null;
+          for (const p of players.values()) {
+            if (!p.alive || p.paused || (p.roomCode || 'PUBLIC') !== rc || p.team !== 'alpha' || !p.bombHolding) continue;
+            for (const s of bombSites) {
+              if (Math.hypot(p.x - s.x, p.z - s.z) <= s.radius) {
+                planter = p;
+                site = s;
+                break;
+              }
+            }
+            if (planter) break;
+          }
+          if (planter && site) {
+            bomb.siteId = site.id;
+            bomb.progress = Math.min(1, bomb.progress + dt / 3.0);
+            if (bomb.progress >= 1) {
+              bomb.state = 'planted';
+              bomb.x = planter.x;
+              bomb.z = planter.z;
+              bomb.fuseLeft = 35;
+              bomb.progress = 0;
+              broadcast({ type: 'bomb_event', event: 'planted', siteId: site.id, position: [bomb.x, 0.2, bomb.z] }, null, rc);
+            }
+          } else {
+            bomb.progress = 0;
+          }
+        } else if (bomb.state === 'planted') {
+          bomb.fuseLeft = Math.max(0, bomb.fuseLeft - dt);
+          let defuser = null;
+          for (const p of players.values()) {
+            if (!p.alive || p.paused || (p.roomCode || 'PUBLIC') !== rc || p.team !== 'bravo' || !p.bombHolding) continue;
+            if (Math.hypot(p.x - bomb.x, p.z - bomb.z) <= 3.4) {
+              defuser = p;
               break;
             }
           }
-          if (planter) break;
-        }
-        if (planter && site) {
-          bomb.siteId = site.id;
-          bomb.progress = Math.min(1, bomb.progress + dt / 3.0);
-          if (bomb.progress >= 1) {
-            bomb.state = 'planted';
-            bomb.x = planter.x;
-            bomb.z = planter.z;
-            bomb.fuseLeft = 35;
+          if (defuser) {
+            bomb.progress = Math.min(1, bomb.progress + dt / 4.0);
+            if (bomb.progress >= 1) {
+              bomb.state = 'defused';
+              bomb.progress = 0;
+              broadcast({ type: 'bomb_event', event: 'defused', siteId: bomb.siteId }, null, rc);
+              awardSndRound(room, 'bravo', 'BOMB DEFUSED');
+            }
+          } else {
             bomb.progress = 0;
-            broadcast({ type: 'bomb_event', event: 'planted', siteId: site.id, position: [bomb.x, 0.2, bomb.z] });
           }
-        } else {
-          bomb.progress = 0;
-        }
-      } else if (bomb.state === 'planted') {
-        bomb.fuseLeft = Math.max(0, bomb.fuseLeft - dt);
-        let defuser = null;
-        for (const p of players.values()) {
-          if (!p.alive || p.paused || p.team !== 'bravo' || !p.bombHolding) continue;
-          if (Math.hypot(p.x - bomb.x, p.z - bomb.z) <= 3.4) {
-            defuser = p;
-            break;
+          if (bomb.state === 'planted' && bomb.fuseLeft <= 0) {
+            bomb.state = 'exploded';
+            broadcast({ type: 'explosion', position: [bomb.x, 0.6, bomb.z], radius: 12, ownerId: null, kind: 'bomb' }, null, rc);
+            broadcast({ type: 'bomb_event', event: 'exploded', siteId: bomb.siteId }, null, rc);
+            awardSndRound(room, 'alpha', 'TARGET DESTROYED');
           }
         }
-        if (defuser) {
-          bomb.progress = Math.min(1, bomb.progress + dt / 4.0);
-          if (bomb.progress >= 1) {
-            bomb.state = 'defused';
-            bomb.progress = 0;
-            broadcast({ type: 'bomb_event', event: 'defused', siteId: bomb.siteId });
-            awardSndRound('bravo', 'BOMB DEFUSED');
-          }
-        } else {
-          bomb.progress = 0;
-        }
-        if (bomb.state === 'planted' && bomb.fuseLeft <= 0) {
-          bomb.state = 'exploded';
-          broadcast({ type: 'explosion', position: [bomb.x, 0.6, bomb.z], radius: 12, ownerId: null, kind: 'bomb' });
-          broadcast({ type: 'bomb_event', event: 'exploded', siteId: bomb.siteId });
-          awardSndRound('alpha', 'TARGET DESTROYED');
-        }
-      }
 
-      if (sndState.roundResetAt === 0 && matchState.phase === 'playing') {
-        let alphaTotal = 0;
-        let alphaAlive = 0;
-        let bravoTotal = 0;
-        let bravoAlive = 0;
-        for (const p of players.values()) {
-          if (p.team === 'alpha') {
-            alphaTotal += 1;
-            if (p.alive) alphaAlive += 1;
-          } else if (p.team === 'bravo') {
-            bravoTotal += 1;
-            if (p.alive) bravoAlive += 1;
+        if (snd.roundResetAt === 0 && room.phase === 'playing') {
+          let alphaTotal = 0;
+          let alphaAlive = 0;
+          let bravoTotal = 0;
+          let bravoAlive = 0;
+          for (const p of players.values()) {
+            if ((p.roomCode || 'PUBLIC') !== rc) continue;
+            if (p.team === 'alpha') {
+              alphaTotal += 1;
+              if (p.alive) alphaAlive += 1;
+            } else if (p.team === 'bravo') {
+              bravoTotal += 1;
+              if (p.alive) bravoAlive += 1;
+            }
           }
-        }
-        if (bravoTotal > 0 && bravoAlive === 0) {
-          awardSndRound('alpha', 'DEFENDERS ELIMINATED');
-        } else if (alphaTotal > 0 && alphaAlive === 0 && bomb.state === 'idle') {
-          awardSndRound('bravo', 'ATTACKERS ELIMINATED');
+          if (bravoTotal > 0 && bravoAlive === 0) {
+            awardSndRound(room, 'alpha', 'DEFENDERS ELIMINATED');
+          } else if (alphaTotal > 0 && alphaAlive === 0 && bomb.state === 'idle') {
+            awardSndRound(room, 'bravo', 'ATTACKERS ELIMINATED');
+          }
         }
       }
     }
@@ -2119,32 +2251,46 @@ const tickTimer = setInterval(() => {
   }
   if (humanRecipients.length === 0) return;
 
-  // Phase 3: Precompute shared per-tick snapshots & UAV lookups once instead of per recipient
-  const sndSnapshot = {
-    round: sndState.round,
-    banner: sndState.banner,
-    bomb: {
-      state: sndState.bomb.state,
-      siteId: sndState.bomb.siteId,
-      x: +sndState.bomb.x.toFixed(1),
-      z: +sndState.bomb.z.toFixed(1),
-      fuseLeft: Math.ceil(sndState.bomb.fuseLeft),
-      progress: +sndState.bomb.progress.toFixed(2),
-    },
+  // Precompute per-room snapshots once per active room instead of per recipient
+  const roomSnapshots = new Map();
+  const getRoomSnapshot = (rc) => {
+    let snap = roomSnapshots.get(rc);
+    if (snap) return snap;
+    const room = getRoomState(rc);
+    const snd = room.sndState;
+    snap = {
+      mode: room.mode,
+      mapId: room.mapId,
+      botDifficulty: room.botDifficulty,
+      timeLeftCeil: Math.ceil(room.timeLeft),
+      snd: {
+        round: snd.round,
+        banner: snd.banner,
+        bomb: {
+          state: snd.bomb.state,
+          siteId: snd.bomb.siteId,
+          x: +snd.bomb.x.toFixed(1),
+          z: +snd.bomb.z.toFixed(1),
+          fuseLeft: Math.ceil(snd.bomb.fuseLeft),
+          progress: +snd.bomb.progress.toFixed(2),
+        },
+      },
+      teamScores: {
+        alpha: Math.floor(room.teamScores.alpha),
+        bravo: Math.floor(room.teamScores.bravo),
+      },
+      domZones: room.domZones.map((z) => ({
+        id: z.id,
+        x: z.x,
+        z: z.z,
+        owner: z.owner,
+        progress: +z.progress.toFixed(2),
+      })),
+      pickups: room.pickups.map((pk) => ({ id: pk.id, active: pk.active })),
+    };
+    roomSnapshots.set(rc, snap);
+    return snap;
   };
-  const teamScoresSnapshot = {
-    alpha: Math.floor(matchState.teamScores.alpha),
-    bravo: Math.floor(matchState.teamScores.bravo),
-  };
-  const domZonesSnapshot = domZones.map((z) => ({
-    id: z.id,
-    x: z.x,
-    z: z.z,
-    owner: z.owner,
-    progress: +z.progress.toFixed(2),
-  }));
-  const pickupsSnapshot = pickups.map((pk) => ({ id: pk.id, active: pk.active }));
-  const timeLeftCeil = Math.ceil(matchState.timeLeft);
 
   const playerSnaps = new Array(allPlayers.length);
   const roomUav = new Map();
@@ -2200,6 +2346,7 @@ const tickTimer = setInterval(() => {
     dto: { id: gr.id, kind: gr.kind, x: +gr.x.toFixed(2), y: +gr.y.toFixed(2), z: +gr.z.toFixed(2) },
   }));
   const projSnaps = projectiles.map((pr) => ({
+    roomCode: pr.roomCode || 'PUBLIC',
     rawX: pr.x,
     rawZ: pr.z,
     dto: { id: pr.id, x: +pr.x.toFixed(2), y: +pr.y.toFixed(2), z: +pr.z.toFixed(2) },
@@ -2219,11 +2366,12 @@ const tickTimer = setInterval(() => {
   for (let rIdx = 0; rIdx < humanRecipients.length; rIdx++) {
     const recipient = humanRecipients[rIdx];
     const rc = recipient.roomCode || 'PUBLIC';
+    const roomSnap = getRoomSnapshot(rc);
     const uEntry = roomUav.get(rc);
     const hasTeamUav = !!(
       uEntry &&
       (uEntry.ids.has(recipient.id) ||
-        (matchState.mode !== 'ffa' && ((recipient.team === 'alpha' && uEntry.alpha) || (recipient.team === 'bravo' && uEntry.bravo))))
+        (roomSnap.mode !== 'ffa' && ((recipient.team === 'alpha' && uEntry.alpha) || (recipient.team === 'bravo' && uEntry.bravo))))
     );
 
     const activeRadarPings = [];
@@ -2265,6 +2413,7 @@ const tickTimer = setInterval(() => {
     const visibleProjectiles = [];
     for (let i = 0; i < projSnaps.length; i++) {
       const pr = projSnaps[i];
+      if (pr.roomCode !== rc) continue;
       const dx = pr.rawX - recipient.x;
       const dz = pr.rawZ - recipient.z;
       if (dx * dx + dz * dz <= INTEREST_RADIUS_SQ) visibleProjectiles.push(pr.dto);
@@ -2278,20 +2427,20 @@ const tickTimer = setInterval(() => {
     send(recipient.ws, {
       type: 'state',
       t: now,
-      mode: matchState.mode,
-      snd: sndSnapshot,
-      teamScores: teamScoresSnapshot,
-      domZones: domZonesSnapshot,
+      mode: roomSnap.mode,
+      snd: roomSnap.snd,
+      teamScores: roomSnap.teamScores,
+      domZones: roomSnap.domZones,
       radarPings: activeRadarPings,
       uavActive: hasTeamUav,
       grenades: visibleGrenades,
-      timeLeft: timeLeftCeil,
+      timeLeft: roomSnap.timeLeftCeil,
       botCount: roomBotCounts.get(rc) || 0,
-      botDifficulty: matchState.botDifficulty,
-      mapId: matchState.mapId,
+      botDifficulty: roomSnap.botDifficulty,
+      mapId: roomSnap.mapId,
       players: visiblePlayers,
       projectiles: visibleProjectiles,
-      pickups: pickupsSnapshot,
+      pickups: roomSnap.pickups,
       supplyDrops: visibleSupplies,
     });
   }
@@ -2302,6 +2451,7 @@ const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 });
 wss.on('connection', (ws) => {
   const colorIdx = players.size;
   const player = createPlayer({ ws, name: `PILOT-${nextId}`, colorIndex: colorIdx });
+  const initialRoom = getRoomState(player.roomCode || 'PUBLIC');
 
   send(ws, {
     type: 'welcome',
@@ -2313,9 +2463,9 @@ wss.on('connection', (ws) => {
     maxShield: player.maxShield,
     spawn: { x: player.x, y: player.y, z: player.z, yaw: player.yaw },
     maxKills: MAX_KILLS,
-    botCount: matchState.botCount,
-    botDifficulty: matchState.botDifficulty,
-    mapId: matchState.mapId,
+    botCount: initialRoom.botCount,
+    botDifficulty: initialRoom.botDifficulty,
+    mapId: initialRoom.mapId,
     brokenDestructibles: [...getRoomDestructibles(player.roomCode || 'PUBLIC').broken],
   });
 
@@ -2335,28 +2485,44 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'join') {
       player.paused = false;
-      if (typeof msg.mapId === 'string') {
-        if (switchServerMap(msg.mapId)) {
-          resetMatch();
+      const prevRoom = player.roomCode || 'PUBLIC';
+      const nextRoom = typeof msg.roomCode === 'string' ? sanitizeRoomCode(msg.roomCode) : prevRoom;
+      const switchedRoom = prevRoom !== nextRoom;
+      if (switchedRoom) {
+        roomStates.get(prevRoom)?.matchVotes.delete(player.id);
+        player.roomCode = nextRoom;
+        cleanupRoomBotsIfEmpty(prevRoom);
+      }
+
+      // Count other joined humans in the target room (Decision 1: Preserve Active Room State)
+      let otherHumansInRoom = 0;
+      for (const other of players.values()) {
+        if (!other.isBot && other.id !== player.id && (other.roomCode || 'PUBLIC') === nextRoom && !other.paused) {
+          otherHumansInRoom += 1;
         }
       }
-      if (typeof msg.mode === 'string' && ['tdm', 'ffa', 'domination', 'snd'].includes(msg.mode)) {
-        if (matchState.mode !== msg.mode) {
-          matchState.mode = msg.mode;
-          resetMatch();
+
+      const room = getRoomState(nextRoom);
+      let shouldResetRoom = false;
+      if (otherHumansInRoom === 0) {
+        if (typeof msg.mapId === 'string') {
+          if (switchRoomMap(room, msg.mapId)) {
+            shouldResetRoom = true;
+          }
+        }
+        if (typeof msg.mode === 'string' && ['tdm', 'ffa', 'domination', 'snd'].includes(msg.mode)) {
+          if (room.mode !== msg.mode) {
+            room.mode = msg.mode;
+            shouldResetRoom = true;
+          }
+        }
+        if (typeof msg.botDifficulty === 'string') {
+          room.botDifficulty = normalizeBotDifficulty(msg.botDifficulty);
         }
       }
       if (msg.attachments && typeof msg.attachments === 'object') {
         player.attachments = msg.attachments;
         refillPlayerAmmo(player);
-      }
-      if (typeof msg.roomCode === 'string') {
-        const prevRoom = player.roomCode || 'PUBLIC';
-        const nextRoom = sanitizeRoomCode(msg.roomCode);
-        player.roomCode = nextRoom;
-        if (prevRoom !== nextRoom) {
-          cleanupRoomBotsIfEmpty(prevRoom);
-        }
       }
       if (typeof msg.name === 'string' && msg.name.trim()) {
         player.name = msg.name.trim().slice(0, 16);
@@ -2371,21 +2537,25 @@ wss.on('connection', (ws) => {
           send(player.ws, { type: 'profile_update', profile: synced });
         }
       }
+      if (switchedRoom) {
+        player.team = pickBalancedTeam(nextRoom);
+      }
       if (typeof msg.characterId === 'string') {
         applyCharacterToPlayer(player, msg.characterId);
+      }
+      if (shouldResetRoom) {
+        resetMatch(nextRoom);
+      } else if (switchedRoom || typeof msg.characterId === 'string') {
         respawnPlayer(player);
       }
-      if (typeof msg.botCount === 'number') {
-        syncBotCount(msg.botCount, player.roomCode || 'PUBLIC');
-      }
-      if (typeof msg.botDifficulty === 'string') {
-        matchState.botDifficulty = normalizeBotDifficulty(msg.botDifficulty);
+      if (typeof msg.botCount === 'number' && otherHumansInRoom === 0) {
+        syncBotCount(msg.botCount, nextRoom);
       }
     } else if (msg.type === 'set_paused') {
       player.paused = !!msg.paused;
     } else if (msg.type === 'bomb_interact') {
       player.bombHolding = !!msg.holding;
-    } else if (msg.type === 'throw_grenade' && player.alive && matchState.phase === 'playing') {
+    } else if (msg.type === 'throw_grenade' && player.alive && getRoomState(player.roomCode).phase === 'playing') {
       const cfg = EQUIPMENT[msg.kind];
       const nowMs = Date.now();
       if (
@@ -2415,18 +2585,19 @@ wss.on('connection', (ws) => {
           detonateAt: nowMs + (cfg.fuseSec - cooked) * 1000,
         });
       }
-    } else if (msg.type === 'vote_map' && matchState.phase === 'ended') {
+    } else if (msg.type === 'vote_map' && getRoomState(player.roomCode).phase === 'ended') {
+      const room = getRoomState(player.roomCode);
       const voted = normalizeMapId(msg.mapId);
-      matchVotes.set(player.id, voted);
-      broadcast({ type: 'map_votes', tally: buildVoteSummary() }, null, player.roomCode || 'PUBLIC');
+      room.matchVotes.set(player.id, voted);
+      broadcast({ type: 'map_votes', tally: buildVoteSummary(room) }, null, room.roomCode);
     } else if (msg.type === 'restart_match') {
       player.paused = false;
-      resetMatch();
+      resetMatch(player.roomCode || 'PUBLIC');
     } else if (msg.type === 'set_bots' && typeof msg.botCount === 'number') {
       syncBotCount(msg.botCount, player.roomCode || 'PUBLIC');
     } else if (msg.type === 'set_bot_difficulty' && typeof msg.difficulty === 'string') {
-      matchState.botDifficulty = normalizeBotDifficulty(msg.difficulty);
-    } else if (msg.type === 'activate_uav' && player.alive && matchState.phase === 'playing') {
+      getRoomState(player.roomCode).botDifficulty = normalizeBotDifficulty(msg.difficulty);
+    } else if (msg.type === 'activate_uav' && player.alive && getRoomState(player.roomCode).phase === 'playing') {
       if (player.uavReady) {
         player.uavReady = false;
         player.uavActiveUntil = Date.now() + 15000;
@@ -2436,13 +2607,15 @@ wss.on('connection', (ws) => {
           player.roomCode || 'PUBLIC'
         );
       }
-    } else if (msg.type === 'activate_supply_drop' && player.alive && matchState.phase === 'playing') {
+    } else if (msg.type === 'activate_supply_drop' && player.alive && getRoomState(player.roomCode).phase === 'playing') {
       if (player.supplyReady) {
         player.supplyReady = false;
-        const limit = getArenaHalf() - 2.2;
+        const dropRoom = player.roomCode || 'PUBLIC';
+        const dropMapId = getRoomState(dropRoom).mapId;
+        const limit = getArenaHalf(dropMapId) - 2.2;
         const dropX = Math.max(-limit, Math.min(limit, player.x - Math.sin(player.yaw) * 3.0));
         const dropZ = Math.max(-limit, Math.min(limit, player.z - Math.cos(player.yaw) * 3.0));
-        const landingY = getFloorHeightAt(dropX, dropZ, player.y + 4);
+        const landingY = getFloorHeightAt(dropX, dropZ, player.y + 4, dropMapId);
         const sd = {
           id: `sd_${nextSupplyId++}`,
           roomCode: player.roomCode || 'PUBLIC',
@@ -2471,7 +2644,7 @@ wss.on('connection', (ws) => {
       }
       const updated = profileStore.setCosmetics(player.name, { skinId: player.skinId, camoId: player.camoId });
       if (updated && player.ws) send(player.ws, { type: 'profile_update', profile: updated });
-    } else if (msg.type === 'reload' && player.alive && matchState.phase === 'playing') {
+    } else if (msg.type === 'reload' && player.alive && getRoomState(player.roomCode).phase === 'playing') {
       const baseWeapon = WEAPONS[msg.weapon] || WEAPONS[player.weapon] || WEAPONS.pulse;
       const weapon = applyAttachments(baseWeapon, player.attachments || {});
       const nowMs = Date.now();
@@ -2481,7 +2654,7 @@ wss.on('connection', (ws) => {
         player.ammo[weapon.id] = weapon.magSize;
       }
     } else if (msg.type === 'move' && player.alive) {
-      const limit = getArenaHalf() - PLAYER_RADIUS;
+      const limit = getArenaHalf(getRoomState(player.roomCode).mapId) - PLAYER_RADIUS;
       const nx = Math.max(-limit, Math.min(limit, Number(msg.x) || 0));
       const ny = Math.max(0, Math.min(25, Number(msg.y) || 0));
       const nz = Math.max(-limit, Math.min(limit, Number(msg.z) || 0));
@@ -2545,7 +2718,7 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     const leavingRoom = player.roomCode || 'PUBLIC';
-    matchVotes.delete(player.id);
+    roomStates.get(leavingRoom)?.matchVotes.delete(player.id);
     players.delete(player.id);
     cleanupRoomBotsIfEmpty(leavingRoom);
   });
