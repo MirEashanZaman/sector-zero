@@ -254,6 +254,53 @@ function getDistrictSignMaterial(key, title, subtitle, accentHex = '#e6a84c') {
   return mat;
 }
 
+export function createArenaResourceTracker() {
+  const geometries = new Set();
+  const materials = new Set();
+  const textures = new Set();
+  let disposed = false;
+
+  return {
+    ownGeometry(geom) {
+      if (geom && !disposed) geometries.add(geom);
+      return geom;
+    },
+    ownMaterial(mat) {
+      if (mat && !disposed) materials.add(mat);
+      return mat;
+    },
+    ownTexture(tex) {
+      if (tex && !disposed) textures.add(tex);
+      return tex;
+    },
+    getCounts() {
+      return {
+        geometries: geometries.size,
+        materials: materials.size,
+        textures: textures.size,
+        disposed,
+      };
+    },
+    dispose() {
+      if (disposed) return false;
+      disposed = true;
+      for (const g of geometries) {
+        try { g.dispose?.(); } catch {}
+      }
+      for (const m of materials) {
+        try { m.dispose?.(); } catch {}
+      }
+      for (const t of textures) {
+        try { t.dispose?.(); } catch {}
+      }
+      geometries.clear();
+      materials.clear();
+      textures.clear();
+      return true;
+    },
+  };
+}
+
 function mergeStaticGroupByMaterial(group) {
   group.updateMatrixWorld(true);
   const buckets = new Map();
@@ -309,6 +356,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const mapRoot = new THREE.Group();
   mapRoot.name = `map_root_${activeMap.id}`;
   scene.add(mapRoot);
+  const owned = createArenaResourceTracker();
 
   setPbrQualityTier(tier);
   setAssetQualityTier(tier);
@@ -401,25 +449,27 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   applyExternalPbrMaps(materials.ramp, '/assets/textures/pillar', 1, 1, maxAniso);
 
   const darkSteelMat = isLow
-    ? new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.45, metalness: 0.75 })
+    ? owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.45, metalness: 0.75 }))
     : createGunmetalPBR('#2a2d30', maxAniso);
-  const rustSteelMat = new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.78, metalness: 0.65 });
-  const galvRailMat = new THREE.MeshStandardMaterial({ color: 0x73787c, roughness: 0.45, metalness: 0.82 });
-  const concreteCapMat = new THREE.MeshStandardMaterial({
+  const rustSteelMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.78, metalness: 0.65 }));
+  const galvRailMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x73787c, roughness: 0.45, metalness: 0.82 }));
+  const concreteCapMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
     color: isCompound ? 0x605e53 : isDistrict ? 0x50555d : 0x62605a,
     roughness: 0.9,
     metalness: 0.04,
-  });
-  const archGlassMat = new THREE.MeshStandardMaterial({
+  }));
+  const archGlassMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
     color: tod === 'night_ops' || tod === 'dusk' ? 0x2a3e54 : 0x1e2c38,
     emissive: tod === 'night_ops' || tod === 'dusk' ? 0x5c4224 : 0x0a1016,
     emissiveIntensity: tod === 'night_ops' ? 0.65 : tod === 'dusk' ? 0.52 : 0.12,
     roughness: 0.16,
     metalness: 0.72,
-  });
-  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x5d6266, roughness: 0.62, metalness: 0.55 });
-  const hazardMat = new THREE.MeshStandardMaterial({ map: makeHazardStripeTexture(), roughness: 0.72, metalness: 0.25 });
-  const fenceMat = createChainLinkMaterial(maxAniso);
+  }));
+  const hvacMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x5d6266, roughness: 0.62, metalness: 0.55 }));
+  const hazardTex = owned.ownTexture(makeHazardStripeTexture());
+  const hazardMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.72, metalness: 0.25 }));
+  const fenceMat = owned.ownMaterial(createChainLinkMaterial(maxAniso));
+  if (fenceMat.map) owned.ownTexture(fenceMat.map);
 
   const arenaGroup = new THREE.Group();
   arenaGroup.name = 'arena_geometry';
@@ -725,10 +775,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   if (isDistrict && !isUltraLow) {
     // 1. Urban asphalt Main Boulevard (N-S) & Cross Avenue (E-W), merged into arenaGroup
-    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x2d3239, roughness: 0.88, metalness: 0.06 });
-    const sidewalkTrimMat = new THREE.MeshStandardMaterial({ color: 0x737982, roughness: 0.9, metalness: 0.04 });
-    const roadYellowMat = new THREE.MeshStandardMaterial({ color: 0xd9b85b, roughness: 0.78, metalness: 0.04 });
-    const roadWhiteMat = new THREE.MeshStandardMaterial({ color: 0xcfd6de, roughness: 0.8, metalness: 0.04 });
+    const asphaltMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x2d3239, roughness: 0.88, metalness: 0.06 }));
+    const sidewalkTrimMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x737982, roughness: 0.9, metalness: 0.04 }));
+    const roadYellowMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xd9b85b, roughness: 0.78, metalness: 0.04 }));
+    const roadWhiteMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xcfd6de, roughness: 0.8, metalness: 0.04 }));
 
     const blvdNS = new THREE.Mesh(new THREE.PlaneGeometry(21.6, arenaHalf * 2 - 2.4), asphaltMat);
     blvdNS.rotation.x = -Math.PI / 2;
@@ -910,7 +960,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   let rubbleInst = null;
   if (!isUltraLow) {
     const rubbleGeom = new THREE.DodecahedronGeometry(0.18, 0);
-    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x5c5952, roughness: 0.94, metalness: 0.02 });
+    const rubbleMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x5c5952, roughness: 0.94, metalness: 0.02 }));
     const rubbleCount = 90;
     rubbleInst = new THREE.InstancedMesh(rubbleGeom, rubbleMat, rubbleCount);
     rubbleInst.receiveShadow = !isLow;
@@ -933,13 +983,13 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     rubbleInst.instanceMatrix.needsUpdate = true;
     arenaGroup.add(rubbleInst);
 
-    const lampHousingMat = new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.55, metalness: 0.82 });
-    const sodiumBulbMat = new THREE.MeshStandardMaterial({
+    const lampHousingMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.55, metalness: 0.82 }));
+    const sodiumBulbMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
       color: 0xffecd2,
       emissive: 0xffd299,
       emissiveIntensity: 1.6,
       roughness: 0.2,
-    });
+    }));
 
     const floodPositions = isDistrict
       ? [
@@ -977,7 +1027,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     }
 
     if (isCompound) {
-      const bermMat = new THREE.MeshStandardMaterial({ color: 0x4c5141, roughness: 0.98, metalness: 0.01, flatShading: true });
+      const bermMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x4c5141, roughness: 0.98, metalness: 0.01, flatShading: true }));
       const bermGeom = new THREE.DodecahedronGeometry(1, 1);
       for (let i = 0; i < 8; i++) {
         const angle = (i / 8) * Math.PI * 2 + 0.18;
@@ -1076,24 +1126,26 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         tex.wrapT = THREE.RepeatWrapping;
         return tex;
       };
-      const urbanSkyMatA = new THREE.MeshStandardMaterial({
-        map: makeUrbanFacadeTex('#3b424c', 0.36),
+      const urbanSkyTexA = owned.ownTexture(makeUrbanFacadeTex('#3b424c', 0.36));
+      const urbanSkyMatA = owned.ownMaterial(new THREE.MeshStandardMaterial({
+        map: urbanSkyTexA,
         color: 0xa2aab4,
         roughness: 0.78,
         metalness: 0.24,
-      });
-      const urbanSkyMatB = new THREE.MeshStandardMaterial({
-        map: makeUrbanFacadeTex('#4a4648', 0.28),
+      }));
+      const urbanSkyTexB = owned.ownTexture(makeUrbanFacadeTex('#4a4648', 0.28));
+      const urbanSkyMatB = owned.ownMaterial(new THREE.MeshStandardMaterial({
+        map: urbanSkyTexB,
         color: 0x9ca0a8,
         roughness: 0.82,
         metalness: 0.18,
-      });
-      const aviationRedMat = new THREE.MeshStandardMaterial({
+      }));
+      const aviationRedMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
         color: 0xff453a,
         emissive: 0xff2d20,
         emissiveIntensity: 1.8,
         roughness: 0.25,
-      });
+      }));
       sharedSkylineMat = urbanSkyMatA;
       const towerCount = 24;
       for (let i = 0; i < towerCount; i++) {
@@ -1161,10 +1213,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         tex.wrapT = THREE.RepeatWrapping;
         return tex;
       };
-      const facadeTex = makeFacadeTex(tod === 'night_ops' || tod === 'dusk' ? 0.34 : 0.1);
-      sharedSkylineMat = new THREE.MeshStandardMaterial({ map: facadeTex, color: 0x9aa2aa, roughness: 0.78, metalness: 0.22 });
+      const facadeTex = owned.ownTexture(makeFacadeTex(tod === 'night_ops' || tod === 'dusk' ? 0.34 : 0.1));
+      sharedSkylineMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ map: facadeTex, color: 0x9aa2aa, roughness: 0.78, metalness: 0.22 }));
       const distantBuildingMat = sharedSkylineMat;
-      const siloMat = new THREE.MeshStandardMaterial({ color: 0x5c6166, roughness: 0.76, metalness: 0.38 });
+      const siloMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x5c6166, roughness: 0.76, metalness: 0.38 }));
       for (let i = 0; i < 20; i++) {
         const angle = (i / 20) * Math.PI * 2;
         const dist = 54 + (i % 3) * 14;
@@ -1186,11 +1238,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   scene.add(propGroup);
 
   if (activeMap.id === 'aiub') {
-    const lawnMat = new THREE.MeshStandardMaterial({
-      map: makeGrassTurfTexture(),
+    const lawnFallbackTex = owned.ownTexture(makeGrassTurfTexture());
+    const lawnMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
+      map: lawnFallbackTex,
       roughness: 0.94,
       metalness: 0.02,
-    });
+    }));
     applyExternalPbrMaps(lawnMat, '/assets/textures/grass', 6, 6, maxAniso);
     const lawn = new THREE.Mesh(new THREE.PlaneGeometry(24, 22), lawnMat);
     lawn.rotation.x = -Math.PI / 2;
@@ -1198,7 +1251,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     lawn.receiveShadow = !isLow;
     mapRoot.add(lawn);
 
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xd8dfd9, transparent: true, opacity: 0.45 });
+    const lineMat = owned.ownMaterial(new THREE.MeshBasicMaterial({ color: 0xd8dfd9, transparent: true, opacity: 0.45 }));
     const centerRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.8, 28), lineMat);
     centerRing.rotation.x = -Math.PI / 2;
     centerRing.position.set(0, 0.03, 0);
@@ -1206,19 +1259,20 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
     const globeGroup = new THREE.Group();
     globeGroup.position.set(0, 4.25, -24);
-    const globeMat = new THREE.MeshPhysicalMaterial({
-      map: makeGlassPanelTexture(),
+    const globeTex = owned.ownTexture(makeGlassPanelTexture());
+    const globeMat = owned.ownMaterial(new THREE.MeshPhysicalMaterial({
+      map: globeTex,
       roughness: 0.14,
       metalness: 0.62,
       clearcoat: 0.85,
       clearcoatRoughness: 0.12,
-    });
+    }));
     const globeSphere = new THREE.Mesh(new THREE.SphereGeometry(3.8, isUltraLow ? 12 : 24, isUltraLow ? 10 : 18), globeMat);
     globeSphere.position.y = 4.2;
     globeSphere.castShadow = !isLow;
     globeGroup.add(globeSphere);
 
-    const ringMat = new THREE.MeshStandardMaterial({ color: 0xbac4ce, roughness: 0.32, metalness: 0.82 });
+    const ringMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xbac4ce, roughness: 0.32, metalness: 0.82 }));
     const eqRing = new THREE.Mesh(new THREE.TorusGeometry(3.92, 0.14, 8, isUltraLow ? 18 : 36), ringMat);
     eqRing.rotation.x = Math.PI / 2;
     eqRing.position.y = 4.2;
@@ -1228,7 +1282,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     merRing.position.y = 4.2;
     globeGroup.add(merRing);
 
-    const baseColMat = new THREE.MeshStandardMaterial({ color: 0x333c46, roughness: 0.72, metalness: 0.35 });
+    const baseColMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x333c46, roughness: 0.72, metalness: 0.35 }));
     for (const [cx, cz] of [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]]) {
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 2.4, 10), baseColMat);
       col.position.set(cx, 1.2, cz);
@@ -1393,7 +1447,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
     const noShadowProps = new Set(['shrub', 'ammo_box', 'chair', 'ceiling_lamp', 'bench', 'barrel']);
     const smallCullProps = new Set(['ammo_box', 'chair', 'desk', 'ceiling_lamp', 'bench', 'barrel']);
-    const proxyMat = new THREE.MeshStandardMaterial({ color: 0x4c4e4a, roughness: 0.88, metalness: 0.12 });
+    const proxyMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x4c4e4a, roughness: 0.88, metalness: 0.12 }));
     const grouped = new Map();
     for (const p of propPlacements) {
       if (!grouped.has(p.name)) grouped.set(p.name, []);
@@ -1439,7 +1493,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             const proxyH = validBounds ? Math.max(0.3, bSize.y) : 1.0;
             const proxyD = validBounds ? Math.max(0.3, bSize.z) : 1.0;
             const proxyCenter = validBounds ? bCenter : new THREE.Vector3(0, 0.5, 0);
-            const proxyGeom = isSmall ? null : new THREE.BoxGeometry(proxyW, proxyH, proxyD);
+            const proxyGeom = isSmall ? null : owned.ownGeometry(new THREE.BoxGeometry(proxyW, proxyH, proxyD));
             for (let i = 0; i < list.length; i++) {
               const p = list[i];
               const lod = new THREE.LOD();
@@ -1474,7 +1528,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   if (!isLow) {
     if (!isCompound && !isDistrict) {
       const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
-      const bldgMat = sharedSkylineMat || new THREE.MeshStandardMaterial({ color: 0x4b5055, roughness: 0.82, metalness: 0.18 });
+      const bldgMat = sharedSkylineMat || owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x4b5055, roughness: 0.82, metalness: 0.18 }));
       const bldgCount = 24;
       const bldgInst = new THREE.InstancedMesh(bldgGeom, bldgMat, bldgCount);
       bldgInst.castShadow = false;
@@ -1499,7 +1553,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     }
 
     if (tod === 'dusk' || tod === 'night_ops') {
-      const puddleMat = new THREE.MeshPhysicalMaterial({
+      const puddleMat = owned.ownMaterial(new THREE.MeshPhysicalMaterial({
         color: 0x1a222b,
         roughness: 0.05,
         metalness: 0.85,
@@ -1507,7 +1561,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         transparent: true,
         opacity: 0.55,
         depthWrite: false,
-      });
+      }));
       for (let p = 0; p < 10; p++) {
         const ang = p * 1.9;
         const rad = 6 + (p % 4) * (arenaHalf * 0.16);
@@ -1519,7 +1573,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     }
 
     if (activeMap.id === 'compound') {
-      const roadLineMat = new THREE.MeshBasicMaterial({ color: 0xd4bb6a, transparent: true, opacity: 0.52 });
+      const roadLineMat = owned.ownMaterial(new THREE.MeshBasicMaterial({ color: 0xd4bb6a, transparent: true, opacity: 0.52 }));
       const dashGeom = new THREE.PlaneGeometry(0.28, 2.4);
       for (let z = -arenaHalf + 6; z <= arenaHalf - 6; z += 5.2) {
         const dash = new THREE.Mesh(dashGeom, roadLineMat);
@@ -1571,13 +1625,13 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     }
     const dustGeom = new THREE.BufferGeometry();
     dustGeom.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-    const dustMat = new THREE.PointsMaterial({
+    const dustMat = owned.ownMaterial(new THREE.PointsMaterial({
       color: 0xd6cfc2,
       size: 0.055,
       transparent: true,
       opacity: 0.28,
       depthWrite: false,
-    });
+    }));
     dustPoints = new THREE.Points(dustGeom, dustMat);
     scene.add(dustPoints);
   }
@@ -1594,13 +1648,13 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     }
     const rainGeom = new THREE.BufferGeometry();
     rainGeom.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-    const rainMat = new THREE.PointsMaterial({
+    const rainMat = owned.ownMaterial(new THREE.PointsMaterial({
       color: 0xb8cad8,
       size: 0.09,
       transparent: true,
       opacity: 0.34,
       depthWrite: false,
-    });
+    }));
     rainPoints = new THREE.Points(rainGeom, rainMat);
     mapRoot.add(rainPoints);
   }
@@ -1617,12 +1671,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   const padMeshes = [];
   const padGrateMat = createPanelPBR({ baseHex: '#4b4e52', metalness: 0.78, roughness: 0.45, variant: 'grate', maxAniso, fastMode: isLow });
-  const padIndicatorMat = new THREE.MeshStandardMaterial({
+  const padIndicatorMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
     color: 0xd49b38,
     emissive: 0xc27b1a,
     emissiveIntensity: 0.9,
     roughness: 0.35,
-  });
+  }));
 
   for (const pad of JUMP_PADS) {
     const g = new THREE.Group();
@@ -1651,9 +1705,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     padMeshes.push({ group: g, plate, ring2 });
   }
 
-  const medkitMat = new THREE.MeshStandardMaterial({ map: makeMedkitCrossTexture(), roughness: 0.62, metalness: 0.12 });
+  const medkitTex = owned.ownTexture(makeMedkitCrossTexture());
+  const medkitMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ map: medkitTex, roughness: 0.62, metalness: 0.12 }));
   const armorPlateMat = createTacticalFabricPBR('#3d4347', '#2b3033', maxAniso);
-  const crateBaseMat = new THREE.MeshStandardMaterial({ color: 0x383630, roughness: 0.85, metalness: 0.18 });
+  const crateBaseMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x383630, roughness: 0.85, metalness: 0.18 }));
 
   const pickupMeshes = new Map();
   for (const pk of PICKUP_SPAWNS) {
@@ -1696,21 +1751,22 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const destructibleMeshes = new Map();
   if (!isUltraLow) {
     const crateGeom = new THREE.BoxGeometry(0.78, 0.78, 0.78);
-    const crateMat = new THREE.MeshStandardMaterial({
-      map: makeWoodCrateTexture(),
+    const crateFallbackTex = owned.ownTexture(makeWoodCrateTexture());
+    const crateMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
+      map: crateFallbackTex,
       roughness: 0.88,
       metalness: 0.06,
-    });
+    }));
     applyExternalPbrMaps(crateMat, '/assets/textures/wood', 1, 1, maxAniso);
     const glassGeom = new THREE.BoxGeometry(1.4, 1.15, 0.08);
-    const glassMat = new THREE.MeshPhysicalMaterial({
+    const glassMat = owned.ownMaterial(new THREE.MeshPhysicalMaterial({
       color: 0x8cc8e6,
       roughness: 0.08,
       metalness: 0.12,
       clearcoat: 1.0,
       transparent: true,
       opacity: 0.36,
-    });
+    }));
     for (const dp of DESTRUCTIBLE_PROPS) {
       const isGlass = dp.kind === 'glass';
       const m = new THREE.Mesh(isGlass ? glassGeom : crateGeom, isGlass ? glassMat : crateMat);
@@ -1773,6 +1829,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
       for (const p of padMeshes) disposeGroup(p.group);
       for (const pk of pickupMeshes.values()) disposeGroup(pk.group);
+      owned.dispose();
     },
     setShadowEnabled(enabled) {
       sun.castShadow = enabled;
