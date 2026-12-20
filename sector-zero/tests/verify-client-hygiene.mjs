@@ -82,6 +82,8 @@ console.log('\n=== 2. Arena Build-Owned Texture & Proxy Geometry Tracking ===');
     'owned.ownTexture(makeMedkitCrossTexture())',
     'owned.ownTexture(makeWoodCrateTexture())',
     'owned.ownGeometry(new THREE.BoxGeometry(proxyW, proxyH, proxyD))',
+    'const yardAsphaltMat = owned.ownMaterial(',
+    'const factoryBodyMat = owned.ownMaterial(',
   ];
   for (const pat of requiredTrackedPatterns) {
     assert.ok(arenaSrc.includes(pat), `Missing build-owned tracking in arena-view.js: ${pat}`);
@@ -89,7 +91,8 @@ console.log('\n=== 2. Arena Build-Owned Texture & Proxy Geometry Tracking ===');
   // Ensure cached sign materials are NOT registered as build-owned
   assert.ok(!arenaSrc.includes('owned.ownMaterial(getCompoundSignMaterial'), 'Cached compoundSignMaterial must not be build-owned');
   assert.ok(!arenaSrc.includes('owned.ownMaterial(getDistrictSignMaterial'), 'Cached districtSignMaterials must not be build-owned');
-  console.log('  PASS: All dynamic CanvasTextures and LOD proxy geometries tracked; cached sign/PBR resources preserved');
+  assert.ok(!arenaSrc.includes('owned.ownMaterial(getOutpostSignMaterial'), 'Cached outpostSignMaterials must not be build-owned');
+  console.log('  PASS: All dynamic CanvasTextures, Outpost build-owned materials, and LOD proxy geometries tracked; cached sign/PBR resources preserved');
 }
 
 // 3. Scoreboard Visibility-Based Updates & 500ms Throttle
