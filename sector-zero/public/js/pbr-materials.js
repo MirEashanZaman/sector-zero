@@ -815,6 +815,10 @@ export function createAtmosphericEnvironment(
         currentEnvRT.dispose();
         currentEnvRT = null;
       }
+      if (currentBgTex && currentBgTex !== cachedOvercastSky && currentBgTex !== cachedFastSky) {
+        currentBgTex.dispose();
+      }
+      currentBgTex = null;
     },
   };
 }
