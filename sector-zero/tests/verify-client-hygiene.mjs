@@ -84,6 +84,8 @@ console.log('\n=== 2. Arena Build-Owned Texture & Proxy Geometry Tracking ===');
     'owned.ownGeometry(new THREE.BoxGeometry(proxyW, proxyH, proxyD))',
     'const yardAsphaltMat = owned.ownMaterial(',
     'const factoryBodyMat = owned.ownMaterial(',
+    'const campusWalkMat = owned.ownMaterial(',
+    'const campusHallMat = owned.ownMaterial(',
   ];
   for (const pat of requiredTrackedPatterns) {
     assert.ok(arenaSrc.includes(pat), `Missing build-owned tracking in arena-view.js: ${pat}`);
@@ -92,7 +94,16 @@ console.log('\n=== 2. Arena Build-Owned Texture & Proxy Geometry Tracking ===');
   assert.ok(!arenaSrc.includes('owned.ownMaterial(getCompoundSignMaterial'), 'Cached compoundSignMaterial must not be build-owned');
   assert.ok(!arenaSrc.includes('owned.ownMaterial(getDistrictSignMaterial'), 'Cached districtSignMaterials must not be build-owned');
   assert.ok(!arenaSrc.includes('owned.ownMaterial(getOutpostSignMaterial'), 'Cached outpostSignMaterials must not be build-owned');
-  console.log('  PASS: All dynamic CanvasTextures, Outpost build-owned materials, and LOD proxy geometries tracked; cached sign/PBR resources preserved');
+  assert.ok(!arenaSrc.includes('owned.ownMaterial(getAiubSignMaterial'), 'Cached aiubSignMaterials must not be build-owned');
+
+  // Verify pbr-materials.js envControl.dispose() disposes owned currentBgTex while preserving cached sky textures
+  const pbrSrc = readSrc('public/js/pbr-materials.js');
+  assert.ok(
+    pbrSrc.includes('if (currentBgTex && currentBgTex !== cachedOvercastSky && currentBgTex !== cachedFastSky)'),
+    'pbr-materials.js dispose() must safely dispose owned currentBgTex while preserving cached sky textures'
+  );
+  assert.ok(pbrSrc.includes('currentBgTex = null;'), 'pbr-materials.js dispose() must clear currentBgTex to prevent double disposal');
+  console.log('  PASS: All dynamic CanvasTextures, Outpost/AIUB build-owned materials, LOD proxies, and HDR env disposal verified');
 }
 
 // 3. Scoreboard Visibility-Based Updates & 500ms Throttle
