@@ -305,6 +305,42 @@ function getOutpostSignMaterial(key, title, subtitle, accentHex = '#d98a36') {
   return mat;
 }
 
+const aiubSignMaterials = new Map();
+function getAiubSignMaterial(key, title, subtitle, accentHex = '#1f5a99') {
+  if (aiubSignMaterials.has(key)) return aiubSignMaterials.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f2efe8';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, c.width, 18);
+  ctx.fillRect(0, c.height - 10, c.width, 10);
+  ctx.strokeStyle = '#c8c2b4';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 26, c.width - 20, c.height - 44);
+  ctx.fillStyle = '#182b42';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 38px sans-serif';
+  ctx.fillText(title, c.width / 2, 82);
+  ctx.fillStyle = '#4a5a6e';
+  ctx.font = 'bold 19px sans-serif';
+  ctx.fillText(subtitle, c.width / 2, 118);
+
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({
+    map: texture,
+    roughness: 0.62,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  });
+  aiubSignMaterials.set(key, mat);
+  return mat;
+}
+
 export function createArenaResourceTracker() {
   const geometries = new Set();
   const materials = new Set();
@@ -426,6 +462,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const isCompound = activeMap.id === 'compound';
   const isDistrict = activeMap.id === 'district';
   const isOutpost = activeMap.id === 'outpost';
+  const isAiub = activeMap.id === 'aiub';
   const tod = activeMap.timeOfDay || 'noon';
   renderer.toneMappingExposure =
     tod === 'night_ops' ? 1.14 : tod === 'dusk' ? 1.08 : tod === 'dawn' ? 1.05 : 1.0;
@@ -475,6 +512,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   if (isCompound) floorMat.color.setHex(0xd0c8b7);
   else if (isDistrict) floorMat.color.setHex(0xb2b6bc);
   else if (isOutpost) floorMat.color.setHex(0xc2bbb0);
+  else if (isAiub) floorMat.color.setHex(0xd6d1c6);
   applyExternalPbrMaps(floorMat, '/assets/textures/ground', floorRepeat, floorRepeat, maxAniso);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(arenaHalf * 2, arenaHalf * 2),
@@ -487,12 +525,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   let sharedSkylineMat = null;
   const materials = {
-    wall: createPanelPBR({ baseHex: isCompound ? '#77746a' : isDistrict ? '#666a70' : isOutpost ? '#6e6a62' : '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: true }),
-    pillar: createPanelPBR({ baseHex: isCompound ? '#66645a' : isDistrict ? '#565c64' : isOutpost ? '#5c5850' : '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
-    cover: createPanelPBR({ baseHex: isCompound ? '#465044' : isDistrict ? '#434b52' : isOutpost ? '#544a42' : '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso, fastMode: isLow }),
-    platform: createPanelPBR({ baseHex: isCompound ? '#505653' : isDistrict ? '#4c5258' : isOutpost ? '#4a5054' : '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso, fastMode: isLow }),
-    bridge: createPanelPBR({ baseHex: isCompound ? '#414a46' : isDistrict ? '#444b52' : isOutpost ? '#42474c' : '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso, fastMode: isLow }),
-    ramp: createPanelPBR({ baseHex: isCompound ? '#626154' : isDistrict ? '#585c62' : isOutpost ? '#5c5852' : '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso, fastMode: isLow }),
+    wall: createPanelPBR({ baseHex: isCompound ? '#77746a' : isDistrict ? '#666a70' : isOutpost ? '#6e6a62' : isAiub ? '#8b8a82' : '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: true }),
+    pillar: createPanelPBR({ baseHex: isCompound ? '#66645a' : isDistrict ? '#565c64' : isOutpost ? '#5c5850' : isAiub ? '#848682' : '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
+    cover: createPanelPBR({ baseHex: isCompound ? '#465044' : isDistrict ? '#434b52' : isOutpost ? '#544a42' : isAiub ? '#59636b' : '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso, fastMode: isLow }),
+    platform: createPanelPBR({ baseHex: isCompound ? '#505653' : isDistrict ? '#4c5258' : isOutpost ? '#4a5054' : isAiub ? '#6b727a' : '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso, fastMode: isLow }),
+    bridge: createPanelPBR({ baseHex: isCompound ? '#414a46' : isDistrict ? '#444b52' : isOutpost ? '#42474c' : isAiub ? '#55606b' : '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso, fastMode: isLow }),
+    ramp: createPanelPBR({ baseHex: isCompound ? '#626154' : isDistrict ? '#585c62' : isOutpost ? '#5c5852' : isAiub ? '#757876' : '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso, fastMode: isLow }),
   };
   applyExternalPbrMaps(materials.wall, '/assets/textures/wall', 2, 1, maxAniso);
   applyExternalPbrMaps(materials.pillar, '/assets/textures/pillar', 1, 2, maxAniso);
@@ -507,7 +545,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const rustSteelMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.78, metalness: 0.65 }));
   const galvRailMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x73787c, roughness: 0.45, metalness: 0.82 }));
   const concreteCapMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
-    color: isCompound ? 0x605e53 : isDistrict ? 0x50555d : isOutpost ? 0x5a564e : 0x62605a,
+    color: isCompound ? 0x605e53 : isDistrict ? 0x50555d : isOutpost ? 0x5a564e : isAiub ? 0xb5b1a4 : 0x62605a,
     roughness: 0.9,
     metalness: 0.04,
   }));
@@ -602,6 +640,51 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         }
       }
 
+      if (isAiub && b.id === 'aiub_sky_bridge') {
+        // Modern campus skybridge steel-and-glass side balustrades + overhead sun-shading pergola beams
+        const railH = 0.92;
+        for (const xSide of [-1, 1]) {
+          const xPos = b.center[0] + xSide * (b.size[0] * 0.5 - 0.08);
+          const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, b.size[2]), galvRailMat);
+          topBar.position.set(xPos, b.max[1] + railH, b.center[2]);
+          arenaGroup.add(topBar);
+          const midPanel = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.68, b.size[2] - 0.3), archGlassMat);
+          midPanel.position.set(xPos, b.max[1] + 0.44, b.center[2]);
+          arenaGroup.add(midPanel);
+          for (let p = 0; p <= 4; p++) {
+            const pz = b.min[2] + 0.3 + (p / 4) * (b.size[2] - 0.6);
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, railH, 0.08), darkSteelMat);
+            post.position.set(xPos, b.max[1] + railH * 0.5, pz);
+            arenaGroup.add(post);
+          }
+        }
+        if (!isLow) {
+          for (let r = -6; r <= 6; r += 3) {
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(b.size[0] + 0.3, 0.14, 0.16), darkSteelMat);
+            rib.position.set(b.center[0], b.min[1] - 0.08, b.center[2] + r);
+            arenaGroup.add(rib);
+          }
+        }
+      } else if (isAiub && (b.id === 'aiub_bridge_plat_n' || b.id === 'aiub_bridge_plat_s')) {
+        const plinth = new THREE.Mesh(
+          new THREE.BoxGeometry(b.size[0] + 0.28, 0.38, b.size[2] + 0.28),
+          concreteCapMat
+        );
+        plinth.position.set(b.center[0], 0.19, b.center[2]);
+        plinth.receiveShadow = !isLow;
+        arenaGroup.add(plinth);
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const col = new THREE.Mesh(new THREE.BoxGeometry(0.28, b.size[1], 0.28), darkSteelMat);
+            col.position.set(
+              b.center[0] + sx * (b.size[0] * 0.5 + 0.02),
+              b.center[1],
+              b.center[2] + sz * (b.size[2] * 0.5 + 0.02)
+            );
+            arenaGroup.add(col);
+          }
+        }
+      }
       if (b.id.startsWith('bridge_')) {
         const railH = 0.92;
         for (const zSide of [-1, 1]) {
@@ -645,6 +728,62 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       baseSkirt.position.set(b.center[0], 0.07, b.center[2]);
       baseSkirt.receiveShadow = true;
       arenaGroup.add(baseSkirt);
+    } else if (isAiub && b.style === 'pillar' && b.size[0] >= 2.5) {
+      // Modern university academic towers (aiub_acad_pil_*) & Main Gate piers (aiub_gate_pil_*)
+      const plinth = new THREE.Mesh(
+        new THREE.BoxGeometry(b.size[0] + 0.28, 0.55, b.size[2] + 0.28),
+        concreteCapMat
+      );
+      plinth.position.set(b.center[0], 0.275, b.center[2]);
+      plinth.receiveShadow = !isLow;
+      arenaGroup.add(plinth);
+
+      const belt = new THREE.Mesh(
+        new THREE.BoxGeometry(b.size[0] + 0.26, 0.24, b.size[2] + 0.26),
+        concreteCapMat
+      );
+      belt.position.set(b.center[0], b.min[1] + 3.25, b.center[2]);
+      belt.receiveShadow = !isLow;
+      arenaGroup.add(belt);
+
+      const roofOverhang = new THREE.Mesh(
+        new THREE.BoxGeometry(b.size[0] + 0.44, 0.24, b.size[2] + 0.44),
+        concreteCapMat
+      );
+      roofOverhang.position.set(b.center[0], b.max[1] + 0.12, b.center[2]);
+      roofOverhang.receiveShadow = !isLow;
+      arenaGroup.add(roofOverhang);
+
+      if (!isLow) {
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const pil = new THREE.Mesh(new THREE.BoxGeometry(0.22, b.size[1], 0.22), darkSteelMat);
+            pil.position.set(
+              b.center[0] + sx * (b.size[0] * 0.5 + 0.02),
+              b.center[1],
+              b.center[2] + sz * (b.size[2] * 0.5 + 0.02)
+            );
+            arenaGroup.add(pil);
+          }
+        }
+        if (b.id.startsWith('aiub_acad_pil_')) {
+          // Recessed campus glass curtain-wall windows + sun-shade louver fins + rooftop HVAC/solar detail
+          for (const lvl of [1.85, 4.65]) {
+            const winZ = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.32, b.size[2] + 0.12), archGlassMat);
+            winZ.position.set(b.center[0], b.min[1] + lvl, b.center[2]);
+            arenaGroup.add(winZ);
+            const winX = new THREE.Mesh(new THREE.BoxGeometry(b.size[0] + 0.12, 1.32, 1.45), archGlassMat);
+            winX.position.set(b.center[0], b.min[1] + lvl, b.center[2]);
+            arenaGroup.add(winX);
+            const shade = new THREE.Mesh(new THREE.BoxGeometry(b.size[0] + 0.34, 0.09, b.size[2] + 0.34), darkSteelMat);
+            shade.position.set(b.center[0], b.min[1] + lvl + 0.72, b.center[2]);
+            arenaGroup.add(shade);
+          }
+          const roofUnit = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.58, 0.9), hvacMat);
+          roofUnit.position.set(b.center[0] + 0.25, b.max[1] + 0.52, b.center[2] - 0.2);
+          arenaGroup.add(roofUnit);
+        }
+      }
     } else if (isDistrict && b.style === 'pillar' && b.size[0] >= 3.0) {
       const plinth = new THREE.Mesh(
         new THREE.BoxGeometry(b.size[0] + 0.24, 0.52, b.size[2] + 0.24),
@@ -897,6 +1036,130 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             }
           }
         }
+      }
+    }
+  }
+
+  if (isAiub && !isUltraLow) {
+    // 1. Campus Grounds: warm travertine pedestrian promenades, courtyard plazas, lawn curb & athletic field lines
+    const campusWalkMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xbdb6a6, roughness: 0.88, metalness: 0.03 }));
+    const campusNavyMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x22466e, roughness: 0.62, metalness: 0.24 }));
+    const campusTrimWhiteMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xe6e3da, roughness: 0.84, metalness: 0.03 }));
+
+    // N-S Main Academic Promenade (D-Building <-> Central Field <-> Annex Hall)
+    const walkNS = new THREE.Mesh(new THREE.PlaneGeometry(10.0, arenaHalf * 2 - 4.0), campusWalkMat);
+    walkNS.rotation.x = -Math.PI / 2;
+    walkNS.position.set(0, 0.012, 0);
+    walkNS.receiveShadow = !isLow;
+    arenaGroup.add(walkNS);
+
+    // E-W Campus Crosswalk (Sky Bridge <-> Central Field <-> Main Gate)
+    const walkEW = new THREE.Mesh(new THREE.PlaneGeometry(arenaHalf * 2 - 4.0, 9.6), campusWalkMat);
+    walkEW.rotation.x = -Math.PI / 2;
+    walkEW.position.set(0, 0.011, 0);
+    walkEW.receiveShadow = !isLow;
+    arenaGroup.add(walkEW);
+
+    // Perimeter stone curb border framing the 24x22 central grass lawn
+    for (const zEdge of [-11.2, 11.2]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(24.8, 0.06, 0.45), campusTrimWhiteMat);
+      curb.position.set(0, 0.03, zEdge);
+      curb.receiveShadow = !isLow;
+      arenaGroup.add(curb);
+    }
+    for (const xEdge of [-12.2, 12.2]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, 22.8), campusTrimWhiteMat);
+      curb.position.set(xEdge, 0.03, 0);
+      curb.receiveShadow = !isLow;
+      arenaGroup.add(curb);
+    }
+
+    // Crisp athletic field touchlines & center halfway line on top of the 24x22 lawn (y=0.028)
+    for (const zLine of [-9.5, 0, 9.5]) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(21.0, 0.16), campusTrimWhiteMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(0, 0.028, zLine);
+      arenaGroup.add(line);
+    }
+    for (const xLine of [-10.5, 10.5]) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 19.16), campusTrimWhiteMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(xLine, 0.028, 0);
+      arenaGroup.add(line);
+    }
+
+    // 2. D-Building (0, -24) & Annex Hall (0, 24) Academic Architecture & Neutral Campus Signage
+    const northPavSignMat = getAiubSignMaterial('north_pav', 'NORTH PAVILION', 'SCIENCE & ENGINEERING', '#1f5a99');
+    const annexSignMat = getAiubSignMaterial('annex', 'ANNEX HALL', 'ACADEMIC COMMONS', '#1f5a99');
+    const gateSignMat = getAiubSignMaterial('gate', 'MAIN CAMPUS GATE', 'EAST PROMENADE — SECTOR 01', '#22466e');
+    const westSignMat = getAiubSignMaterial('west', 'SKY WALKWAY', 'WEST COURTYARD & LIBRARY', '#2c6652');
+
+    const acadBldgs = [
+      { z: -24, signMat: northPavSignMat, faceZ: -18.62, faceRot: 0 },
+      { z: 24, signMat: annexSignMat, faceZ: 18.62, faceRot: Math.PI },
+    ];
+    for (const bcfg of acadBldgs) {
+      // Navy architectural roofline fascia band + crisp white stone cornice
+      const fascia = new THREE.Mesh(new THREE.BoxGeometry(14.48, 0.32, 10.48), campusNavyMat);
+      fascia.position.set(0, 3.88, bcfg.z);
+      fascia.receiveShadow = !isLow;
+      arenaGroup.add(fascia);
+
+      for (const px of [-7.05, -2.1, 2.1, 7.05]) {
+        for (const pz of [bcfg.z - 5.05, bcfg.z + 5.05]) {
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.92, 0.28), concreteCapMat);
+          pil.position.set(px, 1.96, pz);
+          arenaGroup.add(pil);
+        }
+      }
+
+      // Academic header signboard mounted cleanly above the 2nd-floor parapet rail
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.48, 0.16), campusNavyMat);
+      frame.position.set(0, 5.9, bcfg.faceZ);
+      arenaGroup.add(frame);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 1.28), bcfg.signMat);
+      face.position.set(0, 5.9, bcfg.faceZ + (bcfg.faceRot === 0 ? 0.1 : -0.1));
+      face.rotation.y = bcfg.faceRot;
+      arenaGroup.add(face);
+      for (const sx of [-2.2, 2.2]) {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), darkSteelMat);
+        strut.position.set(sx, 5.15, bcfg.faceZ);
+        arenaGroup.add(strut);
+      }
+    }
+
+    // Main Gate Beam neutral portal signboard facing Central Field (x=30.52, y=7.0, z=0)
+    const gateSign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.1), gateSignMat);
+    gateSign.position.set(30.56, 7.0, 0);
+    gateSign.rotation.y = -Math.PI / 2;
+    arenaGroup.add(gateSign);
+
+    // 3. Perimeter Campus Wall Architectural Band & Directional Signage
+    const perimSignGeom = new THREE.PlaneGeometry(7.2, 2.2);
+    const perimSigns = [
+      { x: 0, z: -arenaHalf + 0.74, ry: 0, mat: northPavSignMat },
+      { x: 0, z: arenaHalf - 0.74, ry: Math.PI, mat: annexSignMat },
+      { x: -arenaHalf + 0.74, z: 0, ry: Math.PI / 2, mat: westSignMat },
+      { x: arenaHalf - 0.74, z: 0, ry: -Math.PI / 2, mat: gateSignMat },
+    ];
+    for (const ps of perimSigns) {
+      const sMesh = new THREE.Mesh(perimSignGeom, ps.mat);
+      sMesh.position.set(ps.x, 5.8, ps.z);
+      sMesh.rotation.y = ps.ry;
+      arenaGroup.add(sMesh);
+    }
+    if (!isLow) {
+      const bandNS = new THREE.BoxGeometry(arenaHalf * 2 - 1.2, 0.34, 0.22);
+      const bandEW = new THREE.BoxGeometry(0.22, 0.34, arenaHalf * 2 - 1.2);
+      for (const zSide of [-1, 1]) {
+        const bMesh = new THREE.Mesh(bandNS, campusNavyMat);
+        bMesh.position.set(0, 4.4, zSide * (arenaHalf - 0.72));
+        arenaGroup.add(bMesh);
+      }
+      for (const xSide of [-1, 1]) {
+        const bMesh = new THREE.Mesh(bandEW, campusNavyMat);
+        bMesh.position.set(xSide * (arenaHalf - 0.72), 4.4, 0);
+        arenaGroup.add(bMesh);
       }
     }
   }
@@ -1299,12 +1562,19 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             [-41, 14.0, 41],
             [41, 14.0, 41],
           ]
-        : [
-            [-23, 12.2, -23],
-            [23, 12.2, -23],
-            [-23, 12.2, 23],
-            [23, 12.2, 23],
-          ];
+        : isAiub
+          ? [
+              [-36, 13.0, -36],
+              [36, 13.0, -36],
+              [-36, 13.0, 36],
+              [36, 13.0, 36],
+            ]
+          : [
+              [-23, 12.2, -23],
+              [23, 12.2, -23],
+              [-23, 12.2, 23],
+              [23, 12.2, 23],
+            ];
     for (const [fx, fy, fz] of floodPositions) {
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, fy, 8), lampHousingMat);
       mast.position.set(fx * 1.12, fy / 2, fz * 1.12);
@@ -1558,6 +1828,37 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           arenaGroup.add(roof);
         }
       }
+    } else if (isAiub) {
+      // Sunlit modern university campus horizon: limestone/glass academic halls + green perimeter tree canopies (strictly outside arenaHalf=46)
+      const campusHallMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xc9c5ba, roughness: 0.84, metalness: 0.06 }));
+      const campusGlassBandMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x2c4b6e, roughness: 0.28, metalness: 0.58 }));
+      const campusFoliageMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x45633f, roughness: 0.94, metalness: 0.02, flatShading: true }));
+      sharedSkylineMat = campusHallMat;
+      const bldgCount = 18;
+      for (let i = 0; i < bldgCount; i++) {
+        const angle = (i / bldgCount) * Math.PI * 2 + 0.1;
+        const dist = arenaHalf * 1.58 + (i % 3) * 8;
+        const bx = Math.cos(angle) * dist;
+        const bz = Math.sin(angle) * dist;
+        const bw = 12 + (i % 3) * 4;
+        const bh = 14 + ((i * 7) % 16);
+        const bd = 10 + (i % 2) * 3;
+        const hall = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), campusHallMat);
+        hall.position.set(bx, bh / 2 - 1.5, bz);
+        hall.rotation.y = angle;
+        arenaGroup.add(hall);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.25, bh * 0.28, bd + 0.25), campusGlassBandMat);
+        band.position.set(bx, bh * 0.62 - 1.5, bz);
+        band.rotation.y = angle;
+        arenaGroup.add(band);
+        if (!isLow) {
+          const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(4.4 + (i % 3) * 0.8, 1), campusFoliageMat);
+          const tDist = arenaHalf * 1.48 + (i % 2) * 4;
+          canopy.position.set(Math.cos(angle + 0.16) * tDist, 5.2 + (i % 2) * 1.2, Math.sin(angle + 0.16) * tDist);
+          canopy.scale.set(1.3, 0.9, 1.3);
+          arenaGroup.add(canopy);
+        }
+      }
     } else {
       const makeFacadeTex = (litChance) => {
         const c = document.createElement('canvas');
@@ -1785,7 +2086,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             [0, 0, 29.0, 3.2, 2.8, 0],
           ]
         : mapId === 'aiub'
-          ? [[-18.0, 0, 0, 3.0, 2.8, Math.PI / 2]]
+          ? [
+              [0, 0, -19.0, 3.2, 2.8, 0],
+              [0, 0, -29.0, 3.2, 2.8, Math.PI],
+              [0, 0, 19.0, 3.2, 2.8, Math.PI],
+              [0, 0, 29.0, 3.2, 2.8, 0],
+            ]
           : mapId === 'outpost'
             ? [[0, 0, 6.0, 3.2, 2.8, 0], [0, 0, -6.0, 3.2, 2.8, Math.PI]]
             : [];
@@ -1814,7 +2120,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         : mapId === 'outpost'
           ? [[0, 3.3, 0, 0xffc985]]
           : mapId === 'aiub'
-            ? [[-22.0, 3.1, 0, 0xdfeeff]]
+            ? [
+                [0, 3.1, -24.0, 0xdfeeff],
+                [0, 3.1, 24.0, 0xdfeeff],
+              ]
             : [[0, 3.2, 0, 0xffd8a8]];
     for (const [lx, ly, lz, lcol] of interiorLightCoords) {
       const iLight = new THREE.PointLight(lcol, 14, 18, 1.7);
@@ -1903,7 +2212,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   let windFoliageGroup = null;
   if (!isLow) {
-    if (!isCompound && !isDistrict && !isOutpost) {
+    if (!isCompound && !isDistrict && !isOutpost && !isAiub) {
       const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
       const bldgMat = sharedSkylineMat || owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x4b5055, roughness: 0.82, metalness: 0.18 }));
       const bldgCount = 24;
