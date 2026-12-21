@@ -1025,7 +1025,7 @@ window.addEventListener('mousedown', (e) => {
   if (e.button === 0) {
     mouseDown = true;
     if (player.alive && (player.reloading || player.ammo[player.weaponId] <= 0)) {
-      sound.playDryFire();
+      sound.playDryFire(player.weaponId);
     }
   }
   if (e.button === 2) player.isAds = true;
@@ -1181,7 +1181,7 @@ function switchWeapon(id) {
   viewmodel.setWeapon(id);
   hud.setReload(false);
   hud.setWeapon(getActiveWeapon(id), player.ammo[id]);
-  sound.playWeaponSwitch();
+  sound.playWeaponSwitch(id);
 }
 
 function rebuildSelfAvatar() {
@@ -1202,7 +1202,7 @@ function startReload() {
   player.reloading = true;
   player.reloadDuration = w.reloadTime;
   player.reloadTimer = w.reloadTime;
-  sound.playReload();
+  sound.playReload(w.id);
   wsSend({ type: 'reload', weapon: w.id });
   advanceTutorial(3);
 }
