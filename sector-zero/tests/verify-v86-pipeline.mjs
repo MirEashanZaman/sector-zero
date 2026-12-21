@@ -165,11 +165,10 @@ assert.ok(
 for (const wid of ['smg', 'shotgun', 'lmg', 'rail', 'pistol']) {
   const realWeapon = loadRealGlbSceneProxy(path.join(ASSETS, 'models', 'weapons', `${wid}.glb`));
   const caps = detectWeaponCapabilities(realWeapon, { muzzle: null });
-  assert.equal(caps.isPlaceholder, true, `${wid}.glb should currently classify as placeholder`);
-  assert.equal(caps.hasAuthoredOptics, false, `${wid}.glb should retain procedural tacticalKit`);
-  assert.equal(caps.hasAuthoredPBR, false, `${wid}.glb has no PBR normal/roughness maps`);
+  assert.equal(caps.hasAuthoredOptics, true, `${wid}.glb (Phase 9.2 CC-BY-4.0) must suppress procedural tacticalKit`);
+  assert.equal(caps.hasAuthoredPBR, true, `${wid}.glb (Phase 9.2 CC-BY-4.0) must preserve authored PBR`);
 }
-console.log('  PASS: pulse.glb, scar.glb, and plasma.glb verified; remaining 5 Quaternius weapons preserved as placeholders');
+console.log('  PASS: All 8/8 weapon GLBs (pulse, scar, plasma, smg, shotgun, lmg, rail, pistol) verified as bespoke PBR assets');
 
 console.log('\n=== 3. Exact Bone Matching, Prefix-Mismatch & Non-Bone Rejection ===');
 const mixamoBones = ['mixamorig:Hips', 'mixamorig:Spine', 'mixamorig:Head', 'mixamorig:LeftArm', 'mixamorig:RightArm'];
