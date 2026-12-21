@@ -1735,6 +1735,7 @@ function handleStateSnapshot(msg) {
     entry.grounded = p.grounded !== false;
     entry.alive = p.alive;
     entry.weapon = p.weapon || 'pulse';
+    entry.reloading = Boolean(p.reloading);
     entry.avatar.root.visible = true;
     entry.avatar.nameplate.visible = p.alive;
     entry.avatar.hpBg.visible = p.alive;
@@ -2767,6 +2768,7 @@ renderer.setAnimationLoop(() => {
         alive: player.alive,
         grounded: player.grounded,
         reloading: player.reloading,
+        isAds: player.isAds,
         pitch: player.pitch,
         weaponId: player.weaponId,
         x: player.x,
@@ -2833,6 +2835,7 @@ renderer.setAnimationLoop(() => {
       lean: entry.lean || 0,
       alive: entry.alive,
       grounded: entry.grounded,
+      reloading: Boolean(entry.reloading),
       pitch: entry.targetPitch,
       weaponId: entry.weapon || 'pulse',
       x: entry.curPos.x,
