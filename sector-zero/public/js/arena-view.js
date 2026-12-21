@@ -341,6 +341,45 @@ function getAiubSignMaterial(key, title, subtitle, accentHex = '#1f5a99') {
   return mat;
 }
 
+const killhouseSignMaterials = new Map();
+function getKillhouseSignMaterial(key, title, subtitle, accentHex = '#e0a238') {
+  if (killhouseSignMaterials.has(key)) return killhouseSignMaterials.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#181c20';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, 18, c.height);
+  ctx.fillRect(c.width - 18, 0, 18, c.height);
+  ctx.strokeStyle = '#3f4852';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 12, c.width - 48, c.height - 24);
+  ctx.fillStyle = '#edf1f5';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 38px sans-serif';
+  ctx.fillText(title, c.width / 2, 74);
+  ctx.fillStyle = '#9aa8b8';
+  ctx.font = 'bold 19px sans-serif';
+  ctx.fillText(subtitle, c.width / 2, 114);
+
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({
+    map: texture,
+    emissive: new THREE.Color(accentHex),
+    emissiveMap: texture,
+    emissiveIntensity: 0.28,
+    roughness: 0.68,
+    metalness: 0.22,
+    side: THREE.DoubleSide,
+  });
+  killhouseSignMaterials.set(key, mat);
+  return mat;
+}
+
 export function createArenaResourceTracker() {
   const geometries = new Set();
   const materials = new Set();
@@ -463,6 +502,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const isDistrict = activeMap.id === 'district';
   const isOutpost = activeMap.id === 'outpost';
   const isAiub = activeMap.id === 'aiub';
+  const isKillhouse = activeMap.id === 'killhouse';
   const tod = activeMap.timeOfDay || 'noon';
   renderer.toneMappingExposure =
     tod === 'night_ops' ? 1.14 : tod === 'dusk' ? 1.08 : tod === 'dawn' ? 1.05 : 1.0;
@@ -513,6 +553,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   else if (isDistrict) floorMat.color.setHex(0xb2b6bc);
   else if (isOutpost) floorMat.color.setHex(0xc2bbb0);
   else if (isAiub) floorMat.color.setHex(0xd6d1c6);
+  else if (isKillhouse) floorMat.color.setHex(0x8e959e);
   applyExternalPbrMaps(floorMat, '/assets/textures/ground', floorRepeat, floorRepeat, maxAniso);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(arenaHalf * 2, arenaHalf * 2),
@@ -525,12 +566,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   let sharedSkylineMat = null;
   const materials = {
-    wall: createPanelPBR({ baseHex: isCompound ? '#77746a' : isDistrict ? '#666a70' : isOutpost ? '#6e6a62' : isAiub ? '#8b8a82' : '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: true }),
-    pillar: createPanelPBR({ baseHex: isCompound ? '#66645a' : isDistrict ? '#565c64' : isOutpost ? '#5c5850' : isAiub ? '#848682' : '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
-    cover: createPanelPBR({ baseHex: isCompound ? '#465044' : isDistrict ? '#434b52' : isOutpost ? '#544a42' : isAiub ? '#59636b' : '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso, fastMode: isLow }),
-    platform: createPanelPBR({ baseHex: isCompound ? '#505653' : isDistrict ? '#4c5258' : isOutpost ? '#4a5054' : isAiub ? '#6b727a' : '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso, fastMode: isLow }),
-    bridge: createPanelPBR({ baseHex: isCompound ? '#414a46' : isDistrict ? '#444b52' : isOutpost ? '#42474c' : isAiub ? '#55606b' : '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso, fastMode: isLow }),
-    ramp: createPanelPBR({ baseHex: isCompound ? '#626154' : isDistrict ? '#585c62' : isOutpost ? '#5c5852' : isAiub ? '#757876' : '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso, fastMode: isLow }),
+    wall: createPanelPBR({ baseHex: isCompound ? '#77746a' : isDistrict ? '#666a70' : isOutpost ? '#6e6a62' : isAiub ? '#8b8a82' : isKillhouse ? '#585f66' : '#6c6a63', metalness: 0.05, roughness: 0.88, variant: 'concrete', maxAniso, fastMode: true }),
+    pillar: createPanelPBR({ baseHex: isCompound ? '#66645a' : isDistrict ? '#565c64' : isOutpost ? '#5c5850' : isAiub ? '#848682' : isKillhouse ? '#4a5158' : '#5e5d58', metalness: 0.08, roughness: 0.85, variant: 'concrete', maxAniso, fastMode: isLow }),
+    cover: createPanelPBR({ baseHex: isCompound ? '#465044' : isDistrict ? '#434b52' : isOutpost ? '#544a42' : isAiub ? '#59636b' : isKillhouse ? '#3c454e' : '#4f554b', metalness: 0.45, roughness: 0.68, variant: 'corrugated', maxAniso, fastMode: isLow }),
+    platform: createPanelPBR({ baseHex: isCompound ? '#505653' : isDistrict ? '#4c5258' : isOutpost ? '#4a5054' : isAiub ? '#6b727a' : isKillhouse ? '#464d54' : '#56595c', metalness: 0.62, roughness: 0.56, variant: 'steel', maxAniso, fastMode: isLow }),
+    bridge: createPanelPBR({ baseHex: isCompound ? '#414a46' : isDistrict ? '#444b52' : isOutpost ? '#42474c' : isAiub ? '#55606b' : isKillhouse ? '#3e454c' : '#494d50', metalness: 0.72, roughness: 0.52, variant: 'grate', maxAniso, fastMode: isLow }),
+    ramp: createPanelPBR({ baseHex: isCompound ? '#626154' : isDistrict ? '#585c62' : isOutpost ? '#5c5852' : isAiub ? '#757876' : isKillhouse ? '#50565e' : '#5d5c57', metalness: 0.32, roughness: 0.78, variant: 'steel', maxAniso, fastMode: isLow }),
   };
   applyExternalPbrMaps(materials.wall, '/assets/textures/wall', 2, 1, maxAniso);
   applyExternalPbrMaps(materials.pillar, '/assets/textures/pillar', 1, 2, maxAniso);
@@ -545,7 +586,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const rustSteelMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x453b34, roughness: 0.78, metalness: 0.65 }));
   const galvRailMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x73787c, roughness: 0.45, metalness: 0.82 }));
   const concreteCapMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
-    color: isCompound ? 0x605e53 : isDistrict ? 0x50555d : isOutpost ? 0x5a564e : isAiub ? 0xb5b1a4 : 0x62605a,
+    color: isCompound ? 0x605e53 : isDistrict ? 0x50555d : isOutpost ? 0x5a564e : isAiub ? 0xb5b1a4 : isKillhouse ? 0x484f57 : 0x62605a,
     roughness: 0.9,
     metalness: 0.04,
   }));
@@ -557,6 +598,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     metalness: 0.72,
   }));
   const hvacMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x5d6266, roughness: 0.62, metalness: 0.55 }));
+  const sodiumBulbMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
+    color: 0xffecd2,
+    emissive: 0xffd299,
+    emissiveIntensity: 1.6,
+    roughness: 0.2,
+  }));
   const hazardTex = owned.ownTexture(makeHazardStripeTexture());
   const hazardMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.72, metalness: 0.25 }));
   const fenceMat = owned.ownMaterial(createChainLinkMaterial(maxAniso));
@@ -1036,6 +1083,131 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             }
           }
         }
+      }
+    }
+  }
+
+  if (isKillhouse && !isUltraLow) {
+    // 1. Tactical CQB Floor: dark rubberized shoothouse floor pad + painted lane markings (3 lean build-owned materials)
+    const khRubberMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x262b31, roughness: 0.86, metalness: 0.08 }));
+    const khLaneMarkMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xd4a442, roughness: 0.72, metalness: 0.06 }));
+
+    // Rubberized ballistic floor inside Central Shoothouse (15.4 x 11.6)
+    const shFloor = new THREE.Mesh(new THREE.PlaneGeometry(15.4, 11.6), khRubberMat);
+    shFloor.rotation.x = -Math.PI / 2;
+    shFloor.position.set(0, 0.015, 0);
+    shFloor.receiveShadow = !isLow;
+    arenaGroup.add(shFloor);
+
+    // West & East Cargo Lane rubberized staging strips
+    for (const xLane of [-18, 18]) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 22.0), khRubberMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(xLane, 0.013, 0);
+      strip.receiveShadow = !isLow;
+      arenaGroup.add(strip);
+      for (const zEdge of [-11.2, 11.2]) {
+        const mark = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.35), khLaneMarkMat);
+        mark.rotation.x = -Math.PI / 2;
+        mark.position.set(xLane, 0.017, zEdge);
+        arenaGroup.add(mark);
+      }
+    }
+
+    // Breach-entry safety strips at North/South Shoothouse entries & South Breach staging line
+    for (const zBreach of [-6.2, 6.2, 15.0]) {
+      const bStrip = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 0.42), hazardMat);
+      bStrip.rotation.x = -Math.PI / 2;
+      bStrip.position.set(0, 0.018, zBreach);
+      arenaGroup.add(bStrip);
+    }
+
+    // 2. Central Shoothouse overhead open-grid tactical gantry truss + overhead range work-lights (no solid roof!)
+    for (const xBeam of [-7.4, -3.2, 3.2, 7.4]) {
+      const beamZ = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 11.8), darkSteelMat);
+      beamZ.position.set(xBeam, 3.24, 0);
+      arenaGroup.add(beamZ);
+    }
+    for (const zBeam of [-5.5, 0, 5.5]) {
+      const beamX = new THREE.Mesh(new THREE.BoxGeometry(15.4, 0.24, 0.18), darkSteelMat);
+      beamX.position.set(0, 3.24, zBeam);
+      arenaGroup.add(beamX);
+    }
+    // Breach entry header lintels on North/South shoothouse gaps (y=2.92, above player height)
+    for (const zGate of [-5.5, 5.5]) {
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.22, 0.44), hazardMat);
+      lintel.position.set(0, 2.95, zGate);
+      arenaGroup.add(lintel);
+    }
+    // 4 overhead glowing work-light housings mounted to the open truss
+    if (!isLow) {
+      for (const [lx, lz] of [[-3.2, -2.6], [3.2, -2.6], [-3.2, 2.6], [3.2, 2.6]]) {
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.34), darkSteelMat);
+        housing.position.set(lx, 3.06, lz);
+        arenaGroup.add(housing);
+        const bulb = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.22), sodiumBulbMat);
+        bulb.rotation.x = Math.PI / 2;
+        bulb.position.set(lx, 2.98, lz);
+        arenaGroup.add(bulb);
+      }
+    }
+
+    // 3. Overwatch Office (0, -18, 12x8x3.8) tactical control-tower framing & signage
+    const overwatchSignMat = getKillhouseSignMaterial('overwatch', 'OVERWATCH CONTROL', 'RANGE SAFETY & TELEMETRY', '#5eb8e6');
+    const shoothouseSignMat = getKillhouseSignMaterial('shoothouse', 'SHOOTHOUSE — LIVE CQB', 'SECTOR ZERO — RANGE 01', '#e0a238');
+    const westCargoSignMat = getKillhouseSignMaterial('west_cargo', 'WEST CARGO LANE', 'BREACH BAY 01', '#d98438');
+    const eastCargoSignMat = getKillhouseSignMaterial('east_cargo', 'EAST CARGO LANE', 'BREACH BAY 02', '#5ea882');
+
+    const officeCornice = new THREE.Mesh(new THREE.BoxGeometry(12.48, 0.26, 8.48), darkSteelMat);
+    officeCornice.position.set(0, 3.74, -18);
+    officeCornice.receiveShadow = !isLow;
+    arenaGroup.add(officeCornice);
+    for (const px of [-6.05, -2.0, 2.0, 6.05]) {
+      for (const pz of [-22.05, -13.95]) {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.8, 0.26), darkSteelMat);
+        pil.position.set(px, 1.9, pz);
+        arenaGroup.add(pil);
+      }
+    }
+    // Overwatch illuminated header signboard facing the Shoothouse (y=5.65, above 2nd-floor rail)
+    const owFrame = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.45, 0.16), darkSteelMat);
+    owFrame.position.set(0, 5.65, -13.68);
+    arenaGroup.add(owFrame);
+    const owFace = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 1.25), overwatchSignMat);
+    owFace.position.set(0, 5.65, -13.58);
+    arenaGroup.add(owFace);
+    for (const sx of [-2.2, 2.2]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.85, 0.1), darkSteelMat);
+      strut.position.set(sx, 4.95, -13.68);
+      arenaGroup.add(strut);
+    }
+
+    // 4. Perimeter wall tactical range signage & horizontal steel conduit rail
+    const perimSignGeom = new THREE.PlaneGeometry(6.6, 2.05);
+    const perimSigns = [
+      { x: 0, z: -arenaHalf + 0.74, ry: 0, mat: overwatchSignMat },
+      { x: 0, z: arenaHalf - 0.74, ry: Math.PI, mat: shoothouseSignMat },
+      { x: -arenaHalf + 0.74, z: 0, ry: Math.PI / 2, mat: westCargoSignMat },
+      { x: arenaHalf - 0.74, z: 0, ry: -Math.PI / 2, mat: eastCargoSignMat },
+    ];
+    for (const ps of perimSigns) {
+      const sMesh = new THREE.Mesh(perimSignGeom, ps.mat);
+      sMesh.position.set(ps.x, 5.2, ps.z);
+      sMesh.rotation.y = ps.ry;
+      arenaGroup.add(sMesh);
+    }
+    if (!isLow) {
+      const bandNS = new THREE.BoxGeometry(arenaHalf * 2 - 1.2, 0.28, 0.2);
+      const bandEW = new THREE.BoxGeometry(0.2, 0.28, arenaHalf * 2 - 1.2);
+      for (const zSide of [-1, 1]) {
+        const bMesh = new THREE.Mesh(bandNS, darkSteelMat);
+        bMesh.position.set(0, 3.8, zSide * (arenaHalf - 0.72));
+        arenaGroup.add(bMesh);
+      }
+      for (const xSide of [-1, 1]) {
+        const bMesh = new THREE.Mesh(bandEW, darkSteelMat);
+        bMesh.position.set(xSide * (arenaHalf - 0.72), 3.8, 0);
+        arenaGroup.add(bMesh);
       }
     }
   }
@@ -1541,12 +1713,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     arenaGroup.add(rubbleInst);
 
     const lampHousingMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.55, metalness: 0.82 }));
-    const sodiumBulbMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
-      color: 0xffecd2,
-      emissive: 0xffd299,
-      emissiveIntensity: 1.6,
-      roughness: 0.2,
-    }));
 
     const floodPositions = isDistrict
       ? [
@@ -1569,12 +1735,19 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
               [-36, 13.0, 36],
               [36, 13.0, 36],
             ]
-          : [
-              [-23, 12.2, -23],
-              [23, 12.2, -23],
-              [-23, 12.2, 23],
-              [23, 12.2, 23],
-            ];
+          : isKillhouse
+            ? [
+                [-27.5, 11.8, -27.5],
+                [27.5, 11.8, -27.5],
+                [-27.5, 11.8, 27.5],
+                [27.5, 11.8, 27.5],
+              ]
+            : [
+                [-23, 12.2, -23],
+                [23, 12.2, -23],
+                [-23, 12.2, 23],
+                [23, 12.2, 23],
+              ];
     for (const [fx, fy, fz] of floodPositions) {
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, fy, 8), lampHousingMat);
       mast.position.set(fx * 1.12, fy / 2, fz * 1.12);
@@ -1859,6 +2032,45 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           arenaGroup.add(canopy);
         }
       }
+    } else if (isKillhouse) {
+      // Night-ops military training base perimeter: dark hangars, radar/comms masts & red beacons (strictly outside 32*sqrt(2)=45.25m)
+      const khBaseSkyMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.86, metalness: 0.24 }));
+      sharedSkylineMat = khBaseSkyMat;
+      const baseCount = 16;
+      for (let i = 0; i < baseCount; i++) {
+        const angle = (i / baseCount) * Math.PI * 2 + 0.14;
+        const dist = arenaHalf * 1.68 + (i % 3) * 8;
+        const bx = Math.cos(angle) * dist;
+        const bz = Math.sin(angle) * dist;
+        if (i % 2 === 0) {
+          // Military training hangar block with subtle warm bay strip
+          const hw = 14 + (i % 3) * 3;
+          const hh = 9 + (i % 3) * 2.5;
+          const hd = 10;
+          const hangar = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, hd), khBaseSkyMat);
+          hangar.position.set(bx, hh / 2 - 1.0, bz);
+          hangar.rotation.y = angle;
+          arenaGroup.add(hangar);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(hw + 0.4, 0.6, hd + 0.4), darkSteelMat);
+          cap.position.set(bx, hh - 0.7, bz);
+          cap.rotation.y = angle;
+          arenaGroup.add(cap);
+        } else {
+          // Night-ops range radar/comms watchtower silhouette
+          const th = 16 + (i % 3) * 4;
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.85, th, 6), darkSteelMat);
+          mast.position.set(bx, th / 2 - 1.0, bz);
+          arenaGroup.add(mast);
+          const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 3.4), khBaseSkyMat);
+          cabin.position.set(bx, th - 2.0, bz);
+          arenaGroup.add(cabin);
+          if (!isLow) {
+            const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.4), sodiumBulbMat);
+            beacon.position.set(bx, th + 0.2, bz);
+            arenaGroup.add(beacon);
+          }
+        }
+      }
     } else {
       const makeFacadeTex = (litChance) => {
         const c = document.createElement('canvas');
@@ -2094,7 +2306,9 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             ]
           : mapId === 'outpost'
             ? [[0, 0, 6.0, 3.2, 2.8, 0], [0, 0, -6.0, 3.2, 2.8, Math.PI]]
-            : [];
+            : mapId === 'killhouse'
+              ? [[0, 0, -14.0, 3.2, 2.8, 0], [0, 0, -22.0, 3.2, 2.8, Math.PI]]
+              : [];
     for (const [dx, dy, dz, dw, dh, dry] of doorwayCoords) {
       const dGroup = new THREE.Group();
       dGroup.position.set(dx, dy, dz);
@@ -2124,7 +2338,10 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
                 [0, 3.1, -24.0, 0xdfeeff],
                 [0, 3.1, 24.0, 0xdfeeff],
               ]
-            : [[0, 3.2, 0, 0xffd8a8]];
+            : [
+                [0, 3.4, 0, 0xffd8a8],
+                [0, 3.1, -18.0, 0xcce4ff],
+              ];
     for (const [lx, ly, lz, lcol] of interiorLightCoords) {
       const iLight = new THREE.PointLight(lcol, 14, 18, 1.7);
       iLight.position.set(lx, ly, lz);
@@ -2212,7 +2429,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   let windFoliageGroup = null;
   if (!isLow) {
-    if (!isCompound && !isDistrict && !isOutpost && !isAiub) {
+    if (!isCompound && !isDistrict && !isOutpost && !isAiub && !isKillhouse) {
       const bldgGeom = new THREE.BoxGeometry(1, 1, 1);
       const bldgMat = sharedSkylineMat || owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x4b5055, roughness: 0.82, metalness: 0.18 }));
       const bldgCount = 24;
