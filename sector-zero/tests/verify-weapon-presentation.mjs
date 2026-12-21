@@ -76,14 +76,29 @@ console.log('\n=== 3. Weapon-Specific Reload, Switch & Dry-Fire Audio ===');
   console.log('  PASS: Weapon-specific reload/switch/dry-fire audio routing verified');
 }
 
-console.log('\n=== 4. On-Disk Weapon GLB Coverage & Payload Check ===');
+console.log('\n=== 4. On-Disk Weapon GLB Coverage & Licensing Check ===');
 {
+  const licDoc = readSrc('ASSETS_LICENSES.md');
   for (const w of ALL_WEAPONS) {
     const p = path.join(ROOT, 'public/assets/models/weapons', `${w}.glb`);
     assert.ok(fs.existsSync(p), `Missing weapon GLB: ${w}.glb`);
-    assert.ok(fs.statSync(p).size > 1000, `Weapon GLB too small: ${w}.glb`);
+    assert.ok(fs.statSync(p).size > 50_000, `Weapon GLB unexpectedly small (placeholder?): ${w}.glb`);
+    assert.ok(licDoc.includes(`public/assets/models/weapons/${w}.glb`), `ASSETS_LICENSES.md must attribute ${w}.glb`);
   }
-  console.log('  PASS: All 8 weapon GLBs present and non-empty on disk');
+  console.log('  PASS: All 8 bespoke weapon GLBs present (>50 KB) and attributed in ASSETS_LICENSES.md');
+}
+
+console.log('\n=== 5. Avatar & Projectile GPU Resource Ownership ===');
+{
+  const avSrc = readSrc('public/js/arena-view.js');
+  assert.ok(avSrc.includes('function disposeAvatarOwnedResources('), 'arena-view.js must define disposeAvatarOwnedResources');
+  assert.ok(avSrc.includes('if (avatarDisposed) return false;'), 'async avatar dispose() must guard against double-disposal');
+  assert.ok(avSrc.includes('if (avatarDisposed || !gltf) return;'), 'async loadSoldierGltf must abort if avatar was already disposed');
+  const mainSrc = readSrc('public/js/main.js');
+  assert.ok(mainSrc.includes('selfAvatar.dispose?.();'), 'main.js rebuildSelfAvatar must dispose previous selfAvatar');
+  assert.ok(mainSrc.includes('entry.avatar.dispose?.();'), 'main.js must dispose removed/replaced remote avatars');
+  assert.ok(mainSrc.includes('SHARED_PROJ_GEOM'), 'main.js must reuse SHARED_PROJ_GEOM for projectiles');
+  console.log('  PASS: Avatar disposal, async-load abort guard, and shared projectile geometry verified');
 }
 
 console.log('\nALL WEAPON PRESENTATION & AUDIO OVERHAUL CHECKS PASSED!');
