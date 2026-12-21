@@ -757,21 +757,59 @@ class SoundEngine {
     this._tone(this.uiBus, 'sine', base * 1.5, base * 2, 0.2, 0.28, 0.07);
   }
 
-  playReload() {
+  playReload(weaponId = 'pulse') {
     if (!this._ready()) return;
+    if (weaponId === 'shotgun') {
+      // Tactical shell-tube insertions + heavy pump-action rack
+      for (let i = 0; i < 3; i++) {
+        this._tone(this.sfxBus, 'triangle', 420 + i * 35, 220, 0.045, 0.26, i * 0.22);
+        this._noiseBurst(this.sfxBus, 0.04, 1900, 0.22, 1.1, 'bandpass', i * 0.22);
+      }
+      this._tone(this.sfxBus, 'sawtooth', 320, 620, 0.07, 0.32, 0.72);
+      this._noiseBurst(this.sfxBus, 0.08, 2200, 0.3, 1.0, 'bandpass', 0.72);
+      return;
+    }
+    if (weaponId === 'rail') {
+      // Capacitor discharge hum + heavy metallic bolt lock
+      this._tone(this.sfxBus, 'sine', 960, 260, 0.14, 0.24, 0);
+      this._tone(this.sfxBus, 'triangle', 220, 110, 0.09, 0.34, 0.34);
+      this._noiseBurst(this.sfxBus, 0.08, 1600, 0.28, 0.9, 'bandpass', 0.34);
+      this._tone(this.sfxBus, 'sawtooth', 420, 1280, 0.16, 0.26, 0.68);
+      return;
+    }
+    if (weaponId === 'plasma') {
+      // Rotary drum swing + cylinder ratchet spin + heavy latch
+      this._tone(this.sfxBus, 'triangle', 340, 160, 0.07, 0.32, 0);
+      for (let i = 0; i < 4; i++) {
+        this._tone(this.sfxBus, 'square', 780 + i * 40, 520, 0.025, 0.18, 0.22 + i * 0.09);
+      }
+      this._tone(this.sfxBus, 'triangle', 240, 115, 0.08, 0.36, 0.66);
+      this._noiseBurst(this.sfxBus, 0.06, 1500, 0.28, 1.0, 'bandpass', 0.66);
+      return;
+    }
+    if (weaponId === 'pistol') {
+      // Crisp light mag drop + fast insert + slide snap
+      this._tone(this.sfxBus, 'square', 920, 480, 0.03, 0.22, 0);
+      this._tone(this.sfxBus, 'triangle', 380, 220, 0.045, 0.26, 0.22);
+      this._tone(this.sfxBus, 'square', 1180, 1640, 0.04, 0.24, 0.42);
+      this._noiseBurst(this.sfxBus, 0.045, 3400, 0.24, 1.4, 'bandpass', 0.42);
+      return;
+    }
     if (this.sampleBuffers.has('reload')) {
-      this._playSampleBuffer('reload', this.sfxBus, 0.78, 1.0);
+      const rate = weaponId === 'lmg' ? 0.86 : weaponId === 'scar' ? 0.92 : weaponId === 'smg' ? 1.12 : 1.0;
+      this._playSampleBuffer('reload', this.sfxBus, 0.78, rate);
       return;
     }
 
-    this._tone(this.sfxBus, 'square', 680, 320, 0.04, 0.24);
-    this._noiseBurst(this.sfxBus, 0.04, 2400, 0.22, 1.2);
+    const pitchScale = weaponId === 'lmg' ? 0.82 : weaponId === 'scar' ? 0.9 : weaponId === 'smg' ? 1.16 : 1.0;
+    this._tone(this.sfxBus, 'square', 680 * pitchScale, 320 * pitchScale, 0.04, 0.24);
+    this._noiseBurst(this.sfxBus, 0.04, 2400 * pitchScale, 0.22, 1.2);
 
-    this._tone(this.sfxBus, 'triangle', 260, 110, 0.065, 0.34, 0.28);
-    this._noiseBurst(this.sfxBus, 0.055, 1400, 0.26, 0.9, 'bandpass', 0.28);
+    this._tone(this.sfxBus, 'triangle', 260 * pitchScale, 110 * pitchScale, 0.065, 0.34, 0.28);
+    this._noiseBurst(this.sfxBus, 0.055, 1400 * pitchScale, 0.26, 0.9, 'bandpass', 0.28);
 
-    this._tone(this.sfxBus, 'square', 920, 1340, 0.05, 0.26, 0.54);
-    this._noiseBurst(this.sfxBus, 0.065, 2900, 0.28, 1.3, 'bandpass', 0.54);
+    this._tone(this.sfxBus, 'square', 920 * pitchScale, 1340 * pitchScale, 0.05, 0.26, 0.54);
+    this._noiseBurst(this.sfxBus, 0.065, 2900 * pitchScale, 0.28, 1.3, 'bandpass', 0.54);
   }
 
   playDamaged() {
@@ -781,15 +819,22 @@ class SoundEngine {
     this._noiseBurst(this.sfxBus, 0.12, 620, 0.36, 0.8, 'lowpass');
   }
 
-  playWeaponSwitch() {
+  playWeaponSwitch(weaponId = 'pulse') {
     if (!this._ready()) return;
-    this._tone(this.sfxBus, 'square', 720, 1020, 0.04, 0.24);
-    this._noiseBurst(this.sfxBus, 0.04, 2600, 0.22, 1.3);
+    const isHeavy = weaponId === 'lmg' || weaponId === 'rail' || weaponId === 'plasma' || weaponId === 'shotgun';
+    const isLight = weaponId === 'pistol' || weaponId === 'smg';
+    const f1 = isHeavy ? 460 : isLight ? 920 : 720;
+    const f2 = isHeavy ? 680 : isLight ? 1320 : 1020;
+    const dur = isHeavy ? 0.065 : isLight ? 0.032 : 0.042;
+    this._tone(this.sfxBus, 'square', f1, f2, dur, isHeavy ? 0.28 : 0.22);
+    this._noiseBurst(this.sfxBus, dur, isHeavy ? 1800 : 2800, 0.22, 1.3);
   }
 
-  playDryFire() {
+  playDryFire(weaponId = 'pulse') {
     if (!this._ready()) return;
-    this._tone(this.sfxBus, 'square', 1200, 480, 0.03, 0.26);
+    const isHeavy = weaponId === 'rail' || weaponId === 'plasma' || weaponId === 'shotgun' || weaponId === 'lmg';
+    this._tone(this.sfxBus, 'square', isHeavy ? 880 : 1240, isHeavy ? 340 : 500, 0.032, 0.26);
+    this._noiseBurst(this.sfxBus, 0.02, isHeavy ? 2200 : 3400, 0.14, 1.4);
   }
 
   playShieldBreak() {
