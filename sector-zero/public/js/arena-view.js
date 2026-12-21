@@ -2929,6 +2929,8 @@ function getSkullBalaclavaTexture() {
 function attachSpecOpsGear(rigged, characterId) {
   if (!rigged || !rigged.bones) return;
   rigged.root.updateMatrixWorld(true);
+  const ownedGearGroups = [];
+  const ownedGearMaterials = [];
   const headBone = rigged.bones.head;
   const spineBone = rigged.bones.spine;
   const darkGearMat = new THREE.MeshStandardMaterial({ color: 0x1e2125, roughness: 0.72, metalness: 0.25 });
@@ -2942,6 +2944,7 @@ function attachSpecOpsGear(rigged, characterId) {
     roughness: 0.15,
     metalness: 0.6,
   });
+  ownedGearMaterials.push(darkGearMat, oliveMat, tanMat, visorMat, nvgLensMat);
 
   const skipAuthoredGear = Boolean(rigged?.capabilities?.hasAuthoredGear);
   if (!skipAuthoredGear && headBone) {
@@ -2970,6 +2973,7 @@ function attachSpecOpsGear(rigged, characterId) {
         roughness: 0.88,
         metalness: 0.04,
       });
+      ownedGearMaterials.push(maskMat);
       const mask = new THREE.Mesh(new THREE.SphereGeometry(0.118, 16, 14), maskMat);
       mask.scale.set(0.96, 1.06, 1.02);
       mask.rotation.y = Math.PI / 2;
@@ -3013,6 +3017,7 @@ function attachSpecOpsGear(rigged, characterId) {
     }
 
     headBone.add(hg);
+    ownedGearGroups.push(hg);
   }
 
   if (!skipAuthoredGear && spineBone) {
@@ -3064,6 +3069,7 @@ function attachSpecOpsGear(rigged, characterId) {
     sg.add(radio, whip);
 
     spineBone.add(sg);
+    ownedGearGroups.push(sg);
   }
 
   const rightHandBone = rigged.bones.rightHand;
@@ -3091,10 +3097,14 @@ function attachSpecOpsGear(rigged, characterId) {
     holo.position.set(0, 0.068, 0.04);
     rifle.add(rec, hguard, barrel, mag, stock, holo);
     rightHandBone.add(rifle);
+    ownedGearGroups.push(rifle);
   }
+  rigged.ownedGearGroups = ownedGearGroups;
+  rigged.ownedGearMaterials = ownedGearMaterials;
 }
 
 function applySkinToRiggedRoot(rigRoot, skinId, characterId = 'vanguard', capabilities = null) {
+  const clonedMaterials = [];
   const classTints = {
     vanguard: '#c8ccb8',
     spectre: '#7e848c',
@@ -3122,10 +3132,12 @@ function applySkinToRiggedRoot(rigRoot, skinId, characterId = 'vanguard', capabi
         if (typeof cl.roughness === 'number') cl.roughness = Math.max(0.76, cl.roughness);
         if (typeof cl.metalness === 'number') cl.metalness = Math.min(0.26, cl.metalness);
       }
+      clonedMaterials.push(cl);
       return cl;
     };
     o.material = Array.isArray(o.material) ? o.material.map(styleMat) : styleMat(o.material);
   });
+  return clonedMaterials;
 }
 
 function applyRigFootAndHandIK(bones, { x = 0, y = 0, z = 0, yaw = 0, grounded = true, stance = 'stand', weaponId = 'pulse', crouching = false }) {
@@ -3271,9 +3283,31 @@ function disposeAvatarOwnedResources({ nameplate, hpFill, rigged, proceduralPelv
       if (o.isMesh && o.geometry) o.geometry.dispose();
     });
   }
-  if (rigged?.mixer) {
-    rigged.mixer.stopAllAction();
-    if (rigged.root) rigged.mixer.uncacheRoot(rigged.root);
+  if (rigged) {
+    for (const grp of rigged.ownedGearGroups || []) {
+      grp.traverse((o) => {
+        if (o.isMesh && o.geometry) o.geometry.dispose();
+      });
+    }
+    for (const mat of rigged.ownedGearMaterials || []) {
+      mat.dispose?.();
+    }
+    for (const mat of rigged.clonedSkinMaterials || []) {
+      mat.dispose?.();
+    }
+    if (rigged.root) {
+      const disposedSkeletons = new Set();
+      rigged.root.traverse((o) => {
+        if (o.isSkinnedMesh && o.skeleton && !disposedSkeletons.has(o.skeleton)) {
+          disposedSkeletons.add(o.skeleton);
+          o.skeleton.dispose();
+        }
+      });
+    }
+    if (rigged.mixer) {
+      rigged.mixer.stopAllAction();
+      if (rigged.root) rigged.mixer.uncacheRoot(rigged.root);
+    }
   }
 }
 
@@ -3286,7 +3320,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   const gltfTemplate = getCachedSoldierGltf(characterId);
   if (gltfTemplate) {
     const rigged = cloneNormalizedSoldier(gltfTemplate, 1.85);
-    applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
+    rigged.clonedSkinMaterials = applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
     attachSpecOpsGear(rigged, characterId);
     root.add(rigged.root);
 
@@ -3813,7 +3847,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   loadSoldierGltf(characterId).then((gltf) => {
     if (avatarDisposed || !gltf) return;
     const rigged = cloneNormalizedSoldier(gltf, 1.85);
-    applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
+    rigged.clonedSkinMaterials = applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
     attachSpecOpsGear(rigged, characterId);
     root.remove(pelvis);
     pelvis.traverse((o) => {
