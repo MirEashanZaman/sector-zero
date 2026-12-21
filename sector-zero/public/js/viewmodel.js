@@ -23,14 +23,14 @@ export const WEAPON_VIEW_PROFILES = {
     muzzle: { color: 0xffd99e, scale: 0.34, light: 12.0 },
   },
   smg: {
-    rightHand: { pos: [0.01, -0.056, 0.036], rot: [-0.14, 0.08, -0.16] },
+    rightHand: { pos: [0.022, -0.042, 0.036], rot: [-0.14, 0.08, -0.16] },
     leftHand: { pos: [-0.014, -0.022, -0.16], rot: [0.16, -0.36, 0.45] },
     adsY: -0.114,
     kick: { z: 0.034, pitch: 0.046, roll: 0.022, recovery: 22 },
     muzzle: { color: 0xffe8c2, scale: 0.22, light: 7.0 },
   },
   shotgun: {
-    rightHand: { pos: [0.012, -0.058, 0.054], rot: [-0.2, 0.05, -0.16] },
+    rightHand: { pos: [0.024, -0.04, 0.056], rot: [-0.2, 0.05, -0.16] },
     leftHand: { pos: [-0.014, -0.026, -0.24], rot: [0.14, -0.3, 0.42] },
     adsY: -0.118,
     kick: { z: 0.155, pitch: 0.245, roll: 0.075, recovery: 11 },
