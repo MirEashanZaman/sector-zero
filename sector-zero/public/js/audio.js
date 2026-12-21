@@ -25,6 +25,43 @@ class SoundEngine {
     this._heartbeatTimer = null;
     this._heartbeatActive = false;
     this.lowMemory = false;
+    this._throttleAt = new Map();
+    this._activeVoices = 0;
+    this._throttledEvents = 0;
+  }
+
+  _canPlay(key, minGapMs = 40) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = this._throttleAt.get(key) || 0;
+    if (now - prev < minGapMs) {
+      this._throttledEvents += 1;
+      return false;
+    }
+    this._throttleAt.set(key, now);
+    return true;
+  }
+
+  _trackVoice(durationSec = 0.2) {
+    this._activeVoices += 1;
+    const ms = Math.max(40, Math.round(durationSec * 1000));
+    setTimeout(() => {
+      this._activeVoices = Math.max(0, this._activeVoices - 1);
+    }, ms);
+  }
+
+  getAudioTelemetry() {
+    return {
+      activeVoices: this._activeVoices,
+      throttledEvents: this._throttledEvents,
+      muted: this.muted,
+      volume: this.volume,
+      heartbeatActive: this._heartbeatActive,
+    };
+  }
+
+  stopTransient() {
+    this.setLowHpHeartbeat(false);
+    this._throttleAt.clear();
   }
 
   setLowMemoryMode(enabled) {
@@ -524,6 +561,8 @@ class SoundEngine {
 
   playShot(weaponId, isLocal = true, posArr = null, occluded = false, suppressed = false) {
     if (!this._ready()) return;
+    if (!isLocal && !this._canPlay(`remote_shot_${weaponId}`, 35)) return;
+    this._trackVoice(0.24);
     const v = this._vary();
     const mapCfg = {
       pulse: { key: 'shot_pulse', pitch: 1.0, tail: 0.42 },
@@ -649,6 +688,8 @@ class SoundEngine {
 
   playRemoteFootstep(surface = 'concrete', posArr, occluded = false) {
     if (!this._ready() || !posArr) return;
+    if (!this._canPlay('remote_step', 65)) return;
+    this._trackVoice(0.14);
     const dest = this._createTargetBus(posArr, occluded, 0.1);
     const v = this._vary();
     if (surface === 'metal') {
@@ -942,6 +983,52 @@ class SoundEngine {
     };
     beat();
     this._heartbeatTimer = setInterval(beat, 820);
+  }
+
+  playLand(impactSpeed = 6, surface = 'concrete') {
+    if (!this._ready()) return;
+    if (!this._canPlay('land', 120)) return;
+    this._trackVoice(0.18);
+    const mag = Math.max(0.25, Math.min(1.0, Math.abs(impactSpeed) / 14));
+    const baseHz = surface === 'metal' ? 145 : surface === 'wood' ? 115 : 88;
+    this._tone(this.sfxBus, 'sine', baseHz, 34, 0.12, 0.28 * mag, 0);
+    this._noiseBurst(this.sfxBus, 0.09, surface === 'metal' ? 1800 : 720, 0.2 * mag, 1.1, 'bandpass', 0.01);
+  }
+
+  playSurfaceImpact(surface = 'concrete', posArr = null, occluded = false) {
+    if (!this._ready()) return;
+    if (!this._canPlay(`impact_${surface}`, 55)) return;
+    this._trackVoice(0.14);
+    const dest = posArr ? this._createTargetBus(posArr, occluded, 0.24) : this.sfxBus;
+    const v = this._vary();
+    if (surface === 'metal') {
+      this._tone(dest, 'triangle', 1650 * v.pitch, 740, 0.08, 0.22, 0);
+      this._noiseBurst(dest, 0.045, 3200, 0.16, 2.2, 'bandpass', 0);
+    } else if (surface === 'wood') {
+      this._tone(dest, 'sine', 240 * v.pitch, 95, 0.07, 0.2, 0);
+      this._noiseBurst(dest, 0.05, 950, 0.14, 1.0, 'bandpass', 0);
+    } else if (surface === 'dirt' || surface === 'grass') {
+      this._noiseBurst(dest, 0.07, 520, 0.16, 0.8, 'lowpass', 0);
+    } else {
+      this._noiseBurst(dest, 0.055, 1900, 0.16, 1.2, 'bandpass', 0);
+      this._tone(dest, 'sine', 165 * v.pitch, 68, 0.05, 0.14, 0);
+    }
+  }
+
+  playDeath() {
+    if (!this._ready()) return;
+    if (!this._canPlay('death', 400)) return;
+    this._trackVoice(0.5);
+    this._tone(this.uiBus, 'sawtooth', 190, 46, 0.38, 0.22, 0);
+    this._tone(this.uiBus, 'sine', 110, 36, 0.45, 0.28, 0.04);
+  }
+
+  playRespawn() {
+    if (!this._ready()) return;
+    if (!this._canPlay('respawn', 400)) return;
+    this._trackVoice(0.32);
+    this._tone(this.uiBus, 'triangle', 520, 780, 0.1, 0.18, 0);
+    this._tone(this.uiBus, 'sine', 780, 1040, 0.16, 0.16, 0.08);
   }
 
   playHitConfirm(headshot = false, kill = false) {
