@@ -673,6 +673,8 @@ const SHARED_GRENADE_MATERIALS = {
   smoke: new THREE.MeshStandardMaterial({ color: 0x6b7268, roughness: 0.55, metalness: 0.4 }),
   flash: new THREE.MeshStandardMaterial({ color: 0xb8b8be, roughness: 0.55, metalness: 0.4 }),
 };
+const SHARED_PROJ_GEOM = new THREE.CapsuleGeometry(0.065, 0.14, 6, 10);
+const SHARED_PROJ_MAT = new THREE.MeshStandardMaterial({ color: 0x4b4e38, roughness: 0.55, metalness: 0.45 });
 const supplyDropMeshes = new Map();
 let supplyReadyState = false;
 let overdriveUntilMs = 0;
@@ -1187,6 +1189,7 @@ function switchWeapon(id) {
 function rebuildSelfAvatar() {
   if (selfAvatar) {
     scene.remove(selfAvatar.root);
+    selfAvatar.dispose?.();
   }
   selfAvatar = createAvatarMesh(player.name, player.color, player.characterId, selectedSkinId);
   selfAvatar.nameplate.visible = false;
@@ -1695,7 +1698,10 @@ function handleStateSnapshot(msg) {
     const charId = p.characterId || 'vanguard';
     const skinId = p.skinId || 'standard';
     if (!entry || entry.characterId !== charId || entry.skinId !== skinId) {
-      if (entry) scene.remove(entry.avatar.root);
+      if (entry) {
+        scene.remove(entry.avatar.root);
+        entry.avatar.dispose?.();
+      }
       const avatar = createAvatarMesh(p.name, p.color, charId, skinId);
       avatar.root.position.set(p.x, p.y, p.z);
       scene.add(avatar.root);
@@ -1735,6 +1741,7 @@ function handleStateSnapshot(msg) {
   for (const [id, entry] of remoteAvatars.entries()) {
     if (!seenIds.has(id)) {
       scene.remove(entry.avatar.root);
+      entry.avatar.dispose?.();
       remoteAvatars.delete(id);
     }
   }
@@ -1799,10 +1806,7 @@ function handleStateSnapshot(msg) {
     activeProj.add(pr.id);
     let m = projectileMeshes.get(pr.id);
     if (!m) {
-      m = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.065, 0.14, 6, 10),
-        new THREE.MeshStandardMaterial({ color: 0x4b4e38, roughness: 0.55, metalness: 0.45 })
-      );
+      m = new THREE.Mesh(SHARED_PROJ_GEOM, SHARED_PROJ_MAT);
       m.castShadow = true;
       scene.add(m);
       projectileMeshes.set(pr.id, m);
@@ -1812,8 +1816,6 @@ function handleStateSnapshot(msg) {
   for (const [id, m] of projectileMeshes.entries()) {
     if (!activeProj.has(id)) {
       scene.remove(m);
-      m.geometry.dispose();
-      m.material.dispose();
       projectileMeshes.delete(id);
     }
   }
