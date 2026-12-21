@@ -468,11 +468,9 @@ export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
   });
   if (nodes.mag) nodes.mag.userData.baseY = nodes.mag.position.y;
   if (nodes.bolt) nodes.bolt.userData.baseZ = nodes.bolt.position.z;
-  // Fallback clip resolution expects `/assets/models/soldier.glb` to be preloaded first
-  // (guaranteed by preloadSoldierTemplates() and loadSoldierGltf()); callers needing an
-  // explicit fallback template outside that flow should pass `fallbackClips`.
-  const mixer = new THREE.AnimationMixer(root);
-  const clipMap = mapMocapClips(gltf.animations || []);
+  const hasWeaponAnims = Array.isArray(gltf.animations) && gltf.animations.length > 0;
+  const mixer = hasWeaponAnims ? new THREE.AnimationMixer(root) : null;
+  const clipMap = hasWeaponAnims ? mapMocapClips(gltf.animations) : {};
   const capabilities = detectWeaponCapabilities(gltf, nodes);
   return { root, mixer, clips: clipMap, nodes, capabilities };
 }
