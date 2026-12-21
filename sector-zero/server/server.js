@@ -2334,6 +2334,7 @@ const tickTimer = setInterval(() => {
       lean: p.lean || 0,
       grounded: !!p.grounded,
       weapon: p.weapon,
+      reloading: p.isBot ? (p.ai?.reloadUntil || 0) > now : (p.reloadingUntil || 0) > now,
       kills: p.kills,
       deaths: p.deaths,
     };
