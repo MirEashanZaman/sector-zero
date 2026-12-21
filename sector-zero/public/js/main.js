@@ -2096,6 +2096,11 @@ function returnToLobby() {
   mouseDown = false;
   player.isAds = false;
   hud.setScopeActive(false);
+  for (const [, entry] of remoteAvatars.entries()) {
+    scene.remove(entry.avatar.root);
+    entry.avatar.dispose?.();
+  }
+  remoteAvatars.clear();
   wsSend({ type: 'set_paused', paused: true });
   document.exitPointerLock?.();
   document.body.classList.remove('match-playing');
