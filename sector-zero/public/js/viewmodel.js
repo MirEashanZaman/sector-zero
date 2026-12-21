@@ -7,6 +7,66 @@ import {
 } from './asset-pipeline.js';
 import { OPERATOR_SKINS, WEAPON_CAMOS } from '/shared/cosmetics.js';
 
+export const WEAPON_VIEW_PROFILES = {
+  pulse: {
+    rightHand: { pos: [0.012, -0.058, 0.042], rot: [-0.14, 0.06, -0.18] },
+    leftHand: { pos: [-0.014, -0.024, -0.23], rot: [0.14, -0.32, 0.42] },
+    adsY: -0.102,
+    kick: { z: 0.048, pitch: 0.065, roll: 0.028, recovery: 18 },
+    muzzle: { color: 0xffe6ba, scale: 0.25, light: 7.5 },
+  },
+  scar: {
+    rightHand: { pos: [0.012, -0.06, 0.048], rot: [-0.16, 0.06, -0.18] },
+    leftHand: { pos: [-0.014, -0.026, -0.245], rot: [0.14, -0.32, 0.42] },
+    adsY: -0.102,
+    kick: { z: 0.074, pitch: 0.115, roll: 0.042, recovery: 15 },
+    muzzle: { color: 0xffd99e, scale: 0.34, light: 12.0 },
+  },
+  smg: {
+    rightHand: { pos: [0.01, -0.056, 0.036], rot: [-0.14, 0.08, -0.16] },
+    leftHand: { pos: [-0.014, -0.022, -0.16], rot: [0.16, -0.36, 0.45] },
+    adsY: -0.114,
+    kick: { z: 0.034, pitch: 0.046, roll: 0.022, recovery: 22 },
+    muzzle: { color: 0xffe8c2, scale: 0.22, light: 7.0 },
+  },
+  shotgun: {
+    rightHand: { pos: [0.012, -0.058, 0.054], rot: [-0.2, 0.05, -0.16] },
+    leftHand: { pos: [-0.014, -0.026, -0.24], rot: [0.14, -0.3, 0.42] },
+    adsY: -0.118,
+    kick: { z: 0.155, pitch: 0.245, roll: 0.075, recovery: 11 },
+    muzzle: { color: 0xffc478, scale: 0.44, light: 14.5 },
+  },
+  lmg: {
+    rightHand: { pos: [0.014, -0.062, 0.052], rot: [-0.16, 0.05, -0.18] },
+    leftHand: { pos: [-0.016, -0.028, -0.27], rot: [0.12, -0.28, 0.4] },
+    adsY: -0.116,
+    kick: { z: 0.062, pitch: 0.086, roll: 0.046, recovery: 14 },
+    muzzle: { color: 0xffd696, scale: 0.36, light: 12.5 },
+  },
+  rail: {
+    rightHand: { pos: [0.012, -0.06, 0.05], rot: [-0.16, 0.05, -0.16] },
+    leftHand: { pos: [-0.014, -0.024, -0.27], rot: [0.12, -0.28, 0.4] },
+    adsY: -0.105,
+    kick: { z: 0.14, pitch: 0.21, roll: 0.055, recovery: 11.5 },
+    muzzle: { color: 0xb8ecff, scale: 0.4, light: 14.0 },
+  },
+  plasma: {
+    // Corrected right-hand grip alignment for angled M32 RBG-6 pistol grip
+    rightHand: { pos: [0.028, -0.008, 0.048], rot: [-0.20, 0.06, -0.18] },
+    leftHand: { pos: [-0.014, -0.032, -0.245], rot: [0.16, -0.32, 0.44] },
+    adsY: -0.12,
+    kick: { z: 0.125, pitch: 0.175, roll: 0.065, recovery: 12 },
+    muzzle: { color: 0xffa852, scale: 0.42, light: 14.0 },
+  },
+  pistol: {
+    rightHand: { pos: [0.006, -0.05, 0.024], rot: [-0.22, 0.08, -0.12] },
+    leftHand: { pos: [-0.008, -0.052, -0.01], rot: [0.12, -0.42, 0.38] },
+    adsY: -0.116,
+    kick: { z: 0.05, pitch: 0.098, roll: 0.032, recovery: 21 },
+    muzzle: { color: 0xffe8c0, scale: 0.2, light: 8.0 },
+  },
+};
+
 function makeMuzzleFlashTexture() {
   const size = 128;
   const c = document.createElement('canvas');
@@ -364,7 +424,17 @@ export function createViewmodelRig(camera) {
       loaded.root.scale.multiply(new THREE.Vector3(...alias.scale));
       loaded.root.traverse((o) => {
         if (o.isMesh && o.material) {
-          o.material = Array.isArray(o.material) ? o.material.map((x) => x.clone()) : o.material.clone();
+          if (Array.isArray(o.material)) {
+            o.material = o.material.map((x) => {
+              const c = x.clone();
+              clonedGltfMaterials.add(c);
+              return c;
+            });
+          } else {
+            const c = o.material.clone();
+            clonedGltfMaterials.add(c);
+            o.material = c;
+          }
         }
       });
       applyCamoToObject(loaded.root, currentCamo);
@@ -458,6 +528,8 @@ export function createViewmodelRig(camera) {
   let activeWeapon = 'pulse';
   let kickZ = 0;
   let kickPitch = 0;
+  let kickRoll = 0;
+  let recoilAlt = 1;
   let boltKick = 0;
   let flashTimer = 0;
   let smokeTimer = 0;
@@ -471,6 +543,8 @@ export function createViewmodelRig(camera) {
   let dipY = 0;
   let inspectTimer = 0;
   let swapTimer = 0;
+  let disposed = false;
+  const clonedGltfMaterials = new Set();
 
   return {
     setWeaponCamo(camoId) {
@@ -497,12 +571,15 @@ export function createViewmodelRig(camera) {
         m.visible = k === id;
       }
       kickPitch = -0.34;
+      kickRoll = 0;
       swapTimer = 0.28;
       inspectTimer = 0;
-      const gripZ = id === 'pistol' ? -0.01 : id === 'smg' ? -0.16 : id === 'rail' || id === 'lmg' ? -0.27 : -0.23;
-      const gripX = id === 'pistol' ? -0.008 : -0.014;
-      const gripY = id === 'pistol' ? -0.052 : -0.024;
-      leftGlove.position.set(gripX, gripY, gripZ);
+      const prof = WEAPON_VIEW_PROFILES[id] || WEAPON_VIEW_PROFILES.pulse;
+      leftGlove.position.set(...prof.leftHand.pos);
+      leftGlove.rotation.set(...prof.leftHand.rot);
+      rightGlove.position.set(...prof.rightHand.pos);
+      rightGlove.rotation.set(...prof.rightHand.rot);
+      const gripZ = prof.leftHand.pos[2];
       const activeLoaded = weaponMixers.get(id);
       const showKit = id !== 'pistol' && id !== 'plasma' && !activeLoaded?.capabilities?.hasAuthoredOptics;
       tacticalKit.visible = showKit;
@@ -554,31 +631,54 @@ export function createViewmodelRig(camera) {
       dipY = Math.max(-0.085, -Math.min(1, impactSpeed / 16) * 0.08);
     },
     triggerShot(colorHex) {
-      const kickMap = {
-        pulse: [0.048, 0.065],
-        scar: [0.072, 0.11],
-        smg: [0.036, 0.048],
-        shotgun: [0.155, 0.24],
-        lmg: [0.058, 0.082],
-        rail: [0.14, 0.21],
-        plasma: [0.12, 0.17],
-        pistol: [0.052, 0.095],
-      };
-      const [kz, kp] = kickMap[activeWeapon] || [0.06, 0.09];
-      kickZ = kz;
-      kickPitch = kp;
+      const prof = WEAPON_VIEW_PROFILES[activeWeapon] || WEAPON_VIEW_PROFILES.pulse;
+      kickZ = prof.kick.z;
+      kickPitch = prof.kick.pitch;
+      recoilAlt = -recoilAlt;
+      kickRoll = prof.kick.roll * recoilAlt;
       sprintBlend = 0;
       boltKick = 0.055;
       if (activeWeapon === 'plasma') {
         plDrum.rotation.y += Math.PI / 3;
       }
-      flashMat.color.setHex(0xffe6ba);
+      flashMat.color.setHex(prof.muzzle.color || colorHex || 0xffe6ba);
       flashTimer = 0.048;
       smokeTimer = 0.42;
       muzzleSmokeSprite.position.set(0, 0.04, flashSprite.position.z);
       muzzleSmokeMat.rotation = Math.random() * Math.PI * 2;
       flashMat.rotation = Math.random() * Math.PI * 2;
-      muzzleLight.intensity = activeWeapon === 'pulse' || activeWeapon === 'smg' ? 7.5 : 13.0;
+      muzzleLight.color.setHex(prof.muzzle.color || 0xffcf8a);
+      muzzleLight.intensity = prof.muzzle.light;
+    },
+    getActiveProfile() {
+      return WEAPON_VIEW_PROFILES[activeWeapon] || WEAPON_VIEW_PROFILES.pulse;
+    },
+    dispose() {
+      if (disposed) return false;
+      disposed = true;
+      camera.remove(pivot);
+      camera.remove(vmRimLight);
+      pivot.traverse((o) => {
+        if (o.isMesh && o.geometry) o.geometry.dispose();
+      });
+      for (const m of clonedGltfMaterials) {
+        try { m.dispose(); } catch {}
+      }
+      clonedGltfMaterials.clear();
+      flashTex.dispose();
+      flashMat.dispose();
+      if (muzzleSmokeMat.map) muzzleSmokeMat.map.dispose();
+      muzzleSmokeMat.dispose();
+      polymerMat.dispose();
+      tanPolymerMat.dispose();
+      gloveMat.dispose();
+      opticGlassMat.dispose();
+      redDotMat.dispose();
+      darkLensMat.dispose();
+      knuckleMat.dispose();
+      fingerTipMat.dispose();
+      watchDialMat.dispose();
+      return true;
     },
     getMuzzleWorldPos(targetVec) {
       flashSprite.getWorldPosition(targetVec);
@@ -589,9 +689,11 @@ export function createViewmodelRig(camera) {
       return targetVec;
     },
     update(dt, { moveSpeed, strafeInput = 0, grounded, isAds, isReloading, reloadProgress, isSliding = false, isSprinting = false, holdingBreath = false, swayAmp = 0.0022 }) {
-      const decay = 1 - Math.exp(-17 * dt);
+      const activeProf = WEAPON_VIEW_PROFILES[activeWeapon] || WEAPON_VIEW_PROFILES.pulse;
+      const decay = 1 - Math.exp(-(activeProf.kick.recovery || 17) * dt);
       kickZ += (0 - kickZ) * decay;
       kickPitch += (0 - kickPitch) * decay;
+      kickRoll += (0 - kickRoll) * decay;
       boltKick += (0 - boltKick) * (1 - Math.exp(-26 * dt));
       pBolt.position.z = -0.04 + boltKick;
       piSlide.position.z = -0.14 + boltKick * 0.75;
@@ -631,13 +733,7 @@ export function createViewmodelRig(camera) {
       const inspPitch = inspNorm * 0.16;
 
       const pulseAuthoredAds = activeWeapon === 'pulse' && weaponMixers.get('pulse')?.capabilities?.hasAuthoredOptics;
-      const adsY = pulseAuthoredAds
-        ? -0.068
-        : activeWeapon === 'pulse' || activeWeapon === 'scar'
-          ? -0.102
-          : activeWeapon === 'rail'
-            ? -0.105
-            : -0.12;
+      const adsY = pulseAuthoredAds ? -0.068 : activeProf.adsY;
       const baseX = 0.21 * (1 - adsBlend) - 0.045 * slideBlend - 0.032 * sprintBlend - inspNorm * 0.08;
       const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY + swapDip - 0.038 * slideBlend - 0.028 * sprintBlend + inspNorm * 0.04;
       const baseZ = -0.42 + 0.095 * adsBlend + 0.024 * sprintBlend + inspNorm * 0.05;
@@ -727,12 +823,18 @@ export function createViewmodelRig(camera) {
         pMag.position.y = -0.115;
         rBoltHandle.rotation.z = Math.PI / 2.4;
       }
-      const restGripZ = activeWeapon === 'pistol' ? -0.01 : activeWeapon === 'smg' ? -0.16 : activeWeapon === 'rail' || activeWeapon === 'lmg' ? -0.27 : -0.23;
-      const restGripX = activeWeapon === 'pistol' ? -0.008 : -0.014;
-      const restGripY = activeWeapon === 'pistol' ? -0.052 : -0.024;
-      leftGlove.position.x += (restGripX + leftHandOffX - leftGlove.position.x) * Math.min(1, dt * 16);
-      leftGlove.position.y += (restGripY + leftHandOffY - leftGlove.position.y) * Math.min(1, dt * 16);
-      leftGlove.position.z += (restGripZ + leftHandOffZ - leftGlove.position.z) * Math.min(1, dt * 16);
+      const [restGripX, restGripY, restGripZ] = activeProf.leftHand.pos;
+      const [restRightX, restRightY, restRightZ] = activeProf.rightHand.pos;
+      const rightBoltReach = isReloading && activeWeapon === 'rail' && reloadProgress > 0.62
+        ? Math.sin(((reloadProgress - 0.62) / 0.38) * Math.PI) * 0.032
+        : 0;
+      const handLerp = Math.min(1, dt * 16);
+      leftGlove.position.x += (restGripX + leftHandOffX - leftGlove.position.x) * handLerp;
+      leftGlove.position.y += (restGripY + leftHandOffY - leftGlove.position.y) * handLerp;
+      leftGlove.position.z += (restGripZ + leftHandOffZ - leftGlove.position.z) * handLerp;
+      rightGlove.position.x += (restRightX + rightBoltReach - rightGlove.position.x) * handLerp;
+      rightGlove.position.y += (restRightY + rightBoltReach * 0.8 - rightGlove.position.y) * handLerp;
+      rightGlove.position.z += (restRightZ - rightBoltReach * 0.6 - rightGlove.position.z) * handLerp;
 
       const activeLoaded = weaponMixers.get(activeWeapon);
       if (activeLoaded?.nodes) {
@@ -755,7 +857,7 @@ export function createViewmodelRig(camera) {
       pivot.rotation.set(
         kickPitch + reloadPitch + inspPitch + swayY * 1.35 - sprintBlend * 0.14,
         -swayX * 1.55 + slideBlend * 0.26 + sprintBlend * 0.34 + inspYaw,
-        reloadRoll + inspRoll + strafeRoll + slideRoll + sprintBlend * 0.18
+        kickRoll + reloadRoll + inspRoll + strafeRoll + slideRoll + sprintBlend * 0.18
       );
 
       const activeRig = weaponMixers.get(activeWeapon);
@@ -767,7 +869,7 @@ export function createViewmodelRig(camera) {
         flashTimer = Math.max(0, flashTimer - dt);
         const f = flashTimer / 0.048;
         flashMat.opacity = f * 0.92;
-        const s = (activeWeapon === 'pulse' ? 0.24 : 0.36) * (0.75 + f * 0.65);
+        const s = (activeProf.muzzle.scale || 0.3) * (0.75 + f * 0.65);
         flashSprite.scale.set(s, s, 1);
         muzzleLight.intensity *= Math.exp(-32 * dt);
       } else {
