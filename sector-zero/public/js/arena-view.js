@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getArenaHalf, getActiveMap, ARENA_BOXES, DESTRUCTIBLE_PROPS, JUMP_PADS, PICKUP_SPAWNS, getGroundSupportAt } from '/shared/arena.js';
 import { OPERATOR_SKINS } from '/shared/cosmetics.js';
+import { createCharacterAnimController } from './animation-controller.js';
 import {
   createAtmosphericEnvironment,
   createChainLinkMaterial,
@@ -3335,8 +3336,11 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     hpFill.position.set(0, 2.02, 0.008);
     root.add(nameplate, hpBg, hpFill);
 
-    let currentAction = rigged.actions.Idle || Object.values(rigged.actions)[0] || null;
-    currentAction?.play();
+    const animCtrl = createCharacterAnimController({
+      actions: rigged.actions,
+      mixer: rigged.mixer,
+      root: rigged.root,
+    });
     let ragdollT = 0;
     let ragdollRoll = 0.22;
     let hitFlinchX = 0;
@@ -3348,14 +3352,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     let prevYaw = 0;
     let turnBank = 0;
 
-    function transitionRig(clipName, duration = 0.16) {
-      const next = rigged.actions[clipName] || rigged.actions.Idle;
-      if (!next || next === currentAction) return;
-      next.reset().play();
-      if (currentAction) currentAction.crossFadeTo(next, duration, false);
-      currentAction = next;
-    }
-
     let disposed = false;
     return {
       root,
@@ -3365,13 +3361,16 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       hpBg,
       hpFill,
       nameplate,
+      getAnimationState() {
+        return animCtrl.getState();
+      },
       setHealth(hp, shield, maxTotal = 150) {
         const ratio = Math.max(0, Math.min(1, (hp + shield) / Math.max(1, maxTotal)));
         hpFill.scale.x = Math.max(0.001, ratio);
         hpFill.position.x = -(1 - ratio) * 0.33;
         hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
       },
-      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, camDist = 0 }) {
+      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, camDist = 0 }) {
         const isDistant = camDist > 48;
         if (nameplate) nameplate.visible = camDist < 68;
         if (hpBg) hpBg.visible = camDist < 68;
@@ -3384,7 +3383,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
           rigged.root.position.z = ease * 0.42;
           rigged.root.rotation.x = -ease * 1.42;
           rigged.root.rotation.z = ease * ragdollRoll;
-          transitionRig('Death', 0.1);
         } else {
           if (ragdollT > 0) {
             ragdollT = 0;
@@ -3408,29 +3406,9 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
           rigged.root.position.y += (targetY - rigged.root.position.y) * (1 - Math.exp(-12 * dt));
           const targetProneX = stance === 'prone' ? 1.25 : 0;
           rigged.root.rotation.x += (targetProneX - rigged.root.rotation.x) * (1 - Math.exp(-10 * dt));
-
-          if (!grounded) {
-            transitionRig(rigged.actions.Jump ? 'Jump' : 'Idle', 0.12);
-          } else if (stance === 'prone') {
-            transitionRig(rigged.actions.Prone ? 'Prone' : 'Idle', 0.18);
-          } else if (crouching || stance === 'crouch') {
-            transitionRig(rigged.actions.Crouch ? 'Crouch' : speed > 0.8 && rigged.actions.Walk ? 'Walk' : 'Idle', 0.14);
-          } else if (speed > 4.6) {
-            transitionRig('Run', 0.14);
-          } else if (speed > 0.8 && rigged.actions.Walk) {
-            transitionRig('Walk', 0.16);
-          } else {
-            transitionRig('Idle', 0.2);
-          }
         }
 
-        if (rigged.actions.Run) {
-          rigged.actions.Run.timeScale = Math.max(0.75, Math.min(1.55, speed / 7.2));
-        }
-        if (rigged.actions.Walk) {
-          rigged.actions.Walk.timeScale = Math.max(0.7, Math.min(1.4, speed / 3.4));
-        }
-        rigged.mixer.update(dt);
+        animCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading });
         if (alive) {
           const flinchDecay = Math.exp(-12 * dt);
           hitFlinchX *= flinchDecay;
@@ -3460,9 +3438,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       },
       triggerFire() {
         fireKick = Math.min(0.18, fireKick + 0.11);
-        const fireAct = rigged.actions.FireUpper || rigged.actions.Fire;
-        if (!fireAct) return;
-        fireAct.reset().setEffectiveWeight(1).play();
+        animCtrl.triggerFire();
       },
       faceCamera(camera) {
         hpBg.quaternion.copy(camera.quaternion);
@@ -3471,6 +3447,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       dispose() {
         if (disposed) return false;
         disposed = true;
+        animCtrl.dispose();
         disposeAvatarOwnedResources({ nameplate, hpFill, rigged, proceduralPelvis: null });
         return true;
       },
@@ -3735,28 +3712,10 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   };
   actions.Death.setLoop(THREE.LoopOnce, 1);
   actions.Death.clampWhenFinished = true;
-  let currentAction = actions.Idle;
-  currentAction.play();
-
-  function transitionTo(clipName, duration = 0.16) {
-    const next = actions[clipName];
-    if (!next || next === currentAction) return;
-    next.reset().play();
-    currentAction.crossFadeTo(next, duration, false);
-    currentAction = next;
-  }
+  const procAnimCtrl = createCharacterAnimController({ actions, mixer, root: pelvis });
 
   let activeRig = null;
-  let rigCurrentAction = null;
-
-  function transitionRigLive(clipName, duration = 0.16) {
-    if (!activeRig) return;
-    const next = activeRig.actions[clipName] || activeRig.actions.Idle;
-    if (!next || next === rigCurrentAction) return;
-    next.reset().play();
-    if (rigCurrentAction) rigCurrentAction.crossFadeTo(next, duration, false);
-    rigCurrentAction = next;
-  }
+  let activeRigCtrl = null;
 
   const avatarObj = {
     root,
@@ -3766,25 +3725,18 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     hpBg,
     hpFill,
     nameplate,
+    getAnimationState() {
+      return activeRigCtrl ? activeRigCtrl.getState() : procAnimCtrl.getState();
+    },
     setHealth(hp, shield, maxTotal = 150) {
       const ratio = Math.max(0, Math.min(1, (hp + shield) / Math.max(1, maxTotal)));
       hpFill.scale.x = Math.max(0.001, ratio);
       hpFill.position.x = -(1 - ratio) * 0.33;
       hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
     },
-    updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0 }) {
-      if (activeRig) {
-        if (!alive) transitionRigLive('Death', 0.12);
-        else if (!grounded) transitionRigLive('Jump', 0.12);
-        else if (stance === 'prone') transitionRigLive(activeRig.actions.Prone ? 'Prone' : 'Crouch', 0.18);
-        else if (crouching || stance === 'crouch') transitionRigLive('Crouch', 0.14);
-        else if (speed > 1.2) transitionRigLive('Run', 0.14);
-        else transitionRigLive('Idle', 0.2);
-
-        if (activeRig.actions.Run) {
-          activeRig.actions.Run.timeScale = Math.max(0.7, Math.min(1.5, speed / 7.5));
-        }
-        activeRig.mixer.update(dt);
+    updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0 }) {
+      if (activeRig && activeRigCtrl) {
+        activeRigCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading });
         if (alive) {
           const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
           if (activeRig.bones.spine) {
@@ -3799,15 +3751,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
         return;
       }
 
-      if (!alive) transitionTo('Death', 0.12);
-      else if (!grounded) transitionTo('Jump', 0.12);
-      else if (stance === 'prone') transitionTo('Prone', 0.18);
-      else if (crouching || stance === 'crouch') transitionTo('Crouch', 0.14);
-      else if (speed > 1.2) transitionTo('Run', 0.14);
-      else transitionTo('Idle', 0.2);
-
-      actions.Run.timeScale = Math.max(0.7, Math.min(1.5, speed / 7.5));
-      mixer.update(dt);
+      procAnimCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading });
       torso.rotation.z = -lean * 0.22;
       head.rotation.x = Math.max(-0.55, Math.min(0.55, pitch || 0));
       if (alive && grounded && stance !== 'prone' && activeArenaTier !== 'ultra_low' && activeArenaTier !== 'low') {
@@ -3819,10 +3763,8 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       }
     },
     triggerFire() {
-      if (!activeRig) return;
-      const fireAct = activeRig.actions.FireUpper || activeRig.actions.Fire;
-      if (!fireAct) return;
-      fireAct.reset().setEffectiveWeight(1).play();
+      if (!activeRigCtrl) return;
+      activeRigCtrl.triggerFire();
     },
     faceCamera(camera) {
       hpBg.quaternion.copy(camera.quaternion);
@@ -3831,8 +3773,8 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     dispose() {
       if (avatarDisposed) return false;
       avatarDisposed = true;
-      mixer.stopAllAction();
-      mixer.uncacheRoot(pelvis);
+      procAnimCtrl.dispose();
+      activeRigCtrl?.dispose();
       disposeAvatarOwnedResources({
         nameplate,
         hpFill,
@@ -3849,14 +3791,18 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     const rigged = cloneNormalizedSoldier(gltf, 1.85);
     rigged.clonedSkinMaterials = applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
     attachSpecOpsGear(rigged, characterId);
+    procAnimCtrl.dispose();
     root.remove(pelvis);
     pelvis.traverse((o) => {
       if (o.isMesh && o.geometry) o.geometry.dispose();
     });
     root.add(rigged.root);
     activeRig = rigged;
-    rigCurrentAction = rigged.actions.Idle || Object.values(rigged.actions)[0] || null;
-    rigCurrentAction?.play();
+    activeRigCtrl = createCharacterAnimController({
+      actions: rigged.actions,
+      mixer: rigged.mixer,
+      root: rigged.root,
+    });
     avatarObj.mixer = rigged.mixer;
   });
 
