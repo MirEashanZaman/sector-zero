@@ -6,6 +6,7 @@ import {
   isWeaponCamoExcludedMaterial,
 } from './asset-pipeline.js';
 import { OPERATOR_SKINS, WEAPON_CAMOS } from '/shared/cosmetics.js';
+import { createViewmodelAnimController } from './animation-controller.js';
 
 export const WEAPON_VIEW_PROFILES = {
   pulse: {
@@ -535,14 +536,10 @@ export function createViewmodelRig(camera) {
   let smokeTimer = 0;
   let bobPhase = 0;
   let breathPhase = 0;
-  let adsBlend = 0;
-  let slideBlend = 0;
-  let sprintBlend = 0;
   let swayX = 0;
   let swayY = 0;
   let dipY = 0;
-  let inspectTimer = 0;
-  let swapTimer = 0;
+  const animCtrl = createViewmodelAnimController();
   let disposed = false;
   const clonedGltfMaterials = new Set();
 
@@ -572,8 +569,7 @@ export function createViewmodelRig(camera) {
       }
       kickPitch = -0.34;
       kickRoll = 0;
-      swapTimer = 0.28;
-      inspectTimer = 0;
+      animCtrl.triggerSwitch(0.28);
       const prof = WEAPON_VIEW_PROFILES[id] || WEAPON_VIEW_PROFILES.pulse;
       leftGlove.position.set(...prof.leftHand.pos);
       leftGlove.rotation.set(...prof.leftHand.rot);
@@ -618,7 +614,7 @@ export function createViewmodelRig(camera) {
       }
     },
     triggerInspect() {
-      inspectTimer = 1.55;
+      return animCtrl.triggerInspect(1.55);
     },
     setVisible(vis) {
       pivot.visible = vis;
@@ -636,7 +632,7 @@ export function createViewmodelRig(camera) {
       kickPitch = prof.kick.pitch;
       recoilAlt = -recoilAlt;
       kickRoll = prof.kick.roll * recoilAlt;
-      sprintBlend = 0;
+      animCtrl.triggerFire();
       boltKick = 0.055;
       if (activeWeapon === 'plasma') {
         plDrum.rotation.y += Math.PI / 3;
@@ -653,9 +649,19 @@ export function createViewmodelRig(camera) {
     getActiveProfile() {
       return WEAPON_VIEW_PROFILES[activeWeapon] || WEAPON_VIEW_PROFILES.pulse;
     },
+    getAnimationState() {
+      return animCtrl.getState();
+    },
     dispose() {
       if (disposed) return false;
       disposed = true;
+      for (const loaded of weaponMixers.values()) {
+        if (loaded?.mixer) {
+          loaded.mixer.stopAllAction?.();
+          if (loaded.root) loaded.mixer.uncacheRoot?.(loaded.root);
+        }
+      }
+      weaponMixers.clear();
       camera.remove(pivot);
       camera.remove(vmRimLight);
       pivot.traverse((o) => {
@@ -698,21 +704,13 @@ export function createViewmodelRig(camera) {
       pBolt.position.z = -0.04 + boltKick;
       piSlide.position.z = -0.14 + boltKick * 0.75;
       dipY += (0 - dipY) * (1 - Math.exp(-11 * dt));
-      if (swapTimer > 0) swapTimer = Math.max(0, swapTimer - dt);
-      if (inspectTimer > 0) {
-        if (isAds || isReloading || moveSpeed > 6.5) inspectTimer = 0;
-        else inspectTimer = Math.max(0, inspectTimer - dt);
-      }
 
       const swayDecay = 1 - Math.exp(-11 * dt);
       swayX += (0 - swayX) * swayDecay;
       swayY += (0 - swayY) * swayDecay;
 
-      const targetAds = isAds && !isReloading && !isSliding ? 1 : 0;
-      adsBlend += (targetAds - adsBlend) * (1 - Math.exp(-15 * dt));
-      slideBlend += ((isSliding ? 1 : 0) - slideBlend) * (1 - Math.exp(-12 * dt));
-      const targetSprint = isSprinting && !isAds && !isReloading && !isSliding && swapTimer <= 0 ? 1 : 0;
-      sprintBlend += (targetSprint - sprintBlend) * (1 - Math.exp(-10 * dt));
+      const vm = animCtrl.update(dt, { isReloading, isAds, isSliding, isSprinting, moveSpeed });
+      const { adsBlend, slideBlend, sprintBlend } = vm;
 
       breathPhase += dt * (isAds ? 1.55 : 1.85);
       const breathMult = isAds ? (holdingBreath ? 0.18 : 1.35) : 1.0;
@@ -726,8 +724,8 @@ export function createViewmodelRig(camera) {
       const bobX = Math.cos(bobPhase) * 0.01 * bobAmp;
       const bobY = Math.abs(Math.sin(bobPhase)) * 0.013 * bobAmp;
 
-      const swapDip = Math.sin((swapTimer / 0.28) * Math.PI) * -0.11;
-      const inspNorm = inspectTimer > 0 ? Math.sin((1 - inspectTimer / 1.55) * Math.PI) : 0;
+      const swapDip = Math.sin(vm.swapProgress * Math.PI) * -0.11;
+      const inspNorm = vm.inspectTimer > 0 ? Math.sin(vm.inspectProgress * Math.PI) : 0;
       const inspYaw = inspNorm * 0.65;
       const inspRoll = inspNorm * 0.48;
       const inspPitch = inspNorm * 0.16;
@@ -861,7 +859,7 @@ export function createViewmodelRig(camera) {
       );
 
       const activeRig = weaponMixers.get(activeWeapon);
-      if (activeRig) {
+      if (activeRig?.mixer) {
         activeRig.mixer.update(dt);
       }
 
