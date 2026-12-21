@@ -86,6 +86,8 @@ console.log('\n=== 2. Arena Build-Owned Texture & Proxy Geometry Tracking ===');
     'const factoryBodyMat = owned.ownMaterial(',
     'const campusWalkMat = owned.ownMaterial(',
     'const campusHallMat = owned.ownMaterial(',
+    'const khRubberMat = owned.ownMaterial(',
+    'const khBaseSkyMat = owned.ownMaterial(',
   ];
   for (const pat of requiredTrackedPatterns) {
     assert.ok(arenaSrc.includes(pat), `Missing build-owned tracking in arena-view.js: ${pat}`);
@@ -95,6 +97,7 @@ console.log('\n=== 2. Arena Build-Owned Texture & Proxy Geometry Tracking ===');
   assert.ok(!arenaSrc.includes('owned.ownMaterial(getDistrictSignMaterial'), 'Cached districtSignMaterials must not be build-owned');
   assert.ok(!arenaSrc.includes('owned.ownMaterial(getOutpostSignMaterial'), 'Cached outpostSignMaterials must not be build-owned');
   assert.ok(!arenaSrc.includes('owned.ownMaterial(getAiubSignMaterial'), 'Cached aiubSignMaterials must not be build-owned');
+  assert.ok(!arenaSrc.includes('owned.ownMaterial(getKillhouseSignMaterial'), 'Cached killhouseSignMaterials must not be build-owned');
 
   // Verify pbr-materials.js envControl.dispose() disposes owned currentBgTex while preserving cached sky textures
   const pbrSrc = readSrc('public/js/pbr-materials.js');
