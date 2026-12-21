@@ -225,6 +225,7 @@ export class HUDController {
       this._last.maxHp = maxHp;
       this.el.hpVal.textContent = String(Math.max(0, Math.round(hp)));
       this.el.hpBar.style.width = `${Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100))}%`;
+      this.el.hpBar.classList.toggle('critical', hp > 0 && hp <= Math.round(maxHp * 0.3));
       if (this.el.lowHpVignette) {
         const low = hp > 0 && hp <= 35 ? ((35 - hp) / 35) * 0.85 : 0;
         this.el.lowHpVignette.style.opacity = low.toFixed(2);
@@ -256,9 +257,15 @@ export class HUDController {
   }
 
   setReload(active, progress = 0) {
-    this.el.reloadWrap.classList.toggle('hidden', !active);
-    if (active) {
-      this.el.reloadBar.style.width = `${Math.round(progress * 100)}%`;
+    const isActive = Boolean(active);
+    const pct = isActive ? Math.round(Math.max(0, Math.min(1, progress)) * 100) : 0;
+    if (isActive !== this._last.reloadActive) {
+      this._last.reloadActive = isActive;
+      this.el.reloadWrap.classList.toggle('hidden', !isActive);
+    }
+    if (isActive && pct !== this._last.reloadPct) {
+      this._last.reloadPct = pct;
+      this.el.reloadBar.style.width = `${pct}%`;
     }
   }
 
@@ -285,6 +292,9 @@ export class HUDController {
   }
 
   flashHitmarker(headshot, killed) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!killed && !headshot && this._lastHitFlashAt && now - this._lastHitFlashAt < 35) return;
+    this._lastHitFlashAt = now;
     const hm = this.el.hitmarker;
     hm.classList.remove('show', 'crit', 'kill');
     void hm.offsetWidth;
