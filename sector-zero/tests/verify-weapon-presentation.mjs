@@ -94,11 +94,15 @@ console.log('\n=== 5. Avatar & Projectile GPU Resource Ownership ===');
   assert.ok(avSrc.includes('function disposeAvatarOwnedResources('), 'arena-view.js must define disposeAvatarOwnedResources');
   assert.ok(avSrc.includes('if (avatarDisposed) return false;'), 'async avatar dispose() must guard against double-disposal');
   assert.ok(avSrc.includes('if (avatarDisposed || !gltf) return;'), 'async loadSoldierGltf must abort if avatar was already disposed');
+  assert.ok(avSrc.includes('o.skeleton.dispose();'), 'avatar disposal must dispose SkinnedMesh boneTexture skeletons');
+  assert.ok(avSrc.includes('rigged.ownedGearGroups = ownedGearGroups;'), 'attachSpecOpsGear must track owned gear groups for disposal');
+  assert.ok(avSrc.includes('rigged.clonedSkinMaterials = applySkinToRiggedRoot('), 'createAvatarMesh must track cloned skin materials for disposal');
   const mainSrc = readSrc('public/js/main.js');
   assert.ok(mainSrc.includes('selfAvatar.dispose?.();'), 'main.js rebuildSelfAvatar must dispose previous selfAvatar');
   assert.ok(mainSrc.includes('entry.avatar.dispose?.();'), 'main.js must dispose removed/replaced remote avatars');
+  assert.ok(mainSrc.includes('remoteAvatars.clear();'), 'main.js returnToLobby must dispose and clear remote avatars');
   assert.ok(mainSrc.includes('SHARED_PROJ_GEOM'), 'main.js must reuse SHARED_PROJ_GEOM for projectiles');
-  console.log('  PASS: Avatar disposal, async-load abort guard, and shared projectile geometry verified');
+  console.log('  PASS: Avatar skeleton/gear/skin disposal, lobby cleanup, async-load abort guard, and shared projectile geometry verified');
 }
 
 console.log('\nALL WEAPON PRESENTATION & AUDIO OVERHAUL CHECKS PASSED!');
