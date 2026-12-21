@@ -27,6 +27,7 @@ import {
 import { CHARACTER_ORDER, getCharacter } from '/shared/characters.js';
 import { OPERATOR_SKINS, OPERATOR_SKIN_ORDER, WEAPON_CAMOS, WEAPON_CAMO_ORDER } from '/shared/cosmetics.js';
 import { buildArenaScene, createAvatarMesh } from './arena-view.js';
+import { getAnimationTelemetry } from './animation-controller.js';
 import { ASSET_VERSION } from './asset-pipeline.js';
 import { createViewmodelRig } from './viewmodel.js';
 import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
@@ -432,10 +433,13 @@ window.__szQuality = () => {
   } catch {}
   const effectiveTier = resolveEffectiveQuality(settings.quality, detectedTier);
   const propStats = arenaView.getLoadedPropStats ? arenaView.getLoadedPropStats() : { tier: activeArenaTier, propInstances: 0, loadedPropNames: [] };
+  const animTelemetry = getAnimationTelemetry();
   return {
     displayHz,
     autoLevel,
     dynScale,
+    activeMixers: animTelemetry.activeMixers,
+    activeAnimActions: animTelemetry.activeActions,
     fps: Math.round(lastFps),
     quality: settings.quality,
     detectedTier,
@@ -2762,6 +2766,7 @@ renderer.setAnimationLoop(() => {
         lean: player.lean,
         alive: player.alive,
         grounded: player.grounded,
+        reloading: player.reloading,
         pitch: player.pitch,
         weaponId: player.weaponId,
         x: player.x,
