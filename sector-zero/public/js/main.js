@@ -284,6 +284,7 @@ function rebuildArenaForCurrentMap(tierOverride = null) {
   const eff = tierOverride || resolveEffectiveQuality(settings.quality, detectedTier);
   arenaView.dispose?.();
   vfx.clearTransient?.();
+  sound.stopTransient?.();
   activeArenaTier = eff;
   arenaView = buildArenaScene(scene, renderer, eff);
   arenaView.syncBrokenDestructibles?.(Array.from(brokenDestructibles));
@@ -434,12 +435,16 @@ window.__szQuality = () => {
   const effectiveTier = resolveEffectiveQuality(settings.quality, detectedTier);
   const propStats = arenaView.getLoadedPropStats ? arenaView.getLoadedPropStats() : { tier: activeArenaTier, propInstances: 0, loadedPropNames: [] };
   const animTelemetry = getAnimationTelemetry();
+  const audioTelemetry = sound.getAudioTelemetry ? sound.getAudioTelemetry() : { activeVoices: 0, throttledEvents: 0 };
+  const particleStats = vfx.getParticleStats ? vfx.getParticleStats() : { activeParticles: 0 };
   return {
     displayHz,
     autoLevel,
     dynScale,
     activeMixers: animTelemetry.activeMixers,
     activeAnimActions: animTelemetry.activeActions,
+    activeAudioVoices: audioTelemetry.activeVoices,
+    activeParticles: particleStats.activeParticles,
     fps: Math.round(lastFps),
     quality: settings.quality,
     detectedTier,
@@ -1368,7 +1373,10 @@ function connectWS() {
         }
         if (!msg.isProjectile) {
           vfx.spawnTracer(msg.origin, msg.end, w.color, msg.weapon === 'rail');
-          vfx.spawnSurfaceImpact(msg.end, msg.hitNormal, msg.hitSurface || 'concrete', msg.hitPlayer);
+          vfx.spawnSurfaceImpact(msg.end, msg.hitNormal, msg.hitSurface || 'concrete', msg.hitPlayer, msg.weapon);
+          if (!msg.hitPlayer && msg.end) {
+            sound.playSurfaceImpact(msg.hitSurface || 'concrete', msg.end, occluded);
+          }
           if (msg.hitPlayer && msg.end && msg.origin) {
             const hdx = msg.end[0] - msg.origin[0];
             const hdz = msg.end[2] - msg.origin[2];
@@ -1505,6 +1513,7 @@ function connectWS() {
       hud.addKillFeed(msg.killerName, msg.victimName, msg.weapon, msg.headshot);
       vfx.spawnImpactSparks(msg.position, 0xff2a85, 24);
       if (msg.victimId === player.id) {
+        sound.playDeath();
         player.alive = false;
         player.hp = 0;
         player.shield = 0;
@@ -1644,6 +1653,7 @@ function connectWS() {
       spectateCamReady = false;
       hud.setReload(false);
       hud.setRespawning(false);
+      sound.playRespawn();
     } else if (msg.type === 'match_end') {
       killCamState.active = false;
       spectateTargetId = null;
@@ -2106,6 +2116,8 @@ function returnToLobby() {
     entry.avatar.dispose?.();
   }
   remoteAvatars.clear();
+  vfx.clearTransient?.();
+  sound.stopTransient?.();
   wsSend({ type: 'set_paused', paused: true });
   document.exitPointerLock?.();
   document.body.classList.remove('match-playing');
@@ -2505,7 +2517,7 @@ renderer.setAnimationLoop(() => {
       player.landDip = -impact * 0.22;
       viewmodel.triggerLandingDip(-preLandingVy);
       shake.add(impact * 0.16);
-      sound.playFootstep(getSurfaceMaterialAt(player.x, player.y, player.z), false);
+      sound.playLand(-preLandingVy, getSurfaceMaterialAt(player.x, player.y, player.z));
     }
 
     const horizSpeed = Math.hypot(player.vx, player.vz);
