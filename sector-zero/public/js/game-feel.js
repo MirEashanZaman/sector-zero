@@ -172,6 +172,81 @@ export class ArenaVFX {
       this.scene.remove(sm.sprite);
       sm.sprite.material.dispose();
     }
+    while (this.damageNumbers.length > 0) {
+      const dn = this.damageNumbers.pop();
+      this.scene.remove(dn.sprite);
+      dn.sprite.material.dispose();
+      dn.tex.dispose();
+    }
+    while (this.debris.length > 0) {
+      const db = this.debris.pop();
+      this.scene.remove(db.mesh);
+    }
+    while (this.tracers.length > 0) {
+      const tr = this.tracers.pop();
+      tr.mesh.visible = false;
+      this._tracerPool.push(tr.mesh);
+    }
+    while (this.particles.length > 0) {
+      const p = this.particles.pop();
+      p.mesh.visible = false;
+      this._sparkPool.push(p.mesh);
+    }
+    while (this.shockwaves.length > 0) {
+      const sw = this.shockwaves.pop();
+      sw.mesh.visible = false;
+      this._shockwavePool.push(sw.mesh);
+    }
+    for (const l of this.lights) {
+      l.light.intensity = 0;
+    }
+    this.lights.length = 0;
+  }
+
+  getParticleStats() {
+    return {
+      activeParticles:
+        this.tracers.length +
+        this.particles.length +
+        this.smokePuffs.length +
+        this.decals.length +
+        this.debris.length +
+        this.damageNumbers.length +
+        this.shockwaves.length,
+      tracers: this.tracers.length,
+      sparks: this.particles.length,
+      smokePuffs: this.smokePuffs.length,
+      decals: this.decals.length,
+      debris: this.debris.length,
+      damageNumbers: this.damageNumbers.length,
+      shockwaves: this.shockwaves.length,
+    };
+  }
+
+  dispose() {
+    this.clearTransient();
+    for (const m of this._tracerPool) {
+      this.scene.remove(m);
+      m.material?.dispose?.();
+    }
+    this._tracerPool.length = 0;
+    for (const m of this._sparkPool) {
+      this.scene.remove(m);
+      m.material?.dispose?.();
+    }
+    this._sparkPool.length = 0;
+    for (const m of this._shockwavePool) {
+      this.scene.remove(m);
+      m.material?.dispose?.();
+    }
+    this._shockwavePool.length = 0;
+    this._tracerGeom?.dispose?.();
+    this._sparkGeom?.dispose?.();
+    this._shockwaveGeom?.dispose?.();
+    this._decalGeom?.dispose?.();
+    this._casingGeom?.dispose?.();
+    this._casingMat?.dispose?.();
+    this._smokeTex?.dispose?.();
   }
 
   _trimSmokePuffs() {
@@ -245,10 +320,22 @@ export class ArenaVFX {
     this.tracers.push({ mesh, ttl, maxTtl: ttl });
   }
 
-  spawnSurfaceImpact(posArr, normalArr, surface = 'concrete', hitPlayer = false) {
+  spawnSurfaceImpact(posArr, normalArr, surface = 'concrete', hitPlayer = false, weaponId = 'pulse') {
     if (hitPlayer) {
-      this.spawnImpactSparks(posArr, 0x7a1218, 9, normalArr);
+      const hitColor = weaponId === 'rail' ? 0x9ee8ff : weaponId === 'plasma' ? 0xff9a3c : 0x7a1218;
+      this.spawnImpactSparks(posArr, hitColor, 9, normalArr);
       this.spawnSmokePuff(posArr, 2, 0.36, 0x5c0e14);
+      return;
+    }
+    if (weaponId === 'rail') {
+      this.spawnImpactSparks(posArr, 0x9ee8ff, 11, normalArr);
+      this.spawnImpactDecal(posArr, normalArr, 0x7cd8ff);
+      return;
+    }
+    if (weaponId === 'plasma') {
+      this.spawnImpactSparks(posArr, 0xff9a3c, 10, normalArr);
+      this.spawnSmokePuff(posArr, 2, 0.48, 0x6a5a4e);
+      this.spawnImpactDecal(posArr, normalArr, 0xff8c2e);
       return;
     }
     if (surface === 'metal') {
