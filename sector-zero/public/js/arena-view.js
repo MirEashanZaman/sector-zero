@@ -3096,9 +3096,44 @@ function attachSpecOpsGear(rigged, characterId) {
     stock.position.set(0, -0.01, -0.24);
     const holo = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.048, 0.08), darkGearMat);
     holo.position.set(0, 0.068, 0.04);
-    rifle.add(rec, hguard, barrel, mag, stock, holo);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.24, 8), darkGearMat);
+    scope.rotation.x = Math.PI / 2;
+    scope.position.set(0, 0.075, 0.06);
+    scope.visible = false;
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.14, 10), darkGearMat);
+    drum.rotation.x = Math.PI / 2;
+    drum.position.set(0, -0.02, 0.12);
+    drum.visible = false;
+    rifle.add(rec, hguard, barrel, mag, stock, holo, scope, drum);
     rightHandBone.add(rifle);
     ownedGearGroups.push(rifle);
+
+    let activeHeldWeapon = '';
+    rigged.setHeldWeapon = (weaponId = 'pulse') => {
+      if (weaponId === activeHeldWeapon) return;
+      activeHeldWeapon = weaponId;
+      const isPistol = weaponId === 'pistol';
+      const isSmg = weaponId === 'smg';
+      const isShotgun = weaponId === 'shotgun';
+      const isLmg = weaponId === 'lmg';
+      const isRail = weaponId === 'rail';
+      const isPlasma = weaponId === 'plasma';
+
+      rec.scale.set(isLmg ? 1.35 : isPistol ? 0.65 : 1.0, isLmg ? 1.25 : isPistol ? 0.65 : 1.0, isPistol ? 0.45 : isSmg ? 0.72 : 1.0);
+      hguard.visible = !isPistol && !isPlasma;
+      hguard.scale.set(isLmg ? 1.25 : 1.0, 1.0, isSmg ? 0.55 : isShotgun || isRail ? 1.2 : 1.0);
+      barrel.scale.set(isShotgun || isPlasma ? 1.6 : 1.0, isPistol ? 0.38 : isSmg ? 0.6 : isRail ? 1.55 : isLmg ? 1.25 : 1.0, isShotgun || isPlasma ? 1.6 : 1.0);
+      barrel.position.z = isPistol ? 0.14 : isSmg ? 0.34 : isRail ? 0.62 : 0.52;
+      mag.visible = !isShotgun && !isPlasma;
+      mag.scale.set(isLmg ? 2.6 : 1.0, isPistol ? 0.65 : isLmg ? 0.95 : 1.0, isLmg ? 1.8 : 1.0);
+      mag.position.set(0, isPistol ? -0.07 : -0.1, isPistol ? -0.02 : 0.08);
+      stock.visible = !isPistol;
+      stock.scale.set(1.0, 1.0, isSmg ? 0.55 : 1.0);
+      holo.visible = !isPistol && !isRail && !isPlasma && !isShotgun;
+      scope.visible = isRail || isLmg;
+      drum.visible = isPlasma;
+    };
+    rigged.setHeldWeapon('pulse');
   }
   rigged.ownedGearGroups = ownedGearGroups;
   rigged.ownedGearMaterials = ownedGearMaterials;
@@ -3346,6 +3381,8 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     let hitFlinchX = 0;
     let hitFlinchZ = 0;
     let fireKick = 0;
+    let reloadPoseBlend = 0;
+    let adsPoseBlend = 0;
     let breathPhase = Math.random() * Math.PI * 2;
     let wasGrounded = true;
     let landCompress = 0;
@@ -3370,11 +3407,12 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
         hpFill.position.x = -(1 - ratio) * 0.33;
         hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
       },
-      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, camDist = 0 }) {
+      updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, isAds = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, camDist = 0 }) {
         const isDistant = camDist > 48;
         if (nameplate) nameplate.visible = camDist < 68;
         if (hpBg) hpBg.visible = camDist < 68;
         if (hpFill) hpFill.visible = camDist < 68;
+        rigged.setHeldWeapon?.(weaponId);
 
         if (!alive) {
           if (ragdollT === 0) ragdollRoll = (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.2);
@@ -3414,15 +3452,26 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
           hitFlinchX *= flinchDecay;
           hitFlinchZ *= flinchDecay;
           fireKick *= Math.exp(-16 * dt);
+          const poseLerp = 1 - Math.exp(-12 * dt);
+          reloadPoseBlend += ((reloading ? 1 : 0) - reloadPoseBlend) * poseLerp;
+          adsPoseBlend += ((isAds && !reloading ? 1 : 0) - adsPoseBlend) * poseLerp;
           const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
           const sprintLean = grounded && speed > 8.0 && !crouching ? 0.14 : 0;
-          const breathPitch = speed < 1.2 ? Math.sin(breathPhase) * 0.018 : 0;
+          const breathPitch = speed < 1.2 ? Math.sin(breathPhase) * 0.018 * (1 - adsPoseBlend * 0.65) : 0;
           if (rigged.bones.spine) {
-            rigged.bones.spine.rotation.x += clampedPitch * 0.45 + hitFlinchX + sprintLean + breathPitch + landCompress * 0.85 - fireKick * 0.65;
-            rigged.bones.spine.rotation.z += -lean * 0.25 + hitFlinchZ + turnBank;
+            rigged.bones.spine.rotation.x += clampedPitch * 0.45 + hitFlinchX + sprintLean + breathPitch + landCompress * 0.85 - fireKick * 0.65 + adsPoseBlend * 0.06;
+            rigged.bones.spine.rotation.z += -lean * 0.25 + hitFlinchZ + turnBank - reloadPoseBlend * 0.08;
           }
-          if (rigged.bones.upperArmR && fireKick > 0.002) {
-            rigged.bones.upperArmR.rotation.x -= fireKick * 1.1;
+          if (rigged.bones.upperArmR && (fireKick > 0.002 || reloadPoseBlend > 0.01 || adsPoseBlend > 0.01)) {
+            rigged.bones.upperArmR.rotation.x += -fireKick * 1.1 - adsPoseBlend * 0.12 - reloadPoseBlend * 0.22;
+            rigged.bones.upperArmR.rotation.z += reloadPoseBlend * 0.18;
+          }
+          if (rigged.bones.upperArmL && reloadPoseBlend > 0.01) {
+            rigged.bones.upperArmL.rotation.x -= reloadPoseBlend * 0.35;
+            rigged.bones.upperArmL.rotation.y += reloadPoseBlend * 0.24;
+          }
+          if (rigged.bones.lowerArmL && reloadPoseBlend > 0.01) {
+            rigged.bones.lowerArmL.rotation.x -= reloadPoseBlend * 0.42;
           }
           if (rigged.bones.head) {
             rigged.bones.head.rotation.x += clampedPitch * 0.55 + hitFlinchX * 0.6 - fireKick * 0.35;
@@ -3430,6 +3479,9 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
           if (!isDistant) {
             applyRigFootAndHandIK(rigged.bones, { x, y, z, yaw, grounded, stance, weaponId, crouching });
           }
+        } else {
+          reloadPoseBlend = 0;
+          adsPoseBlend = 0;
         }
       },
       triggerHitReact(dirX = 0, dirZ = -1) {
