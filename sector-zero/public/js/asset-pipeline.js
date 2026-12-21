@@ -424,6 +424,30 @@ export async function loadSoldierGltf(characterId, renderer = null) {
   return male;
 }
 
+/**
+ * Optional rigged first-person tactical arms loader (`/assets/models/fp_arms.glb`).
+ * Returns null cleanly when no dedicated fp_arms.glb asset is bundled (allowing
+ * viewmodel.js to retain its calibrated procedural tactical arms without errors).
+ */
+export async function loadOptionalFpArmsGltf(renderer = null) {
+  if (assetQualityTier === 'ultra_low') return null;
+  const gltf = await loadOptionalGltf('/assets/models/fp_arms.glb', renderer);
+  if (!gltf || !gltf.scene) return null;
+  const root = skeletonUtilsMod ? skeletonUtilsMod.clone(gltf.scene) : gltf.scene.clone(true);
+  root.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = false;
+      o.receiveShadow = true;
+    }
+  });
+  const bones = findRigBones(root);
+  const capabilities = detectOperatorCapabilities(gltf);
+  const hasAnims = Array.isArray(gltf.animations) && gltf.animations.length > 0;
+  const mixer = hasAnims ? new THREE.AnimationMixer(root) : null;
+  const clips = hasAnims ? mapMocapClips(gltf.animations) : {};
+  return { root, bones, capabilities, mixer, clips };
+}
+
 export async function loadOptionalWeaponGltf(weaponId, renderer = null) {
   if (assetQualityTier === 'ultra_low') return null;
   const gltf = await loadOptionalGltf(`/assets/models/weapons/${weaponId}.glb`, renderer);
