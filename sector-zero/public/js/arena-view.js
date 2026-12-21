@@ -3258,6 +3258,25 @@ function makeUltraLowAvatar(root, name, characterId, skinId, mat, bodyScaleW) {
   return { pelvis, torso, head, legL, legR, armL, armR };
 }
 
+function disposeAvatarOwnedResources({ nameplate, hpFill, rigged, proceduralPelvis }) {
+  if (nameplate?.material) {
+    nameplate.material.map?.dispose?.();
+    nameplate.material.dispose?.();
+  }
+  if (hpFill?.material) {
+    hpFill.material.dispose?.();
+  }
+  if (proceduralPelvis) {
+    proceduralPelvis.traverse((o) => {
+      if (o.isMesh && o.geometry) o.geometry.dispose();
+    });
+  }
+  if (rigged?.mixer) {
+    rigged.mixer.stopAllAction();
+    if (rigged.root) rigged.mixer.uncacheRoot(rigged.root);
+  }
+}
+
 export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinId = 'standard') {
   const root = new THREE.Group();
   const contactDisc = new THREE.Mesh(SHARED_CONTACT_DISC_GEOM, getContactShadowMaterial());
@@ -3303,6 +3322,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       currentAction = next;
     }
 
+    let disposed = false;
     return {
       root,
       characterId,
@@ -3413,6 +3433,12 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       faceCamera(camera) {
         hpBg.quaternion.copy(camera.quaternion);
         hpFill.quaternion.copy(camera.quaternion);
+      },
+      dispose() {
+        if (disposed) return false;
+        disposed = true;
+        disposeAvatarOwnedResources({ nameplate, hpFill, rigged, proceduralPelvis: null });
+        return true;
       },
     };
   }
@@ -3768,14 +3794,31 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       hpBg.quaternion.copy(camera.quaternion);
       hpFill.quaternion.copy(camera.quaternion);
     },
+    dispose() {
+      if (avatarDisposed) return false;
+      avatarDisposed = true;
+      mixer.stopAllAction();
+      mixer.uncacheRoot(pelvis);
+      disposeAvatarOwnedResources({
+        nameplate,
+        hpFill,
+        rigged: activeRig,
+        proceduralPelvis: pelvis,
+      });
+      return true;
+    },
   };
+  let avatarDisposed = false;
 
   loadSoldierGltf(characterId).then((gltf) => {
-    if (!gltf) return;
+    if (avatarDisposed || !gltf) return;
     const rigged = cloneNormalizedSoldier(gltf, 1.85);
     applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
     attachSpecOpsGear(rigged, characterId);
     root.remove(pelvis);
+    pelvis.traverse((o) => {
+      if (o.isMesh && o.geometry) o.geometry.dispose();
+    });
     root.add(rigged.root);
     activeRig = rigged;
     rigCurrentAction = rigged.actions.Idle || Object.values(rigged.actions)[0] || null;
