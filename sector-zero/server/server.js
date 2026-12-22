@@ -40,6 +40,21 @@ const profileStore = new ProfileStore({
 });
 let shuttingDown = false;
 
+const betaTelemetryRing = [];
+const betaFeedbackRing = [];
+const betaRateLimits = new Map();
+function checkBetaRateLimit(key, maxHits, windowMs) {
+  const now = Date.now();
+  const prev = betaRateLimits.get(key);
+  if (!prev || now - prev.start >= windowMs) {
+    betaRateLimits.set(key, { start: now, count: 1 });
+    return true;
+  }
+  if (prev.count >= maxHits) return false;
+  prev.count += 1;
+  return true;
+}
+
 function readJsonBody(req) {
   return new Promise((resolve) => {
     let raw = '';
@@ -165,6 +180,70 @@ const server = http.createServer(async (req, res) => {
   }
   if (urlPath === '/api/leaderboard' && req.method === 'GET') {
     sendJson(res, 200, { ok: true, leaderboard: profileStore.getLeaderboard(15) });
+    return;
+  }
+  if (urlPath === '/api/telemetry' && req.method === 'POST') {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+    if (!checkBetaRateLimit('tel:' + ip, 30, 60_000)) {
+      sendJson(res, 429, { ok: false, error: 'Telemetry rate limit exceeded' });
+      return;
+    }
+    const body = await readJsonBody(req);
+    const ALLOWED_EVENTS = new Set(['match_start', 'match_complete', 'match_abandon', 'disconnect', 'reconnect_ok', 'reconnect_fail']);
+    if (!body || !ALLOWED_EVENTS.has(body.eventType)) {
+      sendJson(res, 400, { ok: false, error: 'Invalid telemetry eventType' });
+      return;
+    }
+    const ev = {
+      eventType: body.eventType,
+      mapId: MAP_ORDER.includes(body.mapId) ? body.mapId : 'compound',
+      weaponId: WEAPONS[body.weaponId] ? body.weaponId : 'pulse',
+      durationSec: Math.max(0, Math.min(7200, Math.floor(Number(body.durationSec) || 0))),
+      avgFps: Number.isFinite(Number(body.avgFps)) ? Math.max(0, Math.min(360, Number(body.avgFps))) : null,
+      latencyMs: Number.isFinite(Number(body.latencyMs)) ? Math.max(0, Math.min(10000, Math.round(Number(body.latencyMs)))) : null,
+      respawns: Math.max(0, Math.min(500, Math.floor(Number(body.respawns) || 0))),
+      qualityTier: ['auto', 'ultra_low', 'low', 'medium', 'high', 'ultra', 'cinematic'].includes(body.qualityTier) ? body.qualityTier : 'auto',
+    };
+    betaTelemetryRing.push(ev);
+    if (betaTelemetryRing.length > 200) betaTelemetryRing.shift();
+    if (profileStore.pgStore) {
+      profileStore.pgStore.insertTelemetry(ev).catch(() => {});
+    }
+    sendJson(res, 202, { ok: true, accepted: true });
+    return;
+  }
+  if (urlPath === '/api/feedback' && req.method === 'POST') {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+    if (!checkBetaRateLimit('fb:' + ip, 5, 300_000)) {
+      sendJson(res, 429, { ok: false, error: 'Feedback rate limit exceeded' });
+      return;
+    }
+    const body = await readJsonBody(req);
+    const overall = Number(body?.overallRating);
+    if (!Number.isInteger(overall) || overall < 1 || overall > 5) {
+      sendJson(res, 400, { ok: false, error: 'overallRating must be integer 1..5' });
+      return;
+    }
+    const optRating = (v) => {
+      if (v === undefined || v === null || v === '') return null;
+      const n = Number(v);
+      return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
+    };
+    const fb = {
+      overallRating: overall,
+      weaponRating: optRating(body?.weaponRating),
+      mapRating: optRating(body?.mapRating),
+      perfRating: optRating(body?.perfRating),
+      netRating: optRating(body?.netRating),
+      mapId: MAP_ORDER.includes(body?.mapId) ? body.mapId : 'compound',
+      comment: String(body?.comment || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 500),
+    };
+    betaFeedbackRing.push(fb);
+    if (betaFeedbackRing.length > 100) betaFeedbackRing.shift();
+    if (profileStore.pgStore) {
+      profileStore.pgStore.insertFeedback(fb).catch(() => {});
+    }
+    sendJson(res, 200, { ok: true, saved: true });
     return;
   }
   if (urlPath === '/api/report' && req.method === 'POST') {
