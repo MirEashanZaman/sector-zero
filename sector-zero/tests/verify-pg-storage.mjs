@@ -46,6 +46,9 @@ function createMockPgPool() {
         indexCreated = true;
         return { rows: [] };
       }
+      if (q.startsWith('CREATE TABLE IF NOT EXISTS beta_telemetry') || q.startsWith('CREATE TABLE IF NOT EXISTS beta_feedback')) {
+        return { rows: [] };
+      }
       if (q.startsWith('SELECT')) {
         return { rows: [...table.values()].map((r) => ({ ...r })) };
       }
