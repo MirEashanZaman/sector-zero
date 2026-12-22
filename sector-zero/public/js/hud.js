@@ -57,6 +57,7 @@ export class HUDController {
       attUnderbarrel: document.getElementById('att-underbarrel'),
       attMag: document.getElementById('att-mag'),
       ping: document.getElementById('ping-badge'),
+      connStatus: document.getElementById('conn-status'),
       camMode: document.getElementById('cam-mode-badge'),
       scoreboard: document.getElementById('scoreboard-overlay'),
       scoreboardBody: document.getElementById('scoreboard-body'),
@@ -363,6 +364,25 @@ export class HUDController {
     if (rounded === this._last.ping) return;
     this._last.ping = rounded;
     this.el.ping.textContent = `${rounded} ms`;
+  }
+
+  setConnectionStatus(state, detail = '') {
+    if (this.el.connStatus) {
+      if (state === 'online') {
+        this.el.connStatus.textContent = detail || 'SERVER ONLINE • READY TO DEPLOY';
+        this.el.connStatus.style.color = '#a8d5a2';
+      } else if (state === 'reconnecting') {
+        this.el.connStatus.textContent = detail || 'CONNECTION LOST — RECONNECTING...';
+        this.el.connStatus.style.color = '#e0b86c';
+      } else {
+        this.el.connStatus.textContent = detail || 'CONNECTING TO SERVER (cold starts may take ~20s)...';
+        this.el.connStatus.style.color = '#c7ccd4';
+      }
+    }
+    if (this.el.ping && state === 'reconnecting') {
+      this._last.ping = -1;
+      this.el.ping.textContent = 'RECONNECTING...';
+    }
   }
 
   setCameraMode(isThirdPerson) {
