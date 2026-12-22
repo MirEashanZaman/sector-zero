@@ -36,6 +36,7 @@ import { sound } from './audio.js';
 import {
   QUALITY_BUDGETS,
   resolveEffectiveQuality,
+  computeIntelligentPixelRatio,
   shouldWarnManualOverride,
   shouldRebuildArenaForTierChange,
 } from '/shared/device-tiers.js';
@@ -264,6 +265,20 @@ Object.assign(window, { renderer, scene, sound });
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  const effective = resolveEffectiveQuality(settings.quality, detectedTier);
+  const resPolicy = computeIntelligentPixelRatio({
+    effectiveTier: effective,
+    detectedTier,
+    devicePixelRatio: window.devicePixelRatio || 1,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  });
+  dynScaleMax = resPolicy.max;
+  dynScaleMin = resPolicy.min;
+  if (autoLevel === 0) {
+    dynScale = resPolicy.target;
+    renderer.setPixelRatio(dynScale);
+  }
   renderer.setSize(window.innerWidth, window.innerHeight);
   resizePostFx();
 });
@@ -311,8 +326,87 @@ const settings = {
   reduceFlashing: false,
   bloomEnabled: false,
   subtitlesEnabled: true,
+  telemetryEnabled: true,
   quality: savedQuality,
 };
+try {
+  const storedTel = localStorage.getItem('sz_telemetry_opt_v1');
+  if (storedTel === '0') settings.telemetryEnabled = false;
+} catch {}
+
+let matchStartAtMs = 0;
+let matchRespawnCount = 0;
+function sendBetaTelemetry(eventType, extra = {}) {
+  if (!settings.telemetryEnabled) return;
+  try {
+    const durationSec = matchStartAtMs > 0 ? Math.max(0, Math.round((Date.now() - matchStartAtMs) / 1000)) : 0;
+    fetch('/api/telemetry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        eventType,
+        mapId: getActiveMapId(),
+        weaponId: player.weaponId || 'pulse',
+        durationSec,
+        avgFps: fpsAccum > 0 && fpsFrames > 0 ? +(fpsFrames / fpsAccum).toFixed(1) : null,
+        latencyMs: Math.round(latencyMs * 2),
+        respawns: matchRespawnCount,
+        qualityTier: settings.quality || 'auto',
+        ...extra,
+      }),
+    }).catch(() => {});
+  } catch {}
+}
+
+const optTelemetryEl = document.getElementById('opt-telemetry');
+if (optTelemetryEl) {
+  optTelemetryEl.checked = settings.telemetryEnabled;
+  optTelemetryEl.addEventListener('change', () => {
+    settings.telemetryEnabled = optTelemetryEl.checked;
+    try { localStorage.setItem('sz_telemetry_opt_v1', settings.telemetryEnabled ? '1' : '0'); } catch {}
+  });
+}
+
+const fbBox = document.getElementById('beta-feedback-box');
+const fbDismissBtn = document.getElementById('btn-fb-dismiss');
+const fbSubmitBtn = document.getElementById('btn-fb-submit');
+const fbStatusEl = document.getElementById('fb-status');
+fbDismissBtn?.addEventListener('click', () => {
+  if (fbBox) fbBox.style.display = 'none';
+});
+fbSubmitBtn?.addEventListener('click', async () => {
+  const overallRating = Number(document.getElementById('fb-overall')?.value || 4);
+  const perfVal = document.getElementById('fb-perf')?.value;
+  const netVal = document.getElementById('fb-net')?.value;
+  const commentEl = document.getElementById('fb-comment');
+  const comment = String(commentEl?.value || '').trim().slice(0, 500);
+  if (fbSubmitBtn) fbSubmitBtn.disabled = true;
+  if (fbStatusEl) fbStatusEl.textContent = 'Sending...';
+  try {
+    const res = await fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        overallRating,
+        perfRating: perfVal ? Number(perfVal) : null,
+        netRating: netVal ? Number(netVal) : null,
+        mapId: getActiveMapId(),
+        comment,
+      }),
+    });
+    if (res.ok) {
+      if (fbStatusEl) fbStatusEl.textContent = 'FEEDBACK SENT — THANK YOU';
+      if (commentEl) commentEl.value = '';
+    } else {
+      if (fbStatusEl) fbStatusEl.textContent = 'Could not submit right now.';
+      if (fbSubmitBtn) fbSubmitBtn.disabled = false;
+    }
+  } catch {
+    if (fbStatusEl) fbStatusEl.textContent = 'Offline — feedback not sent.';
+    if (fbSubmitBtn) fbSubmitBtn.disabled = false;
+  }
+});
 
 function applyQualityPreset(level) {
   settings.quality = level;
@@ -325,9 +419,16 @@ function applyQualityPreset(level) {
   }
   const budget = QUALITY_BUDGETS[effective] || QUALITY_BUDGETS.medium;
   const maxGpuTex = renderer.capabilities.maxTextureSize || 2048;
-  dynScaleMax = Math.min(window.devicePixelRatio, budget.pixelRatioMax);
-  dynScaleMin = budget.pixelRatioMin;
-  dynScale = Math.min(window.devicePixelRatio, budget.pixelRatioDefault);
+  const resPolicy = computeIntelligentPixelRatio({
+    effectiveTier: effective,
+    detectedTier,
+    devicePixelRatio: window.devicePixelRatio || 1,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  });
+  dynScaleMax = resPolicy.max;
+  dynScaleMin = resPolicy.min;
+  dynScale = resPolicy.target;
   renderer.setPixelRatio(dynScale);
   renderer.shadowMap.enabled = budget.shadows;
   if (budget.shadows) arenaView.setShadowMapSize(Math.min(maxGpuTex, budget.shadowMapSize));
@@ -407,12 +508,19 @@ function applyAutoLevel(level) {
 
   vfx.setQualityScale(level >= 3 ? 0.4 : level === 2 ? 0.55 : level === 1 ? 0.75 : budget.vfxScale);
 
+  const resPolicy = computeIntelligentPixelRatio({
+    effectiveTier: effective,
+    detectedTier,
+    devicePixelRatio: window.devicePixelRatio || 1,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  });
   const nextScale =
     level >= 3
       ? Math.max(0.48, Number((dynScaleMin - 0.1).toFixed(2)))
       : level === 2
         ? Math.min(dynScale, Math.max(dynScaleMin, 0.75))
-        : Math.min(window.devicePixelRatio, budget.pixelRatioDefault);
+        : resPolicy.target;
   if (Math.abs(nextScale - dynScale) > 0.01) {
     setDynScale(nextScale);
   }
@@ -446,6 +554,11 @@ window.__szQuality = () => {
     activeAudioVoices: audioTelemetry.activeVoices,
     activeParticles: particleStats.activeParticles,
     wsConnected,
+    detectedTier,
+    pixelRatio: renderer.getPixelRatio(),
+    internalWidth: Math.round(window.innerWidth * renderer.getPixelRatio()),
+    internalHeight: Math.round(window.innerHeight * renderer.getPixelRatio()),
+    telemetryEnabled: Boolean(settings.telemetryEnabled),
     fps: Math.round(lastFps),
     quality: settings.quality,
     detectedTier,
@@ -1339,12 +1452,14 @@ function connectWS() {
     hud.setConnectionStatus('online');
     if (wasReconnect && matchActive) {
       hud.showSubtitle('RECONNECTED TO SERVER', true, 2200);
+      sendBetaTelemetry('reconnect_ok');
     }
   });
 
   sock.addEventListener('close', () => {
     if (sock !== ws) return;
     wsConnected = false;
+    if (matchActive) sendBetaTelemetry('disconnect');
     scheduleWsReconnect();
   });
 
@@ -1384,6 +1499,9 @@ function connectWS() {
       hud.el.pauseBotSlider.value = String(msg.botCount ?? 4);
       hud.el.pauseBotVal.textContent = String(msg.botCount ?? 4);
       if (matchActive && lastJoinPayload) {
+        matchStartAtMs = Date.now();
+        matchRespawnCount = 0;
+        sendBetaTelemetry('match_start', { mapId: lastJoinPayload.mapId || msg.mapId || getActiveMapId(), weaponId: player.loadout.primary });
         wsSend(lastJoinPayload);
       }
       if (msg.mapId) {
@@ -1703,8 +1821,13 @@ function connectWS() {
       spectateCamReady = false;
       hud.setReload(false);
       hud.setRespawning(false);
+      matchRespawnCount += 1;
       sound.playRespawn();
     } else if (msg.type === 'match_end') {
+      sendBetaTelemetry('match_complete');
+      if (fbBox) fbBox.style.display = 'block';
+      if (fbSubmitBtn) fbSubmitBtn.disabled = false;
+      if (fbStatusEl) fbStatusEl.textContent = '';
       killCamState.active = false;
       spectateTargetId = null;
       spectateCamReady = false;
@@ -2001,6 +2124,9 @@ hud.el.btnPlay.addEventListener('click', () => {
     skinId: selectedSkinId,
     camoId: selectedCamoId,
   };
+  matchStartAtMs = Date.now();
+  matchRespawnCount = 0;
+  sendBetaTelemetry('match_start', { mapId, weaponId: player.loadout.primary });
   wsSend(lastJoinPayload);
   syncPlayerProfile(name);
   switchWeapon(player.loadout.primary);
