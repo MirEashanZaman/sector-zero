@@ -25,6 +25,43 @@ const CREATE_INDEX_SQL = `
 CREATE INDEX IF NOT EXISTS idx_profiles_leaderboard
   ON profiles (xp DESC, kills DESC);`;
 
+const CREATE_TELEMETRY_SQL = `
+CREATE TABLE IF NOT EXISTS beta_telemetry (
+  id           BIGSERIAL   PRIMARY KEY,
+  event_type   VARCHAR(32) NOT NULL,
+  map_id       VARCHAR(24) NOT NULL DEFAULT 'compound',
+  weapon_id    VARCHAR(24) NOT NULL DEFAULT 'pulse',
+  duration_sec INTEGER     NOT NULL DEFAULT 0 CHECK (duration_sec >= 0),
+  avg_fps      REAL        NULL,
+  latency_ms   INTEGER     NULL,
+  respawns     INTEGER     NOT NULL DEFAULT 0 CHECK (respawns >= 0),
+  quality_tier VARCHAR(16) NOT NULL DEFAULT 'auto',
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);`;
+
+const CREATE_FEEDBACK_SQL = `
+CREATE TABLE IF NOT EXISTS beta_feedback (
+  id             BIGSERIAL    PRIMARY KEY,
+  overall_rating SMALLINT     NOT NULL CHECK (overall_rating BETWEEN 1 AND 5),
+  weapon_rating  SMALLINT     NULL CHECK (weapon_rating BETWEEN 1 AND 5),
+  map_rating     SMALLINT     NULL CHECK (map_rating BETWEEN 1 AND 5),
+  perf_rating    SMALLINT     NULL CHECK (perf_rating BETWEEN 1 AND 5),
+  net_rating     SMALLINT     NULL CHECK (net_rating BETWEEN 1 AND 5),
+  map_id         VARCHAR(24)  NOT NULL DEFAULT 'compound',
+  comment        VARCHAR(500) NOT NULL DEFAULT '',
+  created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);`;
+
+const INSERT_TELEMETRY_SQL = `
+INSERT INTO beta_telemetry (
+  event_type, map_id, weapon_id, duration_sec, avg_fps, latency_ms, respawns, quality_tier
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`;
+
+const INSERT_FEEDBACK_SQL = `
+INSERT INTO beta_feedback (
+  overall_rating, weapon_rating, map_rating, perf_rating, net_rating, map_id, comment
+) VALUES ($1, $2, $3, $4, $5, $6, $7);`;
+
 const SELECT_ALL_SQL = `
 SELECT
   callsign,
@@ -168,6 +205,8 @@ export class PgStore {
       try {
         await this.pool.query(CREATE_TABLE_SQL);
         await this.pool.query(CREATE_INDEX_SQL);
+        await this.pool.query(CREATE_TELEMETRY_SQL);
+        await this.pool.query(CREATE_FEEDBACK_SQL);
         return true;
       } catch (err) {
         lastErr = err;
@@ -211,6 +250,31 @@ export class PgStore {
       Math.floor(Number(rec.createdAt) || Date.now()),
     ];
     await this.pool.query(UPSERT_SQL, params);
+  }
+
+  async insertTelemetry(ev) {
+    await this.pool.query(INSERT_TELEMETRY_SQL, [
+      String(ev.eventType).slice(0, 32),
+      String(ev.mapId || 'compound').slice(0, 24),
+      String(ev.weaponId || 'pulse').slice(0, 24),
+      Math.max(0, Math.min(7200, Math.floor(Number(ev.durationSec) || 0))),
+      ev.avgFps != null && Number.isFinite(Number(ev.avgFps)) ? Math.max(0, Math.min(360, Number(ev.avgFps))) : null,
+      ev.latencyMs != null && Number.isFinite(Number(ev.latencyMs)) ? Math.max(0, Math.min(10000, Math.round(Number(ev.latencyMs)))) : null,
+      Math.max(0, Math.min(500, Math.floor(Number(ev.respawns) || 0))),
+      String(ev.qualityTier || 'auto').slice(0, 16),
+    ]);
+  }
+
+  async insertFeedback(fb) {
+    await this.pool.query(INSERT_FEEDBACK_SQL, [
+      fb.overallRating,
+      fb.weaponRating ?? null,
+      fb.mapRating ?? null,
+      fb.perfRating ?? null,
+      fb.netRating ?? null,
+      String(fb.mapId || 'compound').slice(0, 24),
+      String(fb.comment || '').slice(0, 500),
+    ]);
   }
 
   async close() {
