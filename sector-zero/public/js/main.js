@@ -445,6 +445,7 @@ window.__szQuality = () => {
     activeAnimActions: animTelemetry.activeActions,
     activeAudioVoices: audioTelemetry.activeVoices,
     activeParticles: particleStats.activeParticles,
+    wsConnected,
     fps: Math.round(lastFps),
     quality: settings.quality,
     detectedTier,
@@ -1286,6 +1287,10 @@ function isOccludedFromCamera(originArr) {
 }
 
 let ws = null;
+let wsConnected = false;
+let wsReconnectAttempt = 0;
+let wsReconnectTimer = null;
+let lastJoinPayload = null;
 let latencyMs = 20;
 
 let moveSeq = 0;
@@ -1302,11 +1307,53 @@ function resolveRegionWsUrl() {
   return `${proto}://${location.host}`;
 }
 
+function scheduleWsReconnect() {
+  if (wsReconnectTimer) return;
+  wsReconnectAttempt += 1;
+  const delayMs = Math.min(8000, 1000 * Math.pow(2, Math.min(3, wsReconnectAttempt - 1)));
+  hud.setConnectionStatus('reconnecting', `CONNECTION LOST — RECONNECTING (ATTEMPT ${wsReconnectAttempt})...`);
+  if (matchActive) {
+    hud.showSubtitle(`RECONNECTING TO SERVER (ATTEMPT ${wsReconnectAttempt})...`, true, delayMs + 500);
+  }
+  wsReconnectTimer = setTimeout(() => {
+    wsReconnectTimer = null;
+    connectWS();
+  }, delayMs);
+}
+
 function connectWS() {
-  ws = new WebSocket(resolveRegionWsUrl());
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
+  hud.setConnectionStatus(wsReconnectAttempt > 0 ? 'reconnecting' : 'connecting');
+  const sock = new WebSocket(resolveRegionWsUrl());
+  ws = sock;
   ws.binaryType = 'arraybuffer';
 
-  ws.addEventListener('message', (ev) => {
+  sock.addEventListener('open', () => {
+    if (sock !== ws) return;
+    const wasReconnect = wsReconnectAttempt > 0;
+    wsConnected = true;
+    wsReconnectAttempt = 0;
+    hud.setConnectionStatus('online');
+    if (wasReconnect && matchActive) {
+      hud.showSubtitle('RECONNECTED TO SERVER', true, 2200);
+    }
+  });
+
+  sock.addEventListener('close', () => {
+    if (sock !== ws) return;
+    wsConnected = false;
+    scheduleWsReconnect();
+  });
+
+  sock.addEventListener('error', () => {
+    if (sock !== ws) return;
+    wsConnected = false;
+  });
+
+  sock.addEventListener('message', (ev) => {
     let msg;
     if (ev.data instanceof ArrayBuffer) {
       msg = decodeReconcilePacket(ev.data);
@@ -1332,10 +1379,13 @@ function connectWS() {
       player.y = msg.spawn.y;
       player.z = msg.spawn.z;
       player.yaw = msg.spawn.yaw;
-      hud.el.botSlider.value = String(msg.botCount ?? 2);
+      hud.el.botSlider.value = String(msg.botCount ?? 4);
       hud.el.botCountVal.textContent = String(msg.botCount ?? 4);
       hud.el.pauseBotSlider.value = String(msg.botCount ?? 4);
       hud.el.pauseBotVal.textContent = String(msg.botCount ?? 4);
+      if (matchActive && lastJoinPayload) {
+        wsSend(lastJoinPayload);
+      }
       if (msg.mapId) {
         if (hud.el.mapSelect) hud.el.mapSelect.value = msg.mapId;
         ensureMapBuilt(msg.mapId);
@@ -1938,7 +1988,7 @@ hud.el.btnPlay.addEventListener('click', () => {
   viewmodel.setWeaponCamo(selectedCamoId);
   supplyReadyState = false;
   hud.setSupplyReady(false);
-  wsSend({
+  lastJoinPayload = {
     type: 'join',
     name,
     botCount,
@@ -1950,7 +2000,8 @@ hud.el.btnPlay.addEventListener('click', () => {
     attachments: player.attachments,
     skinId: selectedSkinId,
     camoId: selectedCamoId,
-  });
+  };
+  wsSend(lastJoinPayload);
   syncPlayerProfile(name);
   switchWeapon(player.loadout.primary);
   hud.updateTacticalStatus('stand', player.equip);
