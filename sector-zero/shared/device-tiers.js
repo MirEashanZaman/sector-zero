@@ -10,6 +10,61 @@ export function resolveEffectiveQuality(requested, detected) {
   return QUALITY_ORDER.includes(requested) ? requested : safeDetected;
 }
 
+const INTEGRATED_PIXEL_BUDGETS = Object.freeze({
+  ultra_low: 520_000,
+  low: 750_000,
+  medium: 950_000,
+  high: 1_150_000,
+  ultra: 1_450_000,
+  cinematic: 1_750_000,
+});
+
+/**
+ * Computes an intelligent renderer pixel ratio that avoids wasteful supersampling
+ * above native display resolution on integrated/mid-range GPUs and applies a smooth
+ * fragment pixel-budget cap at >720p viewports (e.g. 1920x1080 on AMD/Intel iGPUs).
+ */
+export function computeIntelligentPixelRatio({
+  effectiveTier = 'medium',
+  detectedTier = 'medium',
+  devicePixelRatio = 1,
+  viewportWidth = 1280,
+  viewportHeight = 720,
+  maxPixelRatioCap = null,
+} = {}) {
+  const budget = QUALITY_BUDGETS[effectiveTier] || QUALITY_BUDGETS.medium;
+  const dpr = Math.max(0.5, Number(devicePixelRatio) || 1);
+  const isIntegrated = detectedTier === 'ultra_low' || detectedTier === 'low' || detectedTier === 'medium';
+
+  const nativeCap = isIntegrated ? Math.min(dpr, 1.0) : dpr;
+  let target = Math.min(nativeCap, budget.pixelRatioDefault);
+  let maxScale = Math.min(nativeCap, budget.pixelRatioMax);
+  let minScale = Math.min(budget.pixelRatioMin, maxScale);
+
+  const pixels = Math.max(1, (Number(viewportWidth) || 1280) * (Number(viewportHeight) || 720));
+  if (isIntegrated && pixels > 921_600) {
+    const pixelBudget = INTEGRATED_PIXEL_BUDGETS[effectiveTier] || INTEGRATED_PIXEL_BUDGETS.medium;
+    const budgetScale = Math.sqrt(pixelBudget / pixels);
+    const floorScale = effectiveTier === 'high' ? 0.68 : effectiveTier === 'medium' ? 0.62 : 0.5;
+    minScale = Math.min(minScale, floorScale);
+    target = Math.max(floorScale, Math.min(target, Number(budgetScale.toFixed(2))));
+    maxScale = Math.max(target, Math.min(maxScale, Number((budgetScale * 1.1).toFixed(2))));
+  }
+
+  if (typeof maxPixelRatioCap === 'number' && Number.isFinite(maxPixelRatioCap) && maxPixelRatioCap > 0) {
+    const cap = Math.max(0.45, Math.min(2.0, maxPixelRatioCap));
+    target = Math.min(target, cap);
+    maxScale = Math.min(maxScale, cap);
+    minScale = Math.min(minScale, maxScale);
+  }
+
+  return {
+    target: Number(target.toFixed(2)),
+    min: Number(minScale.toFixed(2)),
+    max: Number(maxScale.toFixed(2)),
+  };
+}
+
 export function shouldWarnManualOverride(requested, detected) {
   if (!requested || requested === 'auto') return false;
   const reqIdx = QUALITY_ORDER.indexOf(requested);
@@ -158,7 +213,7 @@ export function classifyHardwareTier({
   if (/rtx|gtx 1[06]|radeon rx|apple m[1-9]|arc a/.test(g) && cores >= 6) {
     return 'high';
   }
-  if (/intel.*(uhd|iris|hd graphics)|radeon\(tm\) graphics|amd radeon graphics|vega/.test(g)) {
+  if (/intel.*(uhd|iris|hd graphics)|radeon\s*\(tm\)\s*graphics|amd radeon graphics|vega/.test(g)) {
     return mem >= 8 ? 'medium' : 'low';
   }
   if (cores <= 4 && mem <= 4) {
