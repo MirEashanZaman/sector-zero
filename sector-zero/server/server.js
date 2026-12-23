@@ -237,10 +237,12 @@ function readJsonBody(req) {
   });
 }
 
+const IS_PROD_HTTPS = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
+  ...(IS_PROD_HTTPS ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
 };
 
 function sendJson(res, status, obj) {
