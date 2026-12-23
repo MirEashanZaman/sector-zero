@@ -676,6 +676,8 @@ function startTutorial() {
   hud.setTutorialPrompt(TUTORIAL_PROMPTS[0]);
 }
 
+const wsAuthTokensByCallsign = new Map();
+
 function syncPlayerProfile(callsign) {
   const clean = (callsign || 'STRIKER').trim() || 'STRIKER';
   fetch('/api/profile/login', {
@@ -686,6 +688,12 @@ function syncPlayerProfile(callsign) {
     .then((r) => (r.ok ? r.json() : null))
     .then((res) => {
       if (res && res.ok && res.profile) {
+        if (typeof res.authToken === 'string' && res.authToken) {
+          wsAuthTokensByCallsign.set(clean.toUpperCase(), res.authToken);
+          if (res.profile.callsign) {
+            wsAuthTokensByCallsign.set(String(res.profile.callsign).toUpperCase(), res.authToken);
+          }
+        }
         currentProfileChallenges = res.profile.challenges || [];
         hud.updateProfileStats(res.profile);
         hud.updateWeaponUnlocks(res.profile.level, WEAPON_UNLOCK_LEVELS);
@@ -1848,7 +1856,11 @@ function connectWS() {
       handleMatchmakingStatus(msg);
     } else if (msg.type === 'join_rejected') {
       matchActive = false;
+      lastJoinPayload = null;
+      document.body.classList.remove('match-playing');
+      document.exitPointerLock?.();
       hud.setScreen('lobby');
+      sound.setMusicMode('lobby');
       setMatchmakingStatusText(`JOIN FAILED: ${msg.reason || 'Room unavailable'}`, true);
     } else if (msg.type === 'map_votes') {
       hud.renderMapVotes(null, msg.tally || {}, myMapVote);
@@ -2298,9 +2310,11 @@ hud.el.btnPlay.addEventListener('click', () => {
   viewmodel.setWeaponCamo(selectedCamoId);
   supplyReadyState = false;
   hud.setSupplyReady(false);
+  const authToken = wsAuthTokensByCallsign.get(name.toUpperCase()) || undefined;
   lastJoinPayload = {
     type: 'join',
     name,
+    ...(authToken ? { authToken } : {}),
     botCount,
     botDifficulty,
     mapId,
