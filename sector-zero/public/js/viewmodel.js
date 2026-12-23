@@ -13,6 +13,7 @@ export const WEAPON_VIEW_PROFILES = {
     rightHand: { pos: [0.012, -0.058, 0.042], rot: [-0.14, 0.06, -0.18] },
     leftHand: { pos: [-0.014, -0.024, -0.23], rot: [0.14, -0.32, 0.42] },
     adsY: -0.102,
+    equipDuration: 0.28,
     kick: { z: 0.048, pitch: 0.065, roll: 0.028, recovery: 18 },
     muzzle: { color: 0xffe6ba, scale: 0.25, light: 7.5 },
   },
@@ -20,6 +21,7 @@ export const WEAPON_VIEW_PROFILES = {
     rightHand: { pos: [0.012, -0.06, 0.048], rot: [-0.16, 0.06, -0.18] },
     leftHand: { pos: [-0.014, -0.026, -0.245], rot: [0.14, -0.32, 0.42] },
     adsY: -0.102,
+    equipDuration: 0.29,
     kick: { z: 0.074, pitch: 0.115, roll: 0.042, recovery: 15 },
     muzzle: { color: 0xffd99e, scale: 0.34, light: 12.0 },
   },
@@ -27,6 +29,7 @@ export const WEAPON_VIEW_PROFILES = {
     rightHand: { pos: [0.022, -0.042, 0.036], rot: [-0.14, 0.08, -0.16] },
     leftHand: { pos: [-0.014, -0.022, -0.16], rot: [0.16, -0.36, 0.45] },
     adsY: -0.114,
+    equipDuration: 0.23,
     kick: { z: 0.034, pitch: 0.046, roll: 0.022, recovery: 22 },
     muzzle: { color: 0xffe8c2, scale: 0.22, light: 7.0 },
   },
@@ -34,6 +37,7 @@ export const WEAPON_VIEW_PROFILES = {
     rightHand: { pos: [0.024, -0.04, 0.056], rot: [-0.2, 0.05, -0.16] },
     leftHand: { pos: [-0.014, -0.026, -0.24], rot: [0.14, -0.3, 0.42] },
     adsY: -0.118,
+    equipDuration: 0.32,
     kick: { z: 0.155, pitch: 0.245, roll: 0.075, recovery: 11 },
     muzzle: { color: 0xffc478, scale: 0.44, light: 14.5 },
   },
@@ -41,6 +45,7 @@ export const WEAPON_VIEW_PROFILES = {
     rightHand: { pos: [0.014, -0.062, 0.052], rot: [-0.16, 0.05, -0.18] },
     leftHand: { pos: [-0.016, -0.028, -0.27], rot: [0.12, -0.28, 0.4] },
     adsY: -0.116,
+    equipDuration: 0.36,
     kick: { z: 0.062, pitch: 0.086, roll: 0.046, recovery: 14 },
     muzzle: { color: 0xffd696, scale: 0.36, light: 12.5 },
   },
@@ -48,6 +53,7 @@ export const WEAPON_VIEW_PROFILES = {
     rightHand: { pos: [0.012, -0.06, 0.05], rot: [-0.16, 0.05, -0.16] },
     leftHand: { pos: [-0.014, -0.024, -0.27], rot: [0.12, -0.28, 0.4] },
     adsY: -0.105,
+    equipDuration: 0.36,
     kick: { z: 0.14, pitch: 0.21, roll: 0.055, recovery: 11.5 },
     muzzle: { color: 0xb8ecff, scale: 0.4, light: 14.0 },
   },
@@ -56,6 +62,7 @@ export const WEAPON_VIEW_PROFILES = {
     rightHand: { pos: [0.028, -0.008, 0.048], rot: [-0.20, 0.06, -0.18] },
     leftHand: { pos: [-0.014, -0.032, -0.245], rot: [0.16, -0.32, 0.44] },
     adsY: -0.12,
+    equipDuration: 0.33,
     kick: { z: 0.125, pitch: 0.175, roll: 0.065, recovery: 12 },
     muzzle: { color: 0xffa852, scale: 0.42, light: 14.0 },
   },
@@ -63,6 +70,7 @@ export const WEAPON_VIEW_PROFILES = {
     rightHand: { pos: [0.006, -0.05, 0.024], rot: [-0.22, 0.08, -0.12] },
     leftHand: { pos: [-0.008, -0.052, -0.01], rot: [0.12, -0.42, 0.38] },
     adsY: -0.116,
+    equipDuration: 0.2,
     kick: { z: 0.05, pitch: 0.098, roll: 0.032, recovery: 21 },
     muzzle: { color: 0xffe8c0, scale: 0.2, light: 8.0 },
   },
@@ -122,16 +130,17 @@ export function createViewmodelRig(camera) {
   const pivot = new THREE.Group();
   camera.add(pivot);
 
-  const vmRimLight = new THREE.PointLight(0xfff2e0, 0.95, 2.8, 1.6);
+  const vmRimLight = new THREE.PointLight(0xfff4e4, 1.05, 3.0, 1.5);
   vmRimLight.position.set(-0.22, 0.28, -0.16);
   camera.add(vmRimLight);
 
   const receiverMat = createGunmetalPBR('#1f2226', 4);
   const barrelMat = createGunmetalPBR('#2c3035', 4);
-  const polymerMat = new THREE.MeshStandardMaterial({ color: 0x26282a, roughness: 0.78, metalness: 0.14 });
-  const tanPolymerMat = new THREE.MeshStandardMaterial({ color: 0x6b604c, roughness: 0.82, metalness: 0.08 });
+  const polymerMat = new THREE.MeshStandardMaterial({ color: 0x26282a, roughness: 0.78, metalness: 0.14, envMapIntensity: 1.15 });
+  const tanPolymerMat = new THREE.MeshStandardMaterial({ color: 0x6b604c, roughness: 0.82, metalness: 0.08, envMapIntensity: 1.1 });
   const sleeveMat = createTacticalFabricPBR('#3c4538', '#2c3329', 4);
-  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x242320, roughness: 0.88, metalness: 0.05 });
+  const sleeveTrimMat = new THREE.MeshStandardMaterial({ color: 0x1d211d, roughness: 0.88, metalness: 0.06, envMapIntensity: 1.1 });
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x232220, roughness: 0.84, metalness: 0.08, envMapIntensity: 1.18 });
   const opticGlassMat = new THREE.MeshPhysicalMaterial({
     color: 0x162426,
     roughness: 0.08,
@@ -148,14 +157,14 @@ export function createViewmodelRig(camera) {
     clearcoat: 1.0,
   });
 
-  const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.42, metalness: 0.58 });
-  const fingerTipMat = new THREE.MeshStandardMaterial({ color: 0x2e2c28, roughness: 0.92, metalness: 0.04 });
+  const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.38, metalness: 0.56, envMapIntensity: 1.28 });
+  const fingerTipMat = new THREE.MeshStandardMaterial({ color: 0x2f2d28, roughness: 0.9, metalness: 0.04, envMapIntensity: 1.08 });
   const watchDialMat = new THREE.MeshStandardMaterial({
-    color: 0x0c1412,
-    emissive: 0x24e070,
-    emissiveIntensity: 0.9,
-    roughness: 0.15,
-    metalness: 0.4,
+    color: 0x091310,
+    emissive: 0x1ec868,
+    emissiveIntensity: 0.42,
+    roughness: 0.16,
+    metalness: 0.35,
   });
 
   function makeTacticalHand(isRight) {
@@ -171,6 +180,10 @@ export function createViewmodelRig(camera) {
     const knuckleGuard = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.014, 0.022), knuckleMat);
     knuckleGuard.position.set(0, 0.02, -0.028);
     h.add(knuckleGuard);
+
+    const dorsalPlate = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.009, 0.042), sleeveTrimMat);
+    dorsalPlate.position.set(0, 0.02, 0.008);
+    h.add(dorsalPlate);
 
     const fingerOffsets = [-0.021, -0.007, 0.007, 0.021];
     const fingerLens = [0.034, 0.038, 0.036, 0.029];
@@ -206,38 +219,55 @@ export function createViewmodelRig(camera) {
     h.add(thumbRoot);
 
     if (!isRight) {
-      const watchBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.009, 12), knuckleMat);
-      watchBezel.position.set(0.006, 0.034, 0.056);
-      const watchFace = new THREE.Mesh(new THREE.CircleGeometry(0.013, 12), watchDialMat);
+      const watchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0365, 0.0375, 0.016, 12), sleeveTrimMat);
+      watchStrap.rotation.x = Math.PI / 2;
+      watchStrap.position.set(0, -0.002, 0.055);
+      const watchBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.007, 14), knuckleMat);
+      watchBezel.position.set(0.004, 0.033, 0.055);
+      const watchFace = new THREE.Mesh(new THREE.CircleGeometry(0.0105, 14), watchDialMat);
       watchFace.rotation.x = -Math.PI / 2;
-      watchFace.position.set(0.006, 0.039, 0.056);
-      h.add(watchBezel, watchFace);
+      watchFace.position.set(0.004, 0.037, 0.055);
+      h.add(watchStrap, watchBezel, watchFace);
     }
     return h;
+  }
+
+  function addSleeveDetails(glove, sleeve, isRight) {
+    const cuffFold = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.041, 0.036, 12), sleeveTrimMat);
+    cuffFold.rotation.x = Math.PI / 2;
+    cuffFold.position.set(isRight ? 0.003 : -0.006, -0.006, 0.094);
+    const velcroTab = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.012, 0.026), knuckleMat);
+    velcroTab.position.set(isRight ? -0.026 : 0.026, 0.022, 0.088);
+    const forearmPad = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.014, 0.14), sleeveTrimMat);
+    forearmPad.position.set(isRight ? 0.006 : -0.014, 0.026, 0.195);
+    forearmPad.rotation.y = isRight ? -0.05 : 0.14;
+    glove.add(sleeve, cuffFold, velcroTab, forearmPad);
   }
 
   const handGroup = new THREE.Group();
   const rightGlove = makeTacticalHand(true);
   rightGlove.position.set(0.012, -0.058, 0.042);
   rightGlove.rotation.set(-0.14, 0.06, -0.18);
-  const rightSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.3, 6, 10), sleeveMat);
+  const rightSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.3, 6, 12), sleeveMat);
   rightSleeve.rotation.set(Math.PI / 2 - 0.1, 0, -0.05);
   rightSleeve.position.set(0.01, -0.012, 0.21);
-  const rightWristStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.039, 0.024, 12), knuckleMat);
+  const rightWristStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.039, 0.022, 12), knuckleMat);
   rightWristStrap.rotation.x = Math.PI / 2;
   rightWristStrap.position.set(0, -0.004, 0.068);
-  rightGlove.add(rightSleeve, rightWristStrap);
+  rightGlove.add(rightWristStrap);
+  addSleeveDetails(rightGlove, rightSleeve, true);
 
   const leftGlove = makeTacticalHand(false);
   leftGlove.position.set(-0.014, -0.024, -0.23);
   leftGlove.rotation.set(0.14, -0.32, 0.42);
-  const leftSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.34, 6, 10), sleeveMat);
+  const leftSleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.34, 6, 12), sleeveMat);
   leftSleeve.rotation.set(Math.PI / 2 - 0.08, 0.16, 0.08);
   leftSleeve.position.set(-0.028, -0.014, 0.225);
-  const leftWristStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.038, 0.024, 12), knuckleMat);
+  const leftWristStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.038, 0.022, 12), knuckleMat);
   leftWristStrap.rotation.x = Math.PI / 2;
   leftWristStrap.position.set(0, -0.004, 0.068);
-  leftGlove.add(leftSleeve, leftWristStrap);
+  leftGlove.add(leftWristStrap);
+  addSleeveDetails(leftGlove, leftSleeve, false);
 
   handGroup.add(rightGlove, leftGlove);
   pivot.add(handGroup);
@@ -539,6 +569,10 @@ export function createViewmodelRig(camera) {
   let swayX = 0;
   let swayY = 0;
   let dipY = 0;
+  let lastReloadPitch = 0;
+  let lastReloadRoll = 0;
+  let lastReloadOffY = 0;
+  let lastReloadOffZ = 0;
   const animCtrl = createViewmodelAnimController();
   let disposed = false;
   const clonedGltfMaterials = new Set();
@@ -567,10 +601,10 @@ export function createViewmodelRig(camera) {
       for (const [k, m] of Object.entries(models)) {
         m.visible = k === id;
       }
-      kickPitch = -0.34;
-      kickRoll = 0;
-      animCtrl.triggerSwitch(0.28);
       const prof = WEAPON_VIEW_PROFILES[id] || WEAPON_VIEW_PROFILES.pulse;
+      kickPitch = -0.28;
+      kickRoll = 0;
+      animCtrl.triggerSwitch(prof.equipDuration || 0.28);
       leftGlove.position.set(...prof.leftHand.pos);
       leftGlove.rotation.set(...prof.leftHand.rot);
       rightGlove.position.set(...prof.rightHand.pos);
@@ -677,6 +711,7 @@ export function createViewmodelRig(camera) {
       muzzleSmokeMat.dispose();
       polymerMat.dispose();
       tanPolymerMat.dispose();
+      sleeveTrimMat.dispose();
       gloveMat.dispose();
       opticGlassMat.dispose();
       redDotMat.dispose();
@@ -709,8 +744,8 @@ export function createViewmodelRig(camera) {
       swayX += (0 - swayX) * swayDecay;
       swayY += (0 - swayY) * swayDecay;
 
-      const vm = animCtrl.update(dt, { isReloading, isAds, isSliding, isSprinting, moveSpeed });
-      const { adsBlend, slideBlend, sprintBlend } = vm;
+      const vm = animCtrl.update(dt, { isReloading, isAds, isSliding, isSprinting, grounded, moveSpeed });
+      const { adsBlend, slideBlend, sprintBlend, reloadBlend, airBlend } = vm;
 
       breathPhase += dt * (isAds ? 1.55 : 1.85);
       const breathMult = isAds ? (holdingBreath ? 0.18 : 1.35) : 1.0;
@@ -721,10 +756,15 @@ export function createViewmodelRig(camera) {
         bobPhase += dt * (7.2 + moveSpeed * 0.42);
       }
       const bobAmp = grounded && !isSliding ? Math.min(1, moveSpeed / 9) * (1 - adsBlend * 0.85) : 0;
-      const bobX = Math.cos(bobPhase) * 0.01 * bobAmp;
-      const bobY = Math.abs(Math.sin(bobPhase)) * 0.013 * bobAmp;
+      // Figure-8 tactical walk/sprint weapon bob
+      const bobX = Math.cos(bobPhase) * 0.011 * bobAmp;
+      const bobY = Math.sin(bobPhase * 2) * 0.0085 * bobAmp;
 
-      const swapDip = Math.sin(vm.swapProgress * Math.PI) * -0.11;
+      const swapEase = Math.sin(vm.swapProgress * Math.PI);
+      const swapDip = swapEase * -0.12;
+      const swapRoll = swapEase * -0.24;
+      const swapPitch = swapEase * -0.16;
+      const airFloatY = -airBlend * 0.024 * (1 - adsBlend * 0.6);
       const inspNorm = vm.inspectTimer > 0 ? Math.sin(vm.inspectProgress * Math.PI) : 0;
       const inspYaw = inspNorm * 0.65;
       const inspRoll = inspNorm * 0.48;
@@ -733,7 +773,7 @@ export function createViewmodelRig(camera) {
       const pulseAuthoredAds = activeWeapon === 'pulse' && weaponMixers.get('pulse')?.capabilities?.hasAuthoredOptics;
       const adsY = pulseAuthoredAds ? -0.068 : activeProf.adsY;
       const baseX = 0.21 * (1 - adsBlend) - 0.045 * slideBlend - 0.032 * sprintBlend - inspNorm * 0.08;
-      const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY + swapDip - 0.038 * slideBlend - 0.028 * sprintBlend + inspNorm * 0.04;
+      const baseY = -0.205 * (1 - adsBlend) + adsY * adsBlend + dipY + airFloatY + swapDip - 0.038 * slideBlend - 0.028 * sprintBlend + inspNorm * 0.04;
       const baseZ = -0.42 + 0.095 * adsBlend + 0.024 * sprintBlend + inspNorm * 0.05;
 
       let reloadPitch = 0;
@@ -817,9 +857,20 @@ export function createViewmodelRig(camera) {
           leftHandOffY = 0.03 * rack - 0.02 * settle;
           leftHandOffZ = 0.12 * settle + 0.06 * rack;
         }
+        lastReloadPitch = reloadPitch;
+        lastReloadRoll = reloadRoll;
+        lastReloadOffY = reloadOffY;
+        lastReloadOffZ = reloadOffZ;
       } else {
         pMag.position.y = -0.115;
         rBoltHandle.rotation.z = Math.PI / 2.4;
+        if (reloadBlend > 0.005) {
+          // Smoothly blend out interrupted reload offsets instead of snapping
+          reloadPitch = lastReloadPitch * reloadBlend;
+          reloadRoll = lastReloadRoll * reloadBlend;
+          reloadOffY = lastReloadOffY * reloadBlend;
+          reloadOffZ = lastReloadOffZ * reloadBlend;
+        }
       }
       const [restGripX, restGripY, restGripZ] = activeProf.leftHand.pos;
       const [restRightX, restRightY, restRightZ] = activeProf.rightHand.pos;
@@ -853,9 +904,9 @@ export function createViewmodelRig(camera) {
       const strafeRoll = -strafeInput * 0.042 * (1 - adsBlend * 0.72);
       const slideRoll = slideBlend * 0.46;
       pivot.rotation.set(
-        kickPitch + reloadPitch + inspPitch + swayY * 1.35 - sprintBlend * 0.14,
+        kickPitch + swapPitch + reloadPitch + inspPitch + swayY * 1.35 - sprintBlend * 0.14 - airBlend * 0.035,
         -swayX * 1.55 + slideBlend * 0.26 + sprintBlend * 0.34 + inspYaw,
-        kickRoll + reloadRoll + inspRoll + strafeRoll + slideRoll + sprintBlend * 0.18
+        kickRoll + swapRoll + reloadRoll + inspRoll + strafeRoll + slideRoll + sprintBlend * 0.18
       );
 
       const activeRig = weaponMixers.get(activeWeapon);
