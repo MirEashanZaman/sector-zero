@@ -858,7 +858,7 @@ export class ProfileStore {
     };
   }
 
-  saveHudLayout(callsign, hudLayout, pin = '') {
+  saveHudLayout(callsign, hudLayout, pin = '', { verified = false } = {}) {
     if (this._closing) {
       return { ok: false, persisted: false, status: 503, error: 'Server shutting down', profile: null };
     }
@@ -869,7 +869,7 @@ export class ProfileStore {
       rec = this.profiles.get(key);
     }
     if (!rec) return { ok: false, status: 400, profile: null };
-    if (rec.pinHash) {
+    if (rec.pinHash && !verified) {
       if (!pin || !safeEqualHex(hashPin(pin, rec.salt), rec.pinHash)) {
         return { ok: false, status: 401, error: 'Invalid PIN for this callsign', profile: null };
       }
