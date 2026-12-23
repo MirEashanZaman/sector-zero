@@ -21,6 +21,32 @@
   </script>
 </head>
 <body>
+  <div id="intro-overlay" aria-label="Sector Zero Startup">
+    <div class="intro-grid-bg"></div>
+    <div class="intro-stage-box">
+      <div id="intro-stage-startup" class="intro-panel active">
+        <div class="intro-kicker">TACTICAL SYSTEM BOOT</div>
+        <div class="intro-subtitle">INITIALIZING COMBAT ENVIRONMENT...</div>
+      </div>
+      <div id="intro-stage-title" class="intro-panel">
+        <div class="intro-kicker">CLASSIFIED OPERATIONS</div>
+        <h1 id="intro-game-title" class="intro-title">SECTOR ZERO</h1>
+        <div id="intro-game-subtitle" class="intro-subtitle">TACTICAL MULTIPLAYER EXPERIENCE</div>
+      </div>
+      <div id="intro-stage-creator" class="intro-panel">
+        <div id="intro-creator-prefix" class="intro-creator-label">CREATED BY</div>
+        <div id="intro-creator-name" class="intro-creator-name">[YOUR NAME]</div>
+      </div>
+      <div id="intro-stage-loading" class="intro-panel">
+        <div class="intro-kicker">SECTOR ZERO</div>
+        <div class="intro-subtitle" style="margin-top:0;margin-bottom:8px;">INITIALIZING SYSTEMS — <span id="intro-progress-pct">0%</span></div>
+        <div id="intro-loading-list" class="intro-loading-list"></div>
+        <div class="intro-progress-track"><div id="intro-progress-fill" class="intro-progress-fill"></div></div>
+      </div>
+    </div>
+    <button id="btn-skip-intro" type="button">SKIP INTRO [ESC]</button>
+  </div>
+
   <canvas id="game-canvas"></canvas>
 
   <div id="damage-flash"></div>
@@ -336,7 +362,9 @@
       <div class="modal-actions" style="margin-top:8px">
         <button id="btn-open-leaderboard" class="btn-secondary" type="button">LEADERBOARD &amp; CHALLENGES</button>
         <button id="btn-replay-tutorial" class="btn-secondary" type="button">TRAINING TUTORIAL</button>
+        <button id="btn-replay-intro" class="btn-secondary" type="button">REPLAY INTRO</button>
       </div>
+      <div id="lobby-creator-credit">CREATED BY [YOUR NAME]</div>
 
       <div class="controls-grid">
         <div><kbd>W A S D</kbd> Move</div>
@@ -450,6 +478,14 @@
       <div class="setting-row checkbox-row">
         <input id="opt-telemetry" type="checkbox" checked />
         <label for="opt-telemetry">Anonymous Beta Telemetry (FPS &amp; Match Stats)</label>
+      </div>
+      <div class="setting-row">
+        <label for="opt-intro-mode">Show Intro on Startup</label>
+        <select id="opt-intro-mode">
+          <option value="first_launch" selected>FIRST LAUNCH ONLY</option>
+          <option value="every_launch">EVERY LAUNCH</option>
+          <option value="disabled">DISABLED</option>
+        </select>
       </div>
       <button id="btn-resume" class="btn-primary">RESUME MATCH</button>
       <button id="btn-customize-hud" class="btn-secondary" type="button" style="margin-top:8px">CUSTOMIZE TOUCH HUD</button>
