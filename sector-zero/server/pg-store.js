@@ -177,7 +177,7 @@ function isLocalDatabaseUrl(url) {
 
 export function sanitizePgError(err) {
   const code = err?.code || 'PG_ERROR';
-  // Strip any accidental connection string credentials if present in message
+
   const rawMsg = String(err?.message || 'PostgreSQL operation failed').replace(
     /postgres(?:ql)?:\/\/[^\s'"]+/gi,
     '[REDACTED_DB_URL]'
