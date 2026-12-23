@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getArenaHalf, getActiveMap, ARENA_BOXES, DESTRUCTIBLE_PROPS, JUMP_PADS, PICKUP_SPAWNS, getGroundSupportAt } from '/shared/arena.js';
 import { OPERATOR_SKINS } from '/shared/cosmetics.js';
 import { createCharacterAnimController } from './animation-controller.js';
+import { buildMapEnvironmentPolish } from './map-environment.js';
 import {
   createAtmosphericEnvironment,
   createChainLinkMaterial,
@@ -550,11 +551,11 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
 
   const floorRepeat = Math.max(14, Math.round(arenaHalf * 0.5));
   const floorMat = createConcreteFloorPBR(floorRepeat, floorRepeat, maxAniso, true);
-  if (isCompound) floorMat.color.setHex(0xd0c8b7);
-  else if (isDistrict) floorMat.color.setHex(0xb2b6bc);
-  else if (isOutpost) floorMat.color.setHex(0xc2bbb0);
-  else if (isAiub) floorMat.color.setHex(0xd6d1c6);
-  else if (isKillhouse) floorMat.color.setHex(0x8e959e);
+  if (isCompound) { floorMat.color.setHex(0xc4beb0); floorMat.roughness = 0.91; }
+  else if (isDistrict) { floorMat.color.setHex(0x9ea3aa); floorMat.roughness = 0.91; }
+  else if (isOutpost) { floorMat.color.setHex(0xb5a692); floorMat.roughness = 0.94; }
+  else if (isAiub) { floorMat.color.setHex(0xd2ccc0); floorMat.roughness = 0.89; }
+  else if (isKillhouse) { floorMat.color.setHex(0x626a74); floorMat.roughness = 0.94; }
   applyExternalPbrMaps(floorMat, '/assets/textures/ground', floorRepeat, floorRepeat, maxAniso);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(arenaHalf * 2, arenaHalf * 2),
@@ -2121,6 +2122,15 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
   }
+
+  buildMapEnvironmentPolish({
+    arenaGroup,
+    mapId: activeMap.id,
+    arenaHalf,
+    owned,
+    isLow,
+    materials,
+  });
 
   mergeStaticGroupByMaterial(arenaGroup);
   scene.add(arenaGroup);
