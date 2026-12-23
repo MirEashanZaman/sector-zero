@@ -22,11 +22,6 @@ function dummyTex() {
   return new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
 }
 
-/**
- * Reconstructs a Three.js scene graph (THREE.Bone joints, Object3D nodes,
- * MeshStandardMaterial PBR flags, and AnimationClip track target names)
- * directly from an on-disk GLB's JSON chunk for deterministic Node testing.
- */
 function loadRealGlbSceneProxy(filePath) {
   const buf = fs.readFileSync(filePath);
   assert.equal(buf.subarray(0, 4).toString('utf8'), 'glTF', `${filePath}: invalid GLB`);
@@ -175,12 +170,10 @@ const mixamoBones = ['mixamorig:Hips', 'mixamorig:Spine', 'mixamorig:Head', 'mix
 const maleClips = [makeClip('Idle', mixamoBones), makeClip('Walk', mixamoBones), makeClip('Run', mixamoBones)];
 const maleMock = { scene: makeRigScene(mixamoBones, 'VanguardBodyMat'), animations: maleClips };
 
-// Independent female native locomotion clips preserved
 const femaleNativeClips = [makeClip('Female_Idle', mixamoBones), makeClip('Female_Run', mixamoBones)];
 const femaleNativeGltf = { scene: makeRigScene(mixamoBones, 'Female_Uniform', true), animations: femaleNativeClips };
 assert.equal(resolveOperatorAnimations(femaleNativeGltf, maleMock), femaleNativeClips);
 
-// Prefix-mismatch MUST be rejected (mixamorig:Hips vs Hips would fail AnimationMixer binding!)
 const strippedBones = ['Hips', 'Spine', 'Head', 'LeftArm', 'RightArm'];
 const prefixMismatchGltf = { scene: makeRigScene(strippedBones, 'Custom_Uniform', true), animations: [makeClip('TPose', strippedBones)] };
 const prefixCompat = computeClipBoneCompatibility(prefixMismatchGltf.scene, maleClips);
@@ -192,7 +185,6 @@ assert.equal(
   'Prefix-mismatched rig must NOT borrow male clips'
 );
 
-// Non-bone Mesh nodes with matching names MUST NOT count as THREE.Bone joints
 const nonBoneScene = new THREE.Group();
 for (const bName of mixamoBones) {
   const fakeNode = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
@@ -204,7 +196,7 @@ assert.equal(nonBoneCompat.matched, 0, 'Non-bone Mesh nodes must not be counted 
 console.log('  PASS: Exact THREE.Bone matching verified; prefix-mismatch and non-bone nodes rejected');
 
 console.log('\n=== 4. Bespoke Weapon & Operator Capabilities (PBR Without Optics Separated) ===');
-// Bespoke PBR weapon with iron sights only (NO optic node, NO extras.hasAuthoredOptics)
+
 const pbrIronSightWeapon = { scene: makeRigScene([], 'M4_Receiver_PBR', true, 'Receiver_Main') };
 const ironCaps = detectWeaponCapabilities(pbrIronSightWeapon, { muzzle: new THREE.Object3D() });
 assert.equal(ironCaps.isPlaceholder, false, 'PBR weapon is not a placeholder');
@@ -212,20 +204,17 @@ assert.equal(ironCaps.hasAuthoredPBR, true, 'PBR maps detected');
 assert.equal(ironCaps.hasAuthoredOptics, false, 'PBR maps alone must NOT imply authored optics');
 assert.equal(ironCaps.hasMuzzleNode, true);
 
-// Bespoke PBR weapon WITH optic node
 const pbrOpticWeapon = { scene: makeRigScene([], 'SCAR_Receiver_PBR', true, 'EOTech_Holo_Sight') };
 const opticCaps = detectWeaponCapabilities(pbrOpticWeapon, { muzzle: null });
 assert.equal(opticCaps.hasAuthoredPBR, true);
 assert.equal(opticCaps.hasAuthoredOptics, true);
 
-// Bespoke weapon WITH explicit metadata override
 const metaOpticWeapon = {
   scene: makeRigScene([], 'Custom_Mat', false, 'Receiver'),
   asset: { extras: { sectorZero: { hasAuthoredOptics: true } } },
 };
 assert.equal(detectWeaponCapabilities(metaOpticWeapon).hasAuthoredOptics, true);
 
-// Bespoke operator with authored gear
 const bespokeOpGltf = {
   scene: makeRigScene(mixamoBones, 'SpecOps_Fabric', true, 'Tactical_Helmet_Mesh'),
   asset: { extras: { sectorZero: { hasAuthoredGear: true } } },
