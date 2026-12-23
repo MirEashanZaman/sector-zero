@@ -567,6 +567,16 @@ export class ProfileStore {
     return { ok: true, profile: this._publicView(rec) };
   }
 
+  normalizeCallsign(callsign) {
+    return normalizeKey(callsign);
+  }
+
+  isPinProtected(callsign) {
+    const key = normalizeKey(callsign);
+    const rec = this.profiles.get(key);
+    return Boolean(rec && rec.pinHash);
+  }
+
   getPublic(callsign) {
     const key = normalizeKey(callsign);
     const rec = this.profiles.get(key);
