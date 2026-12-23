@@ -25,7 +25,6 @@ function makeMemStorage(init = {}) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// 1. Creator Identity Config & First-Launch / Subsequent / Disabled Modes
 console.log('=== 1. Creator Config, First-Launch, Subsequent & Disabled Intro Modes ===');
 {
   assert.equal(INTRO_CONFIG.gameTitle, 'SECTOR ZERO');
@@ -47,7 +46,6 @@ console.log('=== 1. Creator Config, First-Launch, Subsequent & Disabled Intro Mo
   console.log('  PASS: Creator placeholder config and intro mode preferences verified');
 }
 
-// 2. Real Loading Progress, Duplicate Prevention, Deferred & Optional Failures
 console.log('\n=== 2. Real Loading Progress, Duplicate Prevention & Failure Tolerance ===');
 {
   const lm = createLoadingManager();
@@ -64,7 +62,6 @@ console.log('\n=== 2. Real Loading Progress, Duplicate Prevention & Failure Tole
   lm.startTask('ui');
   lm.completeTask('ui');
 
-  // Optional failures (audio unavailable, offline profile, delayed/failed backend) must not deadlock menu
   lm.startTask('audio');
   lm.failTask('audio', 'UNAVAILABLE');
   lm.startTask('profile');
@@ -78,14 +75,12 @@ console.log('\n=== 2. Real Loading Progress, Duplicate Prevention & Failure Tole
   assert.equal(lm.getProgress().ready, true);
   assert.equal(lm.getTask('maps').status, TASK_STATUS.DEFERRED, 'Map resources remain deferred');
 
-  // Retry failed optional task succeeds
   const retried = await lm.retryTask('profile', async () => {});
   assert.equal(retried, true);
   assert.equal(lm.getTask('profile').status, TASK_STATUS.COMPLETE);
   console.log('  PASS: Real task progress, duplicate guards, optional failures, and retry verified');
 }
 
-// 3. Skip Intro (Never Cancels Async Init) & Replay Without Memory/Timer Leaks
 console.log('\n=== 3. Skip Intro, Delayed Backend & 20-Cycle Replay Stability ===');
 {
   const st = makeMemStorage();
@@ -94,7 +89,7 @@ console.log('\n=== 3. Skip Intro, Delayed Backend & 20-Cycle Replay Stability ==
     lm.startTask(id);
     lm.completeTask(id);
   }
-  lm.startTask('multiplayer'); // Still pending (simulates delayed backend)
+  lm.startTask('multiplayer');
 
   const stages = [];
   const ctrl = createIntroController({
@@ -107,17 +102,14 @@ console.log('\n=== 3. Skip Intro, Delayed Backend & 20-Cycle Replay Stability ==
   ctrl.start();
   assert.equal(ctrl.getStage(), 'startup');
 
-  // Skipping while multiplayer is still initializing must move to 'loading', NOT skip essential init!
   ctrl.skip();
   assert.equal(ctrl.getStage(), 'loading', 'Skip must wait on loading screen until essential init settles');
 
-  // Now delayed backend resolves -> smoothly transitions to menu
   lm.completeTask('multiplayer', 'CONNECTED');
   await sleep(60);
   assert.equal(ctrl.getStage(), 'menu', 'Must enter menu once delayed essential task completes');
   assert.equal(st.getItem(INTRO_CONFIG.storageKeySeen), '1', 'First launch marked seen');
 
-  // Replay 20 times rapidly -> zero timer leaks and clean menu return
   for (let i = 0; i < 20; i++) {
     ctrl.replay();
     assert.equal(ctrl.getStage(), 'startup');
@@ -129,7 +121,6 @@ console.log('\n=== 3. Skip Intro, Delayed Backend & 20-Cycle Replay Stability ==
   console.log('  PASS: Skip preserves essential async init, delayed backend resolves, 20x replay has 0 timer leaks');
 }
 
-// 4. HTML & CSS Structural Verification
 console.log('\n=== 4. Intro Overlay, Creator Credit & Settings UI Checks ===');
 {
   const html = fs.readFileSync(path.join(REPO, 'public/index.html'), 'utf8');
