@@ -58,7 +58,7 @@ export const WEAPON_VIEW_PROFILES = {
     muzzle: { color: 0xb8ecff, scale: 0.4, light: 14.0 },
   },
   plasma: {
-    // Corrected right-hand grip alignment for angled M32 RBG-6 pistol grip
+
     rightHand: { pos: [0.028, -0.008, 0.048], rot: [-0.20, 0.06, -0.18] },
     leftHand: { pos: [-0.014, -0.032, -0.245], rot: [0.16, -0.32, 0.44] },
     adsY: -0.12,
@@ -756,7 +756,7 @@ export function createViewmodelRig(camera) {
         bobPhase += dt * (7.2 + moveSpeed * 0.42);
       }
       const bobAmp = grounded && !isSliding ? Math.min(1, moveSpeed / 9) * (1 - adsBlend * 0.85) : 0;
-      // Figure-8 tactical walk/sprint weapon bob
+
       const bobX = Math.cos(bobPhase) * 0.011 * bobAmp;
       const bobY = Math.sin(bobPhase * 2) * 0.0085 * bobAmp;
 
@@ -865,7 +865,7 @@ export function createViewmodelRig(camera) {
         pMag.position.y = -0.115;
         rBoltHandle.rotation.z = Math.PI / 2.4;
         if (reloadBlend > 0.005) {
-          // Smoothly blend out interrupted reload offsets instead of snapping
+
           reloadPitch = lastReloadPitch * reloadBlend;
           reloadRoll = lastReloadRoll * reloadBlend;
           reloadOffY = lastReloadOffY * reloadBlend;
