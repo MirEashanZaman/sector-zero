@@ -28,6 +28,13 @@ import { CHARACTER_ORDER, getCharacter } from '/shared/characters.js';
 import { OPERATOR_SKINS, OPERATOR_SKIN_ORDER, WEAPON_CAMOS, WEAPON_CAMO_ORDER } from '/shared/cosmetics.js';
 import { buildArenaScene, createAvatarMesh } from './arena-view.js';
 import { getAnimationTelemetry } from './animation-controller.js';
+import {
+  INTRO_CONFIG,
+  createLoadingManager,
+  createIntroController,
+  getIntroMode,
+  setIntroMode,
+} from './intro-loader.js';
 import { ASSET_VERSION } from './asset-pipeline.js';
 import { createViewmodelRig } from './viewmodel.js';
 import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
@@ -1449,6 +1456,7 @@ function connectWS() {
     if (sock !== ws) return;
     const wasReconnect = wsReconnectAttempt > 0;
     wsConnected = true;
+    loadingManager.completeTask('multiplayer', 'CONNECTED');
     wsReconnectAttempt = 0;
     hud.setConnectionStatus('online');
     if (wasReconnect && matchActive) {
@@ -2250,6 +2258,7 @@ mhPrevBtn?.addEventListener('click', () => loadMatchHistory(Math.max(0, mhOffset
 mhNextBtn?.addEventListener('click', () => loadMatchHistory(mhOffset + MH_PAGE_SIZE));
 
 hud.el.btnPlay.addEventListener('click', () => {
+  introCtrl.dismissForGameplay();
   sound.unlock();
   sound.playMatchStart();
   const name = hud.el.nameInput.value.trim() || 'PILOT';
@@ -2613,6 +2622,139 @@ hud.el.bombBanner?.addEventListener('pointerup', () => {
 });
 hud.el.bombBanner?.addEventListener('pointercancel', () => {
   wsSend({ type: 'bomb_interact', holding: false });
+});
+
+// Phase 10.5: Intelligent Loading & Cinematic Intro Wiring
+const loadingManager = createLoadingManager();
+const introOverlayEl = document.getElementById('intro-overlay');
+const introPanels = {
+  startup: document.getElementById('intro-stage-startup'),
+  title: document.getElementById('intro-stage-title'),
+  creator: document.getElementById('intro-stage-creator'),
+  loading: document.getElementById('intro-stage-loading'),
+};
+const introLoadingListEl = document.getElementById('intro-loading-list');
+const introProgressPctEl = document.getElementById('intro-progress-pct');
+const introProgressFillEl = document.getElementById('intro-progress-fill');
+const introSkipBtn = document.getElementById('btn-skip-intro');
+const introReplayBtn = document.getElementById('btn-replay-intro');
+const introModeSelect = document.getElementById('opt-intro-mode');
+const introCreatorNameEl = document.getElementById('intro-creator-name');
+const lobbyCreatorCreditEl = document.getElementById('lobby-creator-credit');
+
+if (introCreatorNameEl) introCreatorNameEl.textContent = INTRO_CONFIG.creatorName;
+if (lobbyCreatorCreditEl) lobbyCreatorCreditEl.textContent = `${INTRO_CONFIG.creatorPrefix} ${INTRO_CONFIG.creatorName}`;
+if (introModeSelect) {
+  introModeSelect.value = getIntroMode(localStorage);
+  introModeSelect.addEventListener('change', () => {
+    setIntroMode(localStorage, introModeSelect.value);
+  });
+}
+
+function renderLoadingSnapshot(snap) {
+  if (introProgressPctEl) introProgressPctEl.textContent = `${snap.percent}%`;
+  if (introProgressFillEl) introProgressFillEl.style.width = `${snap.percent}%`;
+  if (!introLoadingListEl) return;
+  introLoadingListEl.innerHTML = '';
+  for (const t of snap.tasks) {
+    const row = document.createElement('div');
+    row.className = 'intro-task-row';
+    const lbl = document.createElement('span');
+    lbl.textContent = t.label;
+    const st = document.createElement('span');
+    st.className = `intro-status-${t.status}`;
+    st.textContent = t.detail ? `${t.status} (${t.detail})` : t.status;
+    row.append(lbl, st);
+    introLoadingListEl.appendChild(row);
+  }
+}
+
+loadingManager.subscribe(renderLoadingSnapshot);
+
+const introCtrl = createIntroController({
+  loadingManager,
+  storage: localStorage,
+  onStageChange(nextStage) {
+    if (!introOverlayEl) return;
+    if (nextStage === 'menu') {
+      introOverlayEl.classList.add('intro-hidden');
+      return;
+    }
+    introOverlayEl.classList.remove('intro-hidden');
+    for (const [k, el] of Object.entries(introPanels)) {
+      if (el) el.classList.toggle('active', k === nextStage);
+    }
+  },
+  onCue() {
+    // Autoplay-safe subtle audio cue only if AudioContext is already permitted
+    try {
+      if (sound?.ctx?.state === 'running') sound.playUiClick?.();
+    } catch {}
+  },
+});
+
+introSkipBtn?.addEventListener('click', () => introCtrl.skip());
+introReplayBtn?.addEventListener('click', () => introCtrl.replay());
+window.addEventListener('keydown', (e) => {
+  if ((e.code === 'Escape' || e.code === 'Space') && introCtrl.getStage() !== 'menu' && introCtrl.getStage() !== 'idle') {
+    introCtrl.skip();
+  }
+});
+
+// Mark real completed initialization tasks (Priority 1 essential vs Priority 2/3 deferred)
+loadingManager.startTask('engine');
+loadingManager.completeTask('engine');
+loadingManager.startTask('core_assets');
+loadingManager.completeTask('core_assets');
+loadingManager.startTask('audio');
+try {
+  if (sound) loadingManager.completeTask('audio');
+  else loadingManager.failTask('audio', 'UNAVAILABLE');
+} catch {
+  loadingManager.failTask('audio', 'UNAVAILABLE');
+}
+loadingManager.startTask('ui');
+loadingManager.completeTask('ui');
+loadingManager.deferTask('operators', 'LAZY');
+loadingManager.deferTask('weapons', 'LAZY');
+loadingManager.deferTask('maps', 'ON DEMAND');
+
+// Restore saved player profile asynchronously (optional failure tolerant)
+loadingManager.startTask('profile');
+(async () => {
+  try {
+    const savedName = (hud.el.nameInput?.value || player.name || '').trim();
+    if (!savedName) {
+      loadingManager.completeTask('profile', 'GUEST');
+      return;
+    }
+    const r = await fetch(`/api/profile/${encodeURIComponent(savedName)}`);
+    if (r.ok) loadingManager.completeTask('profile', 'RESTORED');
+    else loadingManager.completeTask('profile', 'GUEST');
+  } catch {
+    loadingManager.failTask('profile', 'OFFLINE');
+  }
+})();
+
+// Multiplayer connection initialization with non-blocking timeout fallback
+loadingManager.startTask('multiplayer');
+setTimeout(() => {
+  const mp = loadingManager.getTask('multiplayer');
+  if (mp && mp.status === 'INITIALIZING') {
+    loadingManager.failTask('multiplayer', 'RETRYING');
+  }
+}, 4000);
+
+renderLoadingSnapshot(loadingManager.getSnapshot());
+introCtrl.start();
+
+window.__szIntro = () => ({
+  stage: introCtrl.getStage(),
+  mode: getIntroMode(localStorage),
+  progress: loadingManager.getProgress(),
+  creatorName: INTRO_CONFIG.creatorName,
+  skip: () => introCtrl.skip(),
+  replay: () => introCtrl.replay(),
 });
 
 connectWS();
