@@ -22,7 +22,7 @@ function makeMemoryLogger() {
 
 const dirsToClean = [];
 try {
-  // 1. Missing primary & missing backup -> clean empty store, initial creation & schema v1
+
   console.log('=== 1. Missing Primary/Backup & Initial Profile Creation ===');
   const dir1 = makeTempDir('create');
   dirsToClean.push(dir1);
@@ -41,7 +41,6 @@ try {
   assert.equal(logs1.error.length, 0);
   console.log('  PASS: Fresh empty dir handled cleanly; initial profile persisted with schema v1');
 
-  // 2. Profile updates, leaderboard & backup creation
   console.log('\n=== 2. Profile Updates, Leaderboard & Backup Creation ===');
   store1.recordEvent('ALPHA_1', { xp: 450, kills: 12, deaths: 3, wins: 1, headshots: 4 });
   store1.setCosmetics('ALPHA_1', { skinId: 'arctic', camoId: 'desert_tan' });
@@ -57,7 +56,6 @@ try {
   assert.equal(lb[1].callsign, 'ALPHA_1');
   console.log('  PASS: Updates, cosmetics, HUD layout, leaderboard, and .bak creation verified');
 
-  // 3. Persistent restart vs. ephemeral restart behavior
   console.log('\n=== 3. Persistent Restart vs. Ephemeral Restart ===');
   const storeRestart = new ProfileStore({ dataDir: dir1, logger: log1 });
   assert.equal(storeRestart.loadedFromBackup, false);
@@ -68,7 +66,6 @@ try {
   assert.equal(goodPin.profile.skinId, 'arctic');
   assert.equal(goodPin.profile.hudLayout['touch-fire'].x, 82);
 
-  // Ephemeral restart (new empty directory simulating wiped container filesystem)
   const dirEphemeral = makeTempDir('ephemeral');
   dirsToClean.push(dirEphemeral);
   const storeEphemeral = new ProfileStore({ dataDir: dirEphemeral, logger: log1 });
@@ -76,7 +73,6 @@ try {
   assert.equal(storeEphemeral.startupReadFailed, false);
   console.log('  PASS: Persistent restart preserves all fields; ephemeral restart cleanly initializes empty');
 
-  // 4. Backup recovery when primary is missing
   console.log('\n=== 4. Backup Recovery (Missing Primary) ===');
   fs.unlinkSync(path.join(dir1, 'profiles.json'));
   const { logger: log4, logs: logs4 } = makeMemoryLogger();
@@ -87,7 +83,6 @@ try {
   assert.ok(logs4.warn.some((m) => m.includes('Recovered')), 'Recovery from backup must be logged');
   console.log('  PASS: Recovered cleanly from profiles.json.bak with warning logged');
 
-  // 5. Corrupt primary + valid backup -> simulated rename failure MUST preserve valid .bak -> then successful save
   console.log('\n=== 5. Corrupt Primary + Rename Failure Preserves Valid Backup ===');
   const validBakBefore = fs.readFileSync(path.join(dir1, 'profiles.json.bak'), 'utf8');
   fs.writeFileSync(path.join(dir1, 'profiles.json'), '{not-valid-json!!!', 'utf8');
@@ -104,11 +99,11 @@ try {
   assert.equal(storeCorruptFail.loadedFromBackup, true);
   assert.equal(storeCorruptFail.getStorageHealth().primaryKnownValid, false);
   assert.ok(storeCorruptFail.getPublic('ALPHA_1'), 'Must recover ALPHA_1 from .bak when primary is corrupt');
-  // Attempt a save whose atomic rename fails
+
   const failedSave = storeCorruptFail.loginOrCreate('CHARLIE_3', 'SECRET_PIN_3');
   assert.equal(failedSave.persisted, false, 'Failed rename must report persisted: false');
   assert.equal(failedSave.storageError, 'EIO');
-  // Critical check: valid .bak MUST NOT have been overwritten with the corrupt primary!
+
   const bakAfterFail = fs.readFileSync(path.join(dir1, 'profiles.json.bak'), 'utf8');
   assert.equal(bakAfterFail, validBakBefore, 'Valid profiles.json.bak must remain untouched after failed rename');
   assert.equal(
@@ -118,7 +113,6 @@ try {
   );
   assert.ok(!logs5.error.join('\n').includes('SECRET_PIN_3'), 'Logs must never expose player PINs');
 
-  // Restart again against the same dir -> valid .bak is STILL recoverable, and a subsequent normal save installs valid primary
   const { logger: log5b } = makeMemoryLogger();
   const storeRecoverOk = new ProfileStore({ dataDir: dir1, logger: log5b });
   assert.equal(storeRecoverOk.loadedFromBackup, true);
@@ -130,7 +124,6 @@ try {
   assert.ok(parsedPrimary.profiles.ALPHA_1 && parsedPrimary.profiles.DELTA_4, 'New valid primary must contain recovered + new profiles');
   console.log('  PASS: Valid .bak preserved across rename failure and restored cleanly on subsequent save');
 
-  // 6. Transient startup read error must NOT overwrite existing on-disk profiles
   console.log('\n=== 6. Transient Startup Read Error Protection ===');
   const dirTransient = makeTempDir('transient');
   dirsToClean.push(dirTransient);
@@ -164,7 +157,6 @@ try {
   assert.ok(!logsT.error.join('\n').includes('PIN_SHOULD_NOT_LOG'), 'Logs must not expose PINs');
   console.log('  PASS: Transient startup EACCES blocked destructive writes and preserved existing profiles.json');
 
-  // 7. Unwritable directory / permission failure observability
   console.log('\n=== 7. Unwritable Path / Permission Failure Observability ===');
   const dir6 = makeTempDir('unwritable');
   dirsToClean.push(dir6);
@@ -184,7 +176,6 @@ try {
   assert.ok(!logs6.error.join('\n').includes('TOPSECRET999'), 'Logs must never expose player PINs');
   console.log('  PASS: Write failures observable, logged without PIN leakage, and never reported as persisted');
 
-  // 8. Concurrent & re-entrant save serialization + no stale .tmp files
   console.log('\n=== 8. Concurrent & Re-Entrant Save Serialization ===');
   const dir7 = makeTempDir('concurrent');
   dirsToClean.push(dir7);
