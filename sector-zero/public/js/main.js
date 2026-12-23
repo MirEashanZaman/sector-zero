@@ -1838,7 +1838,14 @@ function connectWS() {
       hud.setScopeActive(false);
       hud.showMatchEnd(msg.winnerName, msg.scoreboard, player.id, msg.voteOptions || [], msg.votes || {});
       hud.setMatchEndCountdown(matchEndCountdownLeft);
+      renderMatchProgression(msg);
       sound.playMatchEnd(msg.winnerId === player.id);
+    } else if (msg.type === 'matchmaking_status') {
+      handleMatchmakingStatus(msg);
+    } else if (msg.type === 'join_rejected') {
+      matchActive = false;
+      hud.setScreen('lobby');
+      setMatchmakingStatusText(`JOIN FAILED: ${msg.reason || 'Room unavailable'}`, true);
     } else if (msg.type === 'map_votes') {
       hud.renderMapVotes(null, msg.tally || {}, myMapVote);
     } else if (msg.type === 'match_reset') {
@@ -2071,6 +2078,176 @@ hud.el.regionSelect?.addEventListener('change', () => {
     } catch {}
   }
 });
+
+const quickPlayBtn = document.getElementById('btn-quickplay');
+const quickPlayCancelBtn = document.getElementById('btn-quickplay-cancel');
+const matchmakingStatusEl = document.getElementById('matchmaking-status');
+const matchProgBox = document.getElementById('match-progression-box');
+const mpOutcomeEl = document.getElementById('mp-outcome');
+const mpMetaEl = document.getElementById('mp-meta');
+const mpStatsEl = document.getElementById('mp-stats');
+const mpXpEl = document.getElementById('mp-xp');
+const mpLevelEl = document.getElementById('mp-level');
+const mpNextXpEl = document.getElementById('mp-next-xp');
+const mpXpBarEl = document.getElementById('mp-xp-bar');
+const mpUnlocksEl = document.getElementById('mp-unlocks');
+const profileSummaryBar = document.getElementById('profile-summary-bar');
+const mhBodyEl = document.getElementById('match-history-body');
+const mhStatusEl = document.getElementById('match-history-status');
+const mhPrevBtn = document.getElementById('btn-mh-prev');
+const mhNextBtn = document.getElementById('btn-mh-next');
+let lastRenderedMatchId = null;
+let mhOffset = 0;
+const MH_PAGE_SIZE = 5;
+
+function setMatchmakingStatusText(text, isError = false) {
+  if (!matchmakingStatusEl) return;
+  matchmakingStatusEl.style.display = text ? 'block' : 'none';
+  matchmakingStatusEl.style.color = isError ? '#f87171' : '#9fd3ff';
+  matchmakingStatusEl.textContent = text;
+}
+
+function handleMatchmakingStatus(msg) {
+  const st = msg?.state || 'failed';
+  if (st === 'searching') {
+    setMatchmakingStatusText('MATCHMAKING: SEARCHING FOR COMPATIBLE ROOM...');
+    quickPlayCancelBtn?.classList.remove('hidden');
+  } else if (st === 'match_found') {
+    setMatchmakingStatusText(`MATCH FOUND: ROOM ${msg.roomCode || 'PUBLIC'} (${String(msg.mapId || 'compound').toUpperCase()})`);
+  } else if (st === 'joining') {
+    setMatchmakingStatusText(`JOINING ROOM ${msg.roomCode || 'PUBLIC'}...`);
+    quickPlayCancelBtn?.classList.add('hidden');
+    if (hud.el.roomCodeInput && msg.roomCode) hud.el.roomCodeInput.value = msg.roomCode;
+    if (hud.el.modeSelect && msg.mode) hud.el.modeSelect.value = msg.mode;
+    if (hud.el.mapSelect && msg.mapId) hud.el.mapSelect.value = msg.mapId;
+    hud.el.btnPlay?.click();
+    setMatchmakingStatusText(`IN MATCH — ROOM ${msg.roomCode || 'PUBLIC'}`);
+  } else if (st === 'cancelled') {
+    quickPlayCancelBtn?.classList.add('hidden');
+    setMatchmakingStatusText('MATCHMAKING CANCELLED');
+  } else {
+    quickPlayCancelBtn?.classList.add('hidden');
+    setMatchmakingStatusText(`CONNECTION FAILED: ${msg.error || 'Try again'}`, true);
+  }
+}
+
+function renderMatchProgression(msg) {
+  if (!matchProgBox) return;
+  const prog = msg?.progression;
+  if (!prog) {
+    matchProgBox.style.display = 'none';
+    return;
+  }
+  if (msg.matchId && msg.matchId === lastRenderedMatchId) return;
+  lastRenderedMatchId = msg.matchId || null;
+  matchProgBox.style.display = 'block';
+  if (mpOutcomeEl) {
+    mpOutcomeEl.textContent = prog.won ? 'VICTORY — VERIFIED PROGRESSION' : 'DEFEAT — VERIFIED PROGRESSION';
+    mpOutcomeEl.style.color = prog.won ? '#7ce8a4' : '#f87171';
+  }
+  if (mpMetaEl) {
+    const dur = Number(msg.durationSec) || 0;
+    const mins = Math.floor(dur / 60);
+    const secs = String(dur % 60).padStart(2, '0');
+    mpMetaEl.textContent = `${String(msg.mapId || 'compound').toUpperCase()} • ${String(msg.mode || 'tdm').toUpperCase()} • ${mins}:${secs}`;
+  }
+  if (mpStatsEl) mpStatsEl.textContent = `VERIFIED K/D: ${prog.kills || 0} / ${prog.deaths || 0}`;
+  if (mpXpEl) mpXpEl.textContent = `+${prog.xpEarned || 0} XP`;
+  if (mpLevelEl) {
+    mpLevelEl.textContent = prog.newLevel > prog.prevLevel
+      ? `LEVEL UP! LVL ${prog.prevLevel} → LVL ${prog.newLevel}`
+      : `LVL ${prog.newLevel || 1}`;
+  }
+  const curBase = ((prog.newLevel || 1) - 1) * ((prog.newLevel || 1) - 1) * 100;
+  const nextXp = prog.nextLevelXp || 100;
+  const pct = Math.max(0, Math.min(100, Math.round(((prog.xp - curBase) / Math.max(1, nextXp - curBase)) * 100)));
+  if (mpNextXpEl) mpNextXpEl.textContent = `${prog.xp || 0} / ${nextXp} XP`;
+  if (mpXpBarEl) mpXpBarEl.style.width = `${pct}%`;
+  if (mpUnlocksEl) {
+    const unlocks = Array.isArray(prog.newlyUnlocked) ? prog.newlyUnlocked : [];
+    if (unlocks.length > 0) {
+      mpUnlocksEl.style.display = 'block';
+      mpUnlocksEl.textContent = `NEW UNLOCKS: ${unlocks.map((u) => u.name).join(', ')}`;
+    } else {
+      mpUnlocksEl.style.display = 'none';
+    }
+  }
+}
+
+async function loadMatchHistory(offset = 0) {
+  if (!mhBodyEl) return;
+  const callsign = (hud.el.nameInput?.value || player.name || 'PILOT').trim();
+  mhOffset = Math.max(0, offset);
+  if (mhStatusEl) mhStatusEl.textContent = 'Loading recent matches...';
+  try {
+    const [profRes, mhRes] = await Promise.all([
+      fetch(`/api/profile/${encodeURIComponent(callsign)}`),
+      fetch(`/api/profile/${encodeURIComponent(callsign)}/matches?limit=${MH_PAGE_SIZE}&offset=${mhOffset}`),
+    ]);
+    if (profRes.ok && profileSummaryBar) {
+      const pj = await profRes.json();
+      const pr = pj?.profile;
+      if (pr) {
+        profileSummaryBar.textContent = `${pr.callsign} • LVL ${pr.level} (${pr.xp} XP) • ${pr.matchesPlayed || 0} MATCHES • ${pr.wins || 0}W / ${pr.losses || 0}L • ${(pr.unlockedWeapons || []).length}/8 WEAPONS`;
+      }
+    }
+    if (!mhRes.ok) {
+      if (mhStatusEl) mhStatusEl.textContent = 'Match history unavailable.';
+      mhBodyEl.innerHTML = '';
+      return;
+    }
+    const data = await mhRes.json();
+    const list = Array.isArray(data.matches) ? data.matches : [];
+    mhBodyEl.innerHTML = '';
+    if (list.length === 0) {
+      if (mhStatusEl) mhStatusEl.textContent = mhOffset > 0 ? 'No more matches on this page.' : 'No completed matches recorded yet.';
+    } else {
+      if (mhStatusEl) mhStatusEl.textContent = `Showing ${mhOffset + 1}–${mhOffset + list.length}`;
+      for (const m of list) {
+        const tr = document.createElement('tr');
+        const cells = [
+          String(m.mapId || 'compound').toUpperCase(),
+          String(m.mode || 'tdm').toUpperCase(),
+          m.won ? 'WIN' : 'LOSS',
+          `${m.kills || 0}/${m.deaths || 0}`,
+          `+${m.xpEarned || 0}`,
+        ];
+        for (const text of cells) {
+          const td = document.createElement('td');
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+        mhBodyEl.appendChild(tr);
+      }
+    }
+    if (mhPrevBtn) mhPrevBtn.disabled = mhOffset <= 0;
+    if (mhNextBtn) mhNextBtn.disabled = list.length < MH_PAGE_SIZE;
+  } catch {
+    if (mhStatusEl) mhStatusEl.textContent = 'Offline — could not load match history.';
+  }
+}
+
+quickPlayBtn?.addEventListener('click', () => {
+  if (!wsConnected) {
+    setMatchmakingStatusText('CONNECTION FAILED: Server not connected yet', true);
+    return;
+  }
+  const mode = hud.el.modeSelect?.value || 'tdm';
+  const mapId = hud.el.mapSelect?.value || 'compound';
+  setMatchmakingStatusText('MATCHMAKING: SEARCHING...');
+  quickPlayCancelBtn?.classList.remove('hidden');
+  wsSend({ type: 'quickplay_join', mode, mapId });
+});
+
+quickPlayCancelBtn?.addEventListener('click', () => {
+  wsSend({ type: 'quickplay_cancel' });
+});
+
+document.getElementById('btn-open-leaderboard')?.addEventListener('click', () => {
+  loadMatchHistory(0);
+});
+mhPrevBtn?.addEventListener('click', () => loadMatchHistory(Math.max(0, mhOffset - MH_PAGE_SIZE)));
+mhNextBtn?.addEventListener('click', () => loadMatchHistory(mhOffset + MH_PAGE_SIZE));
 
 hud.el.btnPlay.addEventListener('click', () => {
   sound.unlock();
