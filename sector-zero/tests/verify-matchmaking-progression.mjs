@@ -17,7 +17,6 @@ import { PgStore } from '../server/pg-store.js';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
-// 1. Matchmaking Queue, Capacity, Private-Room Isolation & Team Balancing
 console.log('=== 1. Quick Play Matchmaking, Capacity & Team Balancing ===');
 {
   const roomStates = new Map();
@@ -31,17 +30,15 @@ console.log('=== 1. Quick Play Matchmaking, Capacity & Team Balancing ===');
     return roomStates.get(code);
   };
   getRoomState('PUBLIC');
-  getRoomState('PRIV99'); // Private room must NEVER receive Quick Play players
+  getRoomState('PRIV99');
 
   const mm = createMatchmaker({ roomStates, players, getRoomState, sanitizeRoomCode, maxHumans: 4 });
 
-  // Assigns into open PUBLIC room first
   const r1 = mm.enqueue('p1', { mode: 'tdm' });
   assert.equal(r1.ok, true);
   assert.equal(r1.roomCode, 'PUBLIC');
   assert.equal(r1.state, 'match_found');
 
-  // Fill PUBLIC to maxHumans = 4 with balanced teams
   for (let i = 1; i <= 4; i++) {
     const team = mm.balanceTeamForRoom('PUBLIC');
     players.set(`p${i}`, { id: `p${i}`, isBot: false, paused: false, roomCode: 'PUBLIC', team });
@@ -52,14 +49,12 @@ console.log('=== 1. Quick Play Matchmaking, Capacity & Team Balancing ===');
   assert.equal(bravoCount, 2, 'Even 4-player room must split 2v2');
   assert.equal(mm.hasCapacity('PUBLIC'), false, 'Full room must report hasCapacity === false');
 
-  // 5th player must NOT enter full PUBLIC or private PRIV99 -> must create fresh QP* room!
   const r5 = mm.enqueue('p5', { mode: 'tdm', preferredMap: 'district' });
   assert.equal(r5.ok, true);
   assert.ok(r5.roomCode.startsWith('QP'), `Expected fresh QP* room, got ${r5.roomCode}`);
   assert.notEqual(r5.roomCode, 'PRIV99', 'Quick Play must never intrude on private rooms');
   assert.equal(r5.mapId, 'district');
 
-  // Odd player count balancing (3 humans -> 2v1, 4th -> 2v2)
   for (let i = 5; i <= 7; i++) {
     const team = mm.balanceTeamForRoom(r5.roomCode);
     players.set(`p${i}`, { id: `p${i}`, isBot: false, paused: false, roomCode: r5.roomCode, team });
@@ -68,7 +63,6 @@ console.log('=== 1. Quick Play Matchmaking, Capacity & Team Balancing ===');
   const qpBravo = [...players.values()].filter((p) => p.roomCode === r5.roomCode && p.team === 'bravo').length;
   assert.ok(Math.abs(qpAlpha - qpBravo) <= 1, `Odd team split must be within 1, got ${qpAlpha}v${qpBravo}`);
 
-  // Cancel & disconnect cleanup
   const cancelRes = mm.cancel('p5');
   assert.equal(cancelRes.state, 'cancelled');
   assert.equal(mm.getQueueSize(), 0);
@@ -76,7 +70,6 @@ console.log('=== 1. Quick Play Matchmaking, Capacity & Team Balancing ===');
   console.log(`  PASS: Queue assignment, max-capacity (${MAX_ROOM_HUMANS} default), private isolation, and team balancing verified`);
 }
 
-// 2. Progression Curve, Unlocks & Transactional Idempotent Match Finalization
 console.log('\n=== 2. Server-Authoritative XP, Unlocks & Atomic Transactional Match Finalization ===');
 {
   assert.equal(calculateMatchCompletionXp({ won: true, participated: true }), XP_REWARDS.participation + XP_REWARDS.win);
@@ -93,7 +86,6 @@ console.log('\n=== 2. Server-Authoritative XP, Unlocks & Atomic Transactional Ma
   const newUnlocks = getNewlyUnlockedItems(1, 2);
   assert.ok(newUnlocks.length > 0, 'Leveling 1 -> 2 must grant expected unlock items');
 
-  // Transactional ACID mock pool supporting BEGIN / COMMIT / ROLLBACK + mid-tx fault injection
   const profilesTable = new Map();
   const matchesTable = new Map();
   let failOnProfileUpsert = false;
@@ -140,7 +132,7 @@ console.log('\n=== 2. Server-Authoritative XP, Unlocks & Atomic Transactional Ma
         const target = txMatches || matchesTable;
         const [match_id, map_id, mode, started_at, ended_at, duration_sec, winner_id, winner_name, participantsJson] = params;
         if (target.has(match_id)) {
-          return { rows: [] }; // ON CONFLICT DO NOTHING
+          return { rows: [] };
         }
         target.set(match_id, {
           match_id, map_id, mode, started_at, ended_at, duration_sec, winner_id, winner_name,
@@ -193,7 +185,6 @@ console.log('\n=== 2. Server-Authoritative XP, Unlocks & Atomic Transactional Ma
   const store = new ProfileStore({ pgStore, logger: { error() {}, warn() {}, log() {} } });
   await store.init();
 
-  // 2a. Atomic match finalization commits match + winner + loser
   const fin1 = await store.finalizeMatch({
     matchId: 'match-uuid-001',
     mapId: 'compound',
@@ -215,7 +206,6 @@ console.log('\n=== 2. Server-Authoritative XP, Unlocks & Atomic Transactional Ma
   assert.ok(fin1.summaries.ALPHA_ONE.newlyUnlocked.length > 0);
   assert.equal(fin1.summaries.BRAVO_ONE.xpEarned, 115);
 
-  // 2b. Duplicate match replay must NOT award XP twice!
   const dup = await store.finalizeMatch({
     matchId: 'match-uuid-001',
     mapId: 'compound',
@@ -231,7 +221,6 @@ console.log('\n=== 2. Server-Authoritative XP, Unlocks & Atomic Transactional Ma
   assert.equal(store.getPublic('ALPHA_ONE').xp, 275, 'Duplicate matchId must never double-award XP');
   assert.equal(store.getPublic('ALPHA_ONE').matchesPlayed, 1);
 
-  // 2c. Mid-transaction DB failure must ROLLBACK cleanly with zero partial XP/match corruption
   failOnProfileUpsert = true;
   const failedTx = await store.finalizeMatch({
     matchId: 'match-uuid-002',
@@ -249,7 +238,6 @@ console.log('\n=== 2. Server-Authoritative XP, Unlocks & Atomic Transactional Ma
   assert.equal(matchesTable.has('match-uuid-002'), false, 'Rolled-back match must not remain in match_history');
   assert.equal(store.getPublic('ALPHA_ONE').xp, 275, 'Rolled-back match must not mutate profile XP');
 
-  // 2d. Paginated match history
   const hist1 = await store.getMatchHistory('ALPHA_ONE', { limit: 5, offset: 0 });
   assert.equal(hist1.matches.length, 1);
   assert.equal(hist1.matches[0].matchId, 'match-uuid-001');
@@ -260,7 +248,6 @@ console.log('\n=== 2. Server-Authoritative XP, Unlocks & Atomic Transactional Ma
   console.log('  PASS: Atomic transactions, rollback recovery, duplicate matchId prevention, unlocks, and paginated history verified');
 }
 
-// 3. Live Server Quick Play, Match History API & UI Wiring
 console.log('\n=== 3. Live Server Quick Play WebSocket, Match History API & UI Wiring ===');
 {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sz-p104-srv-'));
@@ -278,7 +265,6 @@ console.log('\n=== 3. Live Server Quick Play WebSocket, Match History API & UI W
     }
     assert.ok(up, 'Isolated test server failed to start');
 
-    // Quick Play WS flow
     const states = await new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}`);
       const seen = [];
@@ -302,7 +288,6 @@ console.log('\n=== 3. Live Server Quick Play WebSocket, Match History API & UI W
     });
     assert.deepEqual(states, ['searching', 'match_found', 'joining', 'cancelled']);
 
-    // Paginated leaderboard & match history APIs
     const lbRes = await fetch(`http://127.0.0.1:${port}/api/leaderboard?limit=5&offset=0`);
     assert.equal(lbRes.status, 200);
     const lbJson = await lbRes.json();
@@ -315,7 +300,6 @@ console.log('\n=== 3. Live Server Quick Play WebSocket, Match History API & UI W
     assert.equal(mhJson.ok, true);
     assert.deepEqual(mhJson.matches, []);
 
-    // UI elements present in index.html
     const html = fs.readFileSync(path.join(REPO, 'public/index.html'), 'utf8');
     for (const id of ['btn-quickplay', 'btn-quickplay-cancel', 'matchmaking-status', 'match-progression-box', 'match-history-section']) {
       assert.ok(html.includes(`id="${id}"`), `Missing Phase 10.4 UI element #${id}`);
