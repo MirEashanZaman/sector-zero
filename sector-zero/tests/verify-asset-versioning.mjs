@@ -58,7 +58,6 @@ async function waitForServer(port, timeoutMs = 8000) {
   throw new Error('Timed out waiting for server to start');
 }
 
-// 1. ASSET_VERSION & versionedAssetUrl() unit tests
 assert.equal(typeof ASSET_VERSION, 'string');
 assert.ok(ASSET_VERSION.length > 0, 'ASSET_VERSION must be non-empty');
 
@@ -160,15 +159,12 @@ assert.equal(
 assert.equal(versionedAssetUrl(''), '', 'Empty URL should be returned safely');
 assert.equal(versionedAssetUrl(null), null, 'Null URL should be returned safely');
 
-// 2. canonicalAssetUrl() cache-key normalization
 const rawUrl = '/assets/models/weapons/pulse.glb';
 const verUrl = versionedAssetUrl(rawUrl);
 assert.equal(canonicalAssetUrl(verUrl), rawUrl, 'Versioned URL must normalize to canonical key');
 assert.equal(canonicalAssetUrl(`${verUrl}#part`), rawUrl, 'Versioned URL with hash must normalize to canonical key');
 assert.equal(canonicalAssetUrl(rawUrl), rawUrl, 'Unversioned URL must remain identical');
 
-// 3. createSceneReadinessTracker() deterministic tests
-// 3a. Standard HIGH/MEDIUM scene with props + IBL
 const highTracker = createSceneReadinessTracker({ expectedProps: 0, iblRequired: true });
 assert.equal(highTracker.isReady(), false, 'IBL-required scene must not be ready before IBL settles');
 highTracker.setExpectedProps(2);
@@ -189,11 +185,9 @@ assert.deepEqual(highTracker.getStatus(), {
   iblSettled: true,
 });
 
-// 3b. LOW / ULTRA_LOW scene (no props, no IBL)
 const lowTracker = createSceneReadinessTracker({ expectedProps: 0, iblRequired: false });
 assert.equal(lowTracker.isReady(), true, 'LOW/ULTRA_LOW scene must not wait for disabled props or IBL');
 
-// 3c. Failed optional prop must not permanently block readiness
 const fallbackTracker = createSceneReadinessTracker({ expectedProps: 2, iblRequired: true });
 fallbackTracker.markIblSettled();
 fallbackTracker.markPropSettled('crate', true);
@@ -202,7 +196,6 @@ assert.equal(fallbackTracker.isReady(), true, 'Failed optional prop must settle 
 assert.equal(fallbackTracker.getStatus().settledProps, 2);
 assert.equal(fallbackTracker.getStatus().attachedProps, 1);
 
-// 3d. Rebuild / disposal resets readiness and ignores stale callbacks
 highTracker.dispose();
 assert.equal(highTracker.isReady(), false, 'Disposed scene must never report ready');
 assert.equal(highTracker.markPropSettled('late_prop', true), false, 'Stale prop callback must be ignored after dispose');
@@ -216,7 +209,6 @@ rebuiltTracker.markIblSettled();
 rebuiltTracker.markPropSettled('crate', true);
 assert.equal(rebuiltTracker.isReady(), true, 'Rebuilt scene must become ready independently');
 
-// 4. Live server static-cache compatibility with ?v= query parameter
 const tempDataDir = await mkdtemp(path.join(os.tmpdir(), 'sector-zero-asset-ver-'));
 const port = await findAvailablePort();
 const serverProc = spawn(process.execPath, ['server/server.js'], {
@@ -256,7 +248,6 @@ try {
   const notModRes = await httpGet(port, versionedPath, { 'If-None-Match': verRes.headers.etag });
   assert.equal(notModRes.status, 304, 'Conditional GET on versioned asset must return 304 Not Modified');
 
-  // Audio OGG and M4A static-cache compatibility
   for (const [audioPath, expectedMime] of [
     ['/assets/audio/shot_pulse.ogg', 'audio/ogg'],
     ['/assets/audio/shot_pulse.m4a', 'audio/mp4'],
@@ -287,7 +278,6 @@ try {
   await rm(tempDataDir, { recursive: true, force: true });
 }
 
-// 5. Source wiring verification
 const [arenaSrc, pbrSrc, mainSrc, audioSrc] = await Promise.all([
   readFile(path.join(PROJECT_ROOT, 'public/js/arena-view.js'), 'utf8'),
   readFile(path.join(PROJECT_ROOT, 'public/js/pbr-materials.js'), 'utf8'),
