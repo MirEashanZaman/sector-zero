@@ -21,7 +21,7 @@ export function createMatchmaker({
   sanitizeRoomCode,
   maxHumans = MAX_ROOM_HUMANS,
 } = {}) {
-  const queue = new Map(); // playerId -> { playerId, mode, preferredMap, enqueuedAt }
+  const queue = new Map();
 
   function countRoomHumans(roomCode, excludePlayerId = null) {
     const rc = sanitizeRoomCode(roomCode);
@@ -69,7 +69,7 @@ export function createMatchmaker({
     let bestHumans = -1;
 
     for (const [rc, room] of roomStates.entries()) {
-      // Only matchmake into PUBLIC or Quick Play (QP*) rooms — never intrude on private rooms!
+
       if (rc !== 'PUBLIC' && !rc.startsWith('QP')) continue;
       if (room.phase !== 'playing') continue;
       if (room.mode !== safeMode) continue;
@@ -92,7 +92,6 @@ export function createMatchmaker({
       };
     }
 
-    // Create a fresh Quick Play room
     let newCode = 'QP' + crypto.randomBytes(2).toString('hex').toUpperCase();
     while (roomStates.has(newCode)) {
       newCode = 'QP' + crypto.randomBytes(2).toString('hex').toUpperCase();
