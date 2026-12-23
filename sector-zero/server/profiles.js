@@ -137,7 +137,6 @@ export class ProfileStore {
     this._pendingSave = false;
     this._writeSeq = 0;
 
-    // PostgreSQL write-through persistence state
     this._pgStore = pgStore || (databaseUrl ? new PgStore({ connectionString: databaseUrl, logger: this.logger }) : null);
     this.isPgEnabled = !!this._pgStore;
     this._initialized = !this.isPgEnabled;
@@ -294,7 +293,7 @@ export class ProfileStore {
         };
         try {
           await this._pgStore.upsertProfile(clone);
-          // Only mark healthy if no other dirty keys remain
+
           if (this._dirtyKeys.size === 0) {
             this.lastSaveOk = true;
             this.lastSaveError = null;
@@ -304,7 +303,7 @@ export class ProfileStore {
               this._retryTimer = null;
             }
           }
-          // If a newer mutation arrived mid-flight, re-mark dirty so the loop persists it next
+
           if ((this._keyVersions.get(key) || 0) !== snapVer) {
             this._dirtyKeys.add(key);
           }
@@ -448,13 +447,11 @@ export class ProfileStore {
       try {
         f.fsyncSync(fd);
       } catch {
-        // Some virtual/network filesystems do not support fsync; atomic rename still proceeds.
+
       }
       f.closeSync(fd);
       fd = null;
 
-      // Only rotate primary -> backup if the current primary is known-valid.
-      // Never overwrite a valid .bak with a corrupt primary after backup recovery.
       if (this._primaryKnownValid && f.existsSync(this.profilesPath)) {
         try {
           f.copyFileSync(this.profilesPath, this.profilesBak);
@@ -616,11 +613,6 @@ export class ProfileStore {
       .map((rec) => this._publicView(rec));
   }
 
-  /**
-   * Server-authoritative, idempotent match finalization.
-   * Deduplicates by unique matchId; when PostgreSQL is active, uses an atomic
-   * transaction so match_history and participant profile updates commit together.
-   */
   async finalizeMatch({
     matchId,
     mapId = 'compound',
@@ -739,7 +731,6 @@ export class ProfileStore {
       }
     }
 
-    // Commit in-memory state only after transaction succeeds (or in local JSON mode)
     this._finalizedMatchIds.add(cleanMatchId);
     if (this._finalizedMatchIds.size > 2000) {
       const first = this._finalizedMatchIds.values().next().value;
