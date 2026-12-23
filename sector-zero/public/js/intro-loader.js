@@ -1,10 +1,9 @@
-// Phase 10.5: Cinematic Intro, Configurable Creator Identity & Intelligent Loading Manager.
-// Pure ES module (browser + Node testable) with zero artificial loading timers.
+
 
 export const INTRO_CONFIG = Object.freeze({
   gameTitle: 'SECTOR ZERO',
   gameSubtitle: 'TACTICAL MULTIPLAYER EXPERIENCE',
-  // Single documented official creator identity configuration value.
+
   creatorName: 'Mir Eashan Zaman',
   creatorPrefix: 'CREATED BY',
   storageKeyMode: 'sz_intro_mode_v1',
@@ -74,10 +73,6 @@ export function markIntroSeen(storage = null) {
   } catch {}
 }
 
-/**
- * Centralized real loading progress manager.
- * Tracks actual task states without artificial timers or fabricated percentages.
- */
 export function createLoadingManager(taskDefs = DEFAULT_LOADING_TASKS) {
   const tasks = new Map();
   const listeners = new Set();
@@ -107,7 +102,7 @@ export function createLoadingManager(taskDefs = DEFAULT_LOADING_TASKS) {
     const t = tasks.get(id);
     if (!t) return false;
     if (t.status === TASK_STATUS.COMPLETE || t.status === TASK_STATUS.INITIALIZING) {
-      return false; // Prevent duplicate initialization
+      return false;
     }
     startedSet.add(id);
     t.status = TASK_STATUS.INITIALIZING;
@@ -218,12 +213,6 @@ export function createLoadingManager(taskDefs = DEFAULT_LOADING_TASKS) {
   };
 }
 
-/**
- * Coordinates the 5-stage Hybrid Cinematic + Intelligent Loading sequence:
- *   Stage A (startup) -> Stage B (title) -> Stage C (creator) -> Stage D (loading) -> Stage E (menu)
- * Skipping skips ONLY cinematic presentation and never cancels essential initialization.
- * Replaying runs Stages A->B->C->E cleanly without re-initializing engine tasks or leaking timers.
- */
 export function createIntroController({
   loadingManager,
   storage = null,
@@ -232,7 +221,7 @@ export function createIntroController({
   onCue = null,
   timings = { startupMs: 550, titleMs: 1350, creatorMs: 1200, fadeMs: 360 },
 } = {}) {
-  let stage = 'idle'; // idle | startup | title | creator | loading | menu
+  let stage = 'idle';
   let skipped = false;
   let replaying = false;
   let activeTimers = new Set();
