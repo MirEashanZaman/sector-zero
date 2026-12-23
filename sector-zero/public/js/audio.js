@@ -801,7 +801,7 @@ class SoundEngine {
   playReload(weaponId = 'pulse') {
     if (!this._ready()) return;
     if (weaponId === 'shotgun') {
-      // Tactical shell-tube insertions + heavy pump-action rack
+
       for (let i = 0; i < 3; i++) {
         this._tone(this.sfxBus, 'triangle', 420 + i * 35, 220, 0.045, 0.26, i * 0.22);
         this._noiseBurst(this.sfxBus, 0.04, 1900, 0.22, 1.1, 'bandpass', i * 0.22);
@@ -811,7 +811,7 @@ class SoundEngine {
       return;
     }
     if (weaponId === 'rail') {
-      // Capacitor discharge hum + heavy metallic bolt lock
+
       this._tone(this.sfxBus, 'sine', 960, 260, 0.14, 0.24, 0);
       this._tone(this.sfxBus, 'triangle', 220, 110, 0.09, 0.34, 0.34);
       this._noiseBurst(this.sfxBus, 0.08, 1600, 0.28, 0.9, 'bandpass', 0.34);
@@ -819,7 +819,7 @@ class SoundEngine {
       return;
     }
     if (weaponId === 'plasma') {
-      // Rotary drum swing + cylinder ratchet spin + heavy latch
+
       this._tone(this.sfxBus, 'triangle', 340, 160, 0.07, 0.32, 0);
       for (let i = 0; i < 4; i++) {
         this._tone(this.sfxBus, 'square', 780 + i * 40, 520, 0.025, 0.18, 0.22 + i * 0.09);
@@ -829,7 +829,7 @@ class SoundEngine {
       return;
     }
     if (weaponId === 'pistol') {
-      // Crisp light mag drop + fast insert + slide snap
+
       this._tone(this.sfxBus, 'square', 920, 480, 0.03, 0.22, 0);
       this._tone(this.sfxBus, 'triangle', 380, 220, 0.045, 0.26, 0.22);
       this._tone(this.sfxBus, 'square', 1180, 1640, 0.04, 0.24, 0.42);
