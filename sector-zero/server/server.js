@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +33,7 @@ import { OPERATOR_SKINS, WEAPON_CAMOS, resolveCosmetic } from '../shared/cosmeti
 import { getBotDifficulty, normalizeBotDifficulty } from '../shared/bot-difficulty.js';
 import { decodeMovePacket, encodeReconcilePacket } from '../shared/net-protocol.js';
 import { ProfileStore } from './profiles.js';
+import { createMatchmaker } from './matchmaking.js';
 import { PlayerHistoryBuffer, getRewoundPosition } from './player-history.js';
 import { StaticCache } from './static-cache.js';
 
@@ -179,7 +181,16 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (urlPath === '/api/leaderboard' && req.method === 'GET') {
-    sendJson(res, 200, { ok: true, leaderboard: profileStore.getLeaderboard(15) });
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    const limit = Number(reqUrl.searchParams.get('limit')) || 15;
+    const offset = Number(reqUrl.searchParams.get('offset')) || 0;
+    sendJson(res, 200, {
+      ok: true,
+      leaderboard: profileStore.getLeaderboard(limit, offset),
+      total: profileStore.profiles.size,
+      limit: Math.max(1, Math.min(50, limit)),
+      offset: Math.max(0, Math.floor(offset)),
+    });
     return;
   }
   if (urlPath === '/api/telemetry' && req.method === 'POST') {
@@ -261,6 +272,24 @@ const server = http.createServer(async (req, res) => {
       result.persisted = await profileStore.flushKey(result.target);
     }
     sendJson(res, result.ok ? 200 : 400, result);
+    return;
+  }
+  if (urlPath.startsWith('/api/profile/') && urlPath.endsWith('/matches') && req.method === 'GET') {
+    const rawSegment = urlPath.slice('/api/profile/'.length, -'/matches'.length);
+    const callsign = decodeURIComponent(rawSegment || '');
+    if (!callsign || callsign.length > 24) {
+      sendJson(res, 400, { ok: false, error: 'Invalid callsign' });
+      return;
+    }
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    const limit = Number(reqUrl.searchParams.get('limit')) || 10;
+    const offset = Number(reqUrl.searchParams.get('offset')) || 0;
+    try {
+      const history = await profileStore.getMatchHistory(callsign, { limit, offset });
+      sendJson(res, 200, history);
+    } catch {
+      sendJson(res, 503, { ok: false, error: 'Match history unavailable', matches: [] });
+    }
     return;
   }
   if (urlPath.startsWith('/api/profile/') && req.method === 'GET') {
@@ -514,6 +543,9 @@ function createRoomState(roomCode) {
   const mapId = 'compound';
   return {
     roomCode: rc,
+    matchId: crypto.randomUUID(),
+    startedAt: Date.now(),
+    finalizedMatchId: null,
     phase: 'playing',
     mode: 'tdm',
     timeLeft: MATCH_DURATION_SEC,
@@ -626,16 +658,15 @@ function isSameRoom(a, b) {
   return (a.roomCode || 'PUBLIC') === (b.roomCode || 'PUBLIC');
 }
 
-function pickBalancedTeam(roomCode = 'PUBLIC') {
-  const rc = sanitizeRoomCode(roomCode);
-  let alpha = 0;
-  let bravo = 0;
-  for (const p of players.values()) {
-    if ((p.roomCode || 'PUBLIC') !== rc) continue;
-    if (p.team === 'alpha') alpha += 1;
-    else if (p.team === 'bravo') bravo += 1;
-  }
-  return alpha <= bravo ? 'alpha' : 'bravo';
+const matchmaker = createMatchmaker({
+  roomStates,
+  players,
+  getRoomState,
+  sanitizeRoomCode,
+});
+
+function pickBalancedTeam(roomCode = 'PUBLIC', excludePlayerId = null) {
+  return matchmaker.balanceTeamForRoom(roomCode, excludePlayerId);
 }
 
 function isBlockedBySmoke(ax, az, bx, bz, roomCode = 'PUBLIC') {
@@ -1033,34 +1064,76 @@ function applyDamage(attacker, victim, amount, zone, weaponId, hitPoint, knockba
 function endMatch(roomCode, winner) {
   const rc = sanitizeRoomCode(roomCode);
   const room = getRoomState(rc);
+  if (room.phase === 'ended' || room.finalizedMatchId === room.matchId) {
+    return;
+  }
+  const activeMatchId = room.matchId || crypto.randomUUID();
+  room.finalizedMatchId = activeMatchId;
   room.phase = 'ended';
   room.winnerId = winner ? winner.id : null;
   room.winnerName = winner ? winner.name : 'DRAW';
-  room.resetAt = Date.now() + 8000;
+  const endedAt = Date.now();
+  const durationSec = Math.max(0, Math.round((endedAt - (room.startedAt || endedAt)) / 1000));
+  room.resetAt = endedAt + 8000;
   room.matchVotes.clear();
-  if (winner) {
-    for (const p of players.values()) {
-      if (p.isBot || (p.roomCode || 'PUBLIC') !== rc) continue;
-      const isWinner = p.id === winner.id || (p.team && p.team === winner.id);
-      if (isWinner) {
-        const prof = profileStore.recordEvent(p.name, { xp: 200, wins: 1 });
-        if (p.ws && prof) send(p.ws, { type: 'profile_update', profile: prof });
-      }
-    }
+
+  const participants = [];
+  const humanPlayers = [];
+  for (const p of players.values()) {
+    if (p.isBot || (p.roomCode || 'PUBLIC') !== rc) continue;
+    const won = Boolean(winner && (p.id === winner.id || (p.team && p.team === winner.id)));
+    humanPlayers.push(p);
+    participants.push({
+      callsign: p.name,
+      team: p.team || null,
+      kills: p.kills || 0,
+      deaths: p.deaths || 0,
+      won,
+      isBot: false,
+    });
   }
-  broadcast(
-    {
-      type: 'match_end',
+
+  const basePayload = {
+    type: 'match_end',
+    matchId: activeMatchId,
+    mapId: room.mapId,
+    mode: room.mode,
+    durationSec,
+    winnerId: room.winnerId,
+    winnerName: room.winnerName,
+    scoreboard: buildScoreboard(rc),
+    voteOptions: buildVoteOptions(),
+    votes: buildVoteSummary(room),
+    resetInSec: 8,
+  };
+
+  profileStore
+    .finalizeMatch({
+      matchId: activeMatchId,
+      mapId: room.mapId,
+      mode: room.mode,
+      startedAt: room.startedAt || endedAt,
+      endedAt,
       winnerId: room.winnerId,
       winnerName: room.winnerName,
-      scoreboard: buildScoreboard(rc),
-      voteOptions: buildVoteOptions(),
-      votes: buildVoteSummary(room),
-      resetInSec: 8,
-    },
-    null,
-    rc
-  );
+      participants,
+    })
+    .then((fin) => {
+      const summaries = fin?.summaries || {};
+      for (const p of humanPlayers) {
+        const key = String(p.name || 'PILOT').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'PILOT';
+        const sum = summaries[key] || null;
+        if (p.ws && sum?.profile) {
+          send(p.ws, { type: 'profile_update', profile: sum.profile });
+        }
+        if (p.ws) {
+          send(p.ws, { ...basePayload, progression: sum });
+        }
+      }
+    })
+    .catch(() => {
+      broadcast(basePayload, null, rc);
+    });
 }
 
 function resolveVotedMap(room) {
@@ -1084,6 +1157,9 @@ function resetMatch(roomCode = 'PUBLIC') {
   const nextMap = resolveVotedMap(room);
   room.matchVotes.clear();
   switchRoomMap(room, nextMap);
+  room.matchId = crypto.randomUUID();
+  room.startedAt = Date.now();
+  room.finalizedMatchId = null;
   room.phase = 'playing';
   room.timeLeft = room.mode === 'snd' ? 90 : MATCH_DURATION_SEC;
   room.winnerId = null;
@@ -2563,10 +2639,53 @@ wss.on('connection', (ws) => {
       }
     }
 
+    if (msg.type === 'quickplay_join') {
+      if (!checkBetaRateLimit('qp:' + player.id, 10, 30_000)) {
+        send(ws, { type: 'matchmaking_status', state: 'failed', error: 'Rate limit exceeded' });
+        return;
+      }
+      send(ws, { type: 'matchmaking_status', state: 'searching' });
+      const res = matchmaker.enqueue(player.id, {
+        mode: typeof msg.mode === 'string' ? msg.mode : 'tdm',
+        preferredMap: typeof msg.mapId === 'string' && MAP_ORDER.includes(msg.mapId) ? msg.mapId : null,
+      });
+      if (!res.ok) {
+        send(ws, { type: 'matchmaking_status', state: res.state, error: res.error || 'Matchmaking unavailable' });
+        return;
+      }
+      send(ws, {
+        type: 'matchmaking_status',
+        state: 'match_found',
+        roomCode: res.roomCode,
+        mode: res.mode,
+        mapId: res.mapId,
+      });
+      send(ws, {
+        type: 'matchmaking_status',
+        state: 'joining',
+        roomCode: res.roomCode,
+        mode: res.mode,
+        mapId: res.mapId,
+      });
+      return;
+    }
+
+    if (msg.type === 'quickplay_cancel') {
+      const res = matchmaker.cancel(player.id);
+      send(ws, { type: 'matchmaking_status', state: res.state });
+      return;
+    }
+
     if (msg.type === 'join') {
-      player.paused = false;
+      matchmaker.removePlayer(player.id);
       const prevRoom = player.roomCode || 'PUBLIC';
       const nextRoom = typeof msg.roomCode === 'string' ? sanitizeRoomCode(msg.roomCode) : prevRoom;
+      if (!matchmaker.hasCapacity(nextRoom, player.id)) {
+        send(ws, { type: 'join_rejected', reason: 'Room is full', roomCode: nextRoom });
+        send(ws, { type: 'matchmaking_status', state: 'failed', error: 'Room is full' });
+        return;
+      }
+      player.paused = false;
       const switchedRoom = prevRoom !== nextRoom;
       if (switchedRoom) {
         roomStates.get(prevRoom)?.matchVotes.delete(player.id);
@@ -2618,7 +2737,7 @@ wss.on('connection', (ws) => {
         }
       }
       if (switchedRoom) {
-        player.team = pickBalancedTeam(nextRoom);
+        player.team = pickBalancedTeam(nextRoom, player.id);
       }
       if (typeof msg.characterId === 'string') {
         applyCharacterToPlayer(player, msg.characterId);
@@ -2797,6 +2916,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    matchmaker.removePlayer(player.id);
     const leavingRoom = player.roomCode || 'PUBLIC';
     roomStates.get(leavingRoom)?.matchVotes.delete(player.id);
     players.delete(player.id);
