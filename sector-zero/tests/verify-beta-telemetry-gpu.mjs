@@ -10,7 +10,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 console.log('=== 1. Intelligent Pixel-Ratio Scaling & Integrated GPU Caps ===');
 {
-  // 720p HIGH on integrated GPU -> full native 1.0 (no supersampling above 1.0!)
+
   const igpu720 = computeIntelligentPixelRatio({
     effectiveTier: 'high',
     detectedTier: 'medium',
@@ -20,7 +20,6 @@ console.log('=== 1. Intelligent Pixel-Ratio Scaling & Integrated GPU Caps ===');
   });
   assert.equal(igpu720.target, 1.0, '720p integrated GPU must not supersample above 1.0');
 
-  // AMD Ryzen integrated GPU ANGLE string with space before (TM) must classify as integrated ('medium'), not discrete 'high'
   const amdIgpuTier = classifyHardwareTier({
     cores: 16,
     mem: 8,
@@ -30,7 +29,6 @@ console.log('=== 1. Intelligent Pixel-Ratio Scaling & Integrated GPU Caps ===');
   });
   assert.equal(amdIgpuTier, 'medium', `AMD Radeon (TM) Graphics iGPU must classify as medium, got ${amdIgpuTier}`);
 
-  // 1080p HIGH on integrated GPU -> pixel-budget cap reduces fragment workload cleanly (~0.74)
   const igpu1080 = computeIntelligentPixelRatio({
     effectiveTier: 'high',
     detectedTier: 'medium',
@@ -40,7 +38,6 @@ console.log('=== 1. Intelligent Pixel-Ratio Scaling & Integrated GPU Caps ===');
   });
   assert.ok(igpu1080.target >= 0.68 && igpu1080.target <= 0.82, `1080p iGPU HIGH should cap pixelRatio cleanly, got ${igpu1080.target}`);
 
-  // 1080p HIGH on discrete high-end GPU -> preserves native 1.0+
   const dgpu1080 = computeIntelligentPixelRatio({
     effectiveTier: 'high',
     detectedTier: 'high',
@@ -50,7 +47,6 @@ console.log('=== 1. Intelligent Pixel-Ratio Scaling & Integrated GPU Caps ===');
   });
   assert.equal(dgpu1080.target, 1.0, 'Discrete high-end GPU at 1080p must keep full native 1.0');
 
-  // Explicit configurable cap honored
   const capped = computeIntelligentPixelRatio({
     effectiveTier: 'high',
     detectedTier: 'high',
@@ -95,7 +91,6 @@ console.log('\n=== 3. Live Server Telemetry & Feedback API Validation & Rate Lim
     }
     assert.ok(up, 'Server failed to start');
 
-    // Valid telemetry accepted (202)
     const rTelOk = await fetch(`http://127.0.0.1:${PORT}/api/telemetry`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -103,7 +98,6 @@ console.log('\n=== 3. Live Server Telemetry & Feedback API Validation & Rate Lim
     });
     assert.equal(rTelOk.status, 202);
 
-    // Invalid telemetry eventType rejected (400)
     const rTelBad = await fetch(`http://127.0.0.1:${PORT}/api/telemetry`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -111,7 +105,6 @@ console.log('\n=== 3. Live Server Telemetry & Feedback API Validation & Rate Lim
     });
     assert.equal(rTelBad.status, 400);
 
-    // Valid feedback accepted (200)
     const rFbOk = await fetch(`http://127.0.0.1:${PORT}/api/feedback`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -119,7 +112,6 @@ console.log('\n=== 3. Live Server Telemetry & Feedback API Validation & Rate Lim
     });
     assert.equal(rFbOk.status, 200);
 
-    // Invalid feedback rating rejected (400)
     const rFbBad = await fetch(`http://127.0.0.1:${PORT}/api/feedback`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -127,7 +119,6 @@ console.log('\n=== 3. Live Server Telemetry & Feedback API Validation & Rate Lim
     });
     assert.equal(rFbBad.status, 400);
 
-    // Feedback rate limit triggers 429 after 5 requests in window
     let saw429 = false;
     for (let i = 0; i < 6; i++) {
       const r = await fetch(`http://127.0.0.1:${PORT}/api/feedback`, {
