@@ -176,7 +176,7 @@ const track = (c) => {
 };
 
 try {
-  // T1: PUBLIC vs Private-Room Independence
+
   console.log('=== T1: PUBLIC vs Private-Room Independence ===');
   const pubA = track(await connectAndJoin(port, { roomCode: 'PUBLIC', mapId: 'compound', mode: 'tdm', botCount: 0 }));
   const priv1A = track(await connectAndJoin(port, { roomCode: 'PRIV1', mapId: 'district', mode: 'ffa', botCount: 0 }));
@@ -189,7 +189,6 @@ try {
   assert.equal(priv1St1.mode, 'ffa');
   console.log('  PASS: PUBLIC (compound/tdm) and PRIV1 (district/ffa) run independently');
 
-  // T2: Two Concurrent Private Rooms
   console.log('=== T2: Two Concurrent Private Rooms ===');
   const priv2A = track(await connectAndJoin(port, { roomCode: 'PRIV2', mapId: 'outpost', mode: 'domination', botCount: 0 }));
   const priv2St = await waitForState(priv2A, (st) => st.mapId === 'outpost' && st.mode === 'domination');
@@ -207,10 +206,9 @@ try {
   assert.equal(priv2A.getState().mode, 'domination');
   console.log('  PASS: PRIV1 restart did not affect PUBLIC or PRIV2');
 
-  // T3: Independent Map Voting & Reset
   console.log('=== T3: Independent Map Voting & Reset ===');
   const priv1B = track(await connectAndJoin(port, { roomCode: 'PRIV1', mapId: 'compound', mode: 'tdm', botCount: 0 }));
-  // Verify PRIV1 stayed on district/ffa when priv1B joined!
+
   assert.equal(priv1A.getState().mapId, 'district');
   assert.equal(priv1A.getState().mode, 'ffa');
   assert.equal(priv1B.getState().mapId, 'district');
@@ -252,7 +250,6 @@ try {
   assert.equal(priv2A.getState().mapId, 'outpost', 'PRIV2 map must remain outpost');
   console.log('  PASS: PRIV1 voting and reset switched only PRIV1 to killhouse');
 
-  // T4: Independent Timers & Pause Behavior
   console.log('=== T4: Independent Timers & Pause Behavior ===');
   priv1A.send({ type: 'set_paused', paused: true });
   priv1B.send({ type: 'set_paused', paused: true });
@@ -266,7 +263,6 @@ try {
   assert.ok(tPriv2End < tPriv2Start, `Active PRIV2 timer must tick down (${tPriv2Start} -> ${tPriv2End})`);
   console.log(`  PASS: Paused PRIV1 held at ${tPriv1End}s while active PRIV2 ticked ${tPriv2Start}s -> ${tPriv2End}s`);
 
-  // T5: Empty-Room Cleanup & Recreation
   console.log('=== T5: Empty-Room Cleanup & Recreation ===');
   priv1A.close();
   priv1B.close();
@@ -284,7 +280,6 @@ try {
   assert.ok(rebornSt.timeLeft >= 295, `Recreated PRIV1 should have fresh timer (got ${rebornSt.timeLeft})`);
   console.log('  PASS: Empty PRIV1 cleaned up cleanly and recreated on aiub/tdm without affecting PUBLIC or PRIV2');
 
-  // T6: Late Join Preserves Active Room State
   console.log('=== T6: Late Join Preserves Active Room State ===');
   const priv2TimeBeforeLateJoin = priv2A.getState().timeLeft;
   assert.ok(priv2TimeBeforeLateJoin < 299, 'PRIV2 timer should already be in progress');
@@ -297,7 +292,6 @@ try {
   assert.equal(priv2A.inbox.filter((m) => m.type === 'match_reset').length, priv2ResetBefore, 'Late join must not broadcast match_reset');
   console.log('  PASS: Late joiner received active PRIV2 state (outpost/domination) without resetting timer or bots');
 
-  // T7: Concurrent Map-Specific Collision & Raycasts
   console.log('=== T7: Concurrent Map-Specific Collision & Raycasts ===');
   setActiveMap('compound');
   assert.equal(getArenaHalf('compound'), 28);
@@ -312,7 +306,6 @@ try {
   assert.ok(rayCompoundWall && rayCompoundWall.distance < 10, 'compound east wall should be < 10m from x=20');
   assert.ok(!rayOutpostWall || rayOutpostWall.distance > 10, 'outpost east wall is much farther from x=20');
 
-  // Live server boundary test: PUBLIC (compound, half=28) clamps x=36 while PRIV2 (outpost, half=52) allows x=36
   await Promise.all([walkTo(pubA, 36, 0, 22), walkTo(priv2A, 36, 0, 22)]);
   const pubPos = getSelf(pubA);
   const priv2Pos = getSelf(priv2A);
@@ -320,7 +313,6 @@ try {
   assert.ok(priv2Pos.x >= 34.0, `Live PRIV2 (outpost) must allow x >= 34.0, got ${priv2Pos.x}`);
   console.log(`  PASS: Concurrent map bounds verified (PUBLIC compound x=${pubPos.x}, PRIV2 outpost x=${priv2Pos.x})`);
 
-  // T8: Cross-Room Projectile, Grenade & Smoke Isolation
   console.log('=== T8: Cross-Room Projectile, Grenade & Smoke Isolation ===');
   const isoA = track(await connectAndJoin(port, { roomCode: 'ISOA', mapId: 'compound', mode: 'ffa', botCount: 0 }));
   const isoB = track(await connectAndJoin(port, { roomCode: 'ISOB', mapId: 'compound', mode: 'ffa', botCount: 0 }));
@@ -330,7 +322,6 @@ try {
   const isoBInitialShield = getSelf(isoB).shield;
   const isoBInboxStart = isoB.inbox.length;
 
-  // Fire plasma projectile, throw frag grenade, throw smoke grenade, and throw flash in ISOA at (0, 1.4, 0)
   isoA.send({ type: 'fire', origin: [0, 1.4, 0], dir: [0, -1, 0], weapon: 'plasma', latencyMs: 10 });
   isoA.send({ type: 'throw_grenade', kind: 'frag', origin: [0, 1.4, 0], dir: [0, -1, 0], cookedSec: 1.8 });
   await sleep(450);
