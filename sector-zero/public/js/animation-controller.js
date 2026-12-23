@@ -74,6 +74,15 @@ export function getAnimationTelemetry() {
   };
 }
 
+export function isCharStateInterruptible(fromState, toState) {
+  if (fromState === CHAR_ANIM_STATES.DEATH) {
+    return toState === CHAR_ANIM_STATES.IDLE;
+  }
+  const fromPri = CHAR_STATE_PRIORITY[fromState] ?? 0;
+  const toPri = CHAR_STATE_PRIORITY[toState] ?? 0;
+  return toPri >= fromPri || fromState !== CHAR_ANIM_STATES.DEATH;
+}
+
 /**
  * Resolves the target third-person character state from authoritative movement/combat inputs.
  * Priority: DEATH > JUMP > PRONE > CROUCH > RELOAD > RUN > WALK > IDLE.
@@ -257,6 +266,9 @@ export function createViewmodelAnimController() {
   let adsBlend = 0;
   let sprintBlend = 0;
   let slideBlend = 0;
+  let reloadBlend = 0;
+  let airBlend = 0;
+  let interruptedReload = false;
 
   // Reusable snapshot object to guarantee zero per-frame allocations.
   const snapshot = {
@@ -269,6 +281,9 @@ export function createViewmodelAnimController() {
     adsBlend: 0,
     sprintBlend: 0,
     slideBlend: 0,
+    reloadBlend: 0,
+    airBlend: 0,
+    interruptedReload: false,
   };
 
   function setState(next) {
@@ -280,6 +295,7 @@ export function createViewmodelAnimController() {
 
   return {
     triggerEquip(duration = 0.28) {
+      if (state === VM_ANIM_STATES.RELOAD || reloadBlend > 0.05) interruptedReload = true;
       swapKind = VM_ANIM_STATES.EQUIP;
       swapDuration = Math.max(0.01, duration);
       swapTimer = swapDuration;
@@ -287,6 +303,7 @@ export function createViewmodelAnimController() {
       setState(VM_ANIM_STATES.EQUIP);
     },
     triggerSwitch(duration = 0.28) {
+      if (state === VM_ANIM_STATES.RELOAD || reloadBlend > 0.05) interruptedReload = true;
       swapKind = VM_ANIM_STATES.SWITCH;
       swapDuration = Math.max(0.01, duration);
       swapTimer = swapDuration;
@@ -319,7 +336,7 @@ export function createViewmodelAnimController() {
       inspectTimer = 0;
       if (state === VM_ANIM_STATES.INSPECT) setState(VM_ANIM_STATES.IDLE);
     },
-    update(dt, { isReloading = false, isAds = false, isSliding = false, isSprinting = false, moveSpeed = 0 } = {}) {
+    update(dt, { isReloading = false, isAds = false, isSliding = false, isSprinting = false, grounded = true, moveSpeed = 0 } = {}) {
       if (swapTimer > 0) swapTimer = Math.max(0, swapTimer - dt);
 
       // Interrupt inspect immediately on higher-priority state or sprint movement
@@ -331,19 +348,30 @@ export function createViewmodelAnimController() {
         }
       }
 
-      const targetAds = isAds && !isReloading && !isSliding && swapTimer <= 0 ? 1 : 0;
+      const activeReload = isReloading && swapTimer <= 0;
+      const targetReload = activeReload ? 1 : 0;
+      reloadBlend += (targetReload - reloadBlend) * (1 - Math.exp(-(activeReload ? 18 : 14) * dt));
+      if (reloadBlend < 0.005 && !activeReload) {
+        reloadBlend = 0;
+        interruptedReload = false;
+      }
+
+      const targetAir = grounded ? 0 : 1;
+      airBlend += (targetAir - airBlend) * (1 - Math.exp(-10 * dt));
+
+      const targetAds = isAds && !activeReload && !isSliding && swapTimer <= 0 ? 1 : 0;
       adsBlend += (targetAds - adsBlend) * (1 - Math.exp(-15 * dt));
 
       const targetSlide = isSliding ? 1 : 0;
       slideBlend += (targetSlide - slideBlend) * (1 - Math.exp(-12 * dt));
 
-      const targetSprint = isSprinting && !isAds && !isReloading && !isSliding && swapTimer <= 0 ? 1 : 0;
+      const targetSprint = isSprinting && !isAds && !activeReload && !isSliding && swapTimer <= 0 ? 1 : 0;
       sprintBlend += (targetSprint - sprintBlend) * (1 - Math.exp(-10 * dt));
 
       // Authoritative priority resolution: SWITCH/EQUIP > RELOAD > SLIDE > ADS > INSPECT > SPRINT > IDLE
       if (swapTimer > 0) {
         setState(swapKind);
-      } else if (isReloading) {
+      } else if (activeReload) {
         setState(VM_ANIM_STATES.RELOAD);
       } else if (isSliding) {
         setState(VM_ANIM_STATES.SLIDE);
@@ -366,6 +394,9 @@ export function createViewmodelAnimController() {
       snapshot.adsBlend = adsBlend;
       snapshot.sprintBlend = sprintBlend;
       snapshot.slideBlend = slideBlend;
+      snapshot.reloadBlend = reloadBlend;
+      snapshot.airBlend = airBlend;
+      snapshot.interruptedReload = interruptedReload;
       return snapshot;
     },
     getState() {
