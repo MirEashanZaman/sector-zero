@@ -272,7 +272,7 @@ export class HUDController {
 
   setDash(chargeRatio) {
     const pct = Math.round(Math.max(0, Math.min(1, chargeRatio)) * 100);
-    if (pct === this._last.dashPct) return; // skip the style write every frame
+    if (pct === this._last.dashPct) return;
     this._last.dashPct = pct;
     this.el.dashBar.style.width = `${pct}%`;
     const ready = pct >= 100;
