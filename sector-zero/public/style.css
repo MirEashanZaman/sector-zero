@@ -1365,7 +1365,6 @@ body.cb-trit {
   opacity: 0.8;
 }
 
-/* === PHASE 10.5: CINEMATIC INTRO & INTELLIGENT LOADING OVERLAY === */
 #intro-overlay {
   position: fixed;
   inset: 0;
