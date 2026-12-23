@@ -4,9 +4,8 @@
 export const INTRO_CONFIG = Object.freeze({
   gameTitle: 'SECTOR ZERO',
   gameSubtitle: 'TACTICAL MULTIPLAYER EXPERIENCE',
-  // Single documented creator identity configuration value.
-  // Replace '[YOUR NAME]' with the actual creator name when ready.
-  creatorName: '[YOUR NAME]',
+  // Single documented official creator identity configuration value.
+  creatorName: 'Mir Eashan Zaman',
   creatorPrefix: 'CREATED BY',
   storageKeyMode: 'sz_intro_mode_v1',
   storageKeySeen: 'sz_intro_seen_v1',
