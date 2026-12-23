@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-// ArenaVFX paints a smoke texture with a 2D canvas at construction time. Node has
-// no DOM, so give it the smallest canvas stub that the texture path touches.
 globalThis.document = {
   createElement: () => ({
     width: 0,
@@ -18,8 +16,6 @@ globalThis.document = {
 
 const { ArenaVFX } = await import('../public/js/game-feel.js');
 
-// The effect pools exist so a firefight does not allocate/dispose meshes (GC
-// hitches) and does not add/remove lights (full-scene shader recompiles).
 const scene = new THREE.Scene();
 const vfx = new ArenaVFX(scene);
 
@@ -29,7 +25,7 @@ const countLights = () => scene.children.filter((c) => c.isLight).length;
 console.log('=== 1. Tracers reuse one pooled mesh ===');
 vfx.spawnTracer([0, 1, 0], [0, 1, -8]);
 const meshesAfterFirst = countMeshes();
-vfx.update(0.2); // expire -> back to the pool
+vfx.update(0.2);
 assert.equal(countMeshes(), meshesAfterFirst, 'tracer mesh should stay in the scene');
 for (let i = 0; i < 200; i++) {
   vfx.spawnTracer([0, 1, 0], [0, 1, -8]);
@@ -42,7 +38,7 @@ console.log('\n=== 2. Sparks reuse pooled meshes ===');
 const beforeSparks = countMeshes();
 for (let i = 0; i < 40; i++) {
   vfx.spawnImpactSparks([0, 0.2, 0], 0xffd28a, 8);
-  vfx.update(1); // past every spark TTL, so all 8 return to the pool
+  vfx.update(1);
 }
 const grown = countMeshes() - beforeSparks;
 assert.equal(grown, 8, `expected one burst worth of spark meshes, got ${grown}`);
