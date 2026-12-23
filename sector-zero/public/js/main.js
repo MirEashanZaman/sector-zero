@@ -1315,6 +1315,7 @@ function rebuildSelfAvatar() {
     selfAvatar.dispose?.();
   }
   selfAvatar = createAvatarMesh(player.name, player.color, player.characterId, selectedSkinId);
+  selfAvatar.setTeamRelation?.('ally');
   selfAvatar.nameplate.visible = false;
   selfAvatar.hpBg.visible = false;
   selfAvatar.hpFill.visible = false;
@@ -1919,6 +1920,10 @@ function handleStateSnapshot(msg) {
     entry.alive = p.alive;
     entry.weapon = p.weapon || 'pulse';
     entry.reloading = Boolean(p.reloading);
+    entry.team = p.team || entry.team;
+    const isTeamMode = msg.mode === 'tdm' || msg.mode === 'snd';
+    const relation = isTeamMode && entry.team && entry.team === player.team ? 'ally' : 'enemy';
+    entry.avatar.setTeamRelation?.(relation);
     entry.avatar.root.visible = true;
     entry.avatar.nameplate.visible = p.alive;
     entry.avatar.hpBg.visible = p.alive;
