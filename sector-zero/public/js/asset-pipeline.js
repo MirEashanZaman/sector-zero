@@ -164,11 +164,6 @@ export function hasNativeLocomotionClips(clips) {
   return hasIdle && hasMove;
 }
 
-/**
- * Checks whether animation clip track targets bind to exact THREE.Bone names in `scene`.
- * Note: This validates exact AnimationMixer bone-name binding only; it does NOT verify
- * bone hierarchy, rest-pose alignment, or bind matrices (those require visual QA on real GLBs).
- */
 export function computeClipBoneCompatibility(scene, clips) {
   if (!scene || !Array.isArray(clips) || clips.length === 0) {
     return { matched: 0, total: 0, ratio: 0 };
@@ -366,9 +361,6 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips 
   const boxAfter = new THREE.Box3().setFromObject(root);
   root.position.y -= boxAfter.min.y;
 
-  // Fallback clip resolution expects `/assets/models/soldier.glb` to be preloaded first
-  // (guaranteed by preloadSoldierTemplates() and loadSoldierGltf()); callers needing an
-  // explicit fallback template outside that flow should pass `fallbackClips`.
   const mixer = new THREE.AnimationMixer(root);
   const rawClips =
     Array.isArray(fallbackClips) && fallbackClips.length > 0
@@ -424,11 +416,6 @@ export async function loadSoldierGltf(characterId, renderer = null) {
   return male;
 }
 
-/**
- * Optional rigged first-person tactical arms loader (`/assets/models/fp_arms.glb`).
- * Returns null cleanly when no dedicated fp_arms.glb asset is bundled (allowing
- * viewmodel.js to retain its calibrated procedural tactical arms without errors).
- */
 export async function loadOptionalFpArmsGltf(renderer = null) {
   if (assetQualityTier === 'ultra_low') return null;
   const gltf = await loadOptionalGltf('/assets/models/fp_arms.glb', renderer);
