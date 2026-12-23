@@ -7,7 +7,6 @@ import { ArenaVFX } from '../public/js/game-feel.js';
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const readSrc = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-// Minimal canvas mock for ArenaVFX CanvasTexture creation in Node
 globalThis.document = globalThis.document || {
   createElement() {
     return {
