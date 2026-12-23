@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
@@ -39,22 +40,180 @@ import { StaticCache } from './static-cache.js';
 
 const profileStore = new ProfileStore({
   databaseUrl: process.env.DATABASE_URL || '',
+  ...(process.env.DATA_DIR ? { dataDir: process.env.DATA_DIR } : {}),
 });
 let shuttingDown = false;
 
 const betaTelemetryRing = [];
+const wsAuthTokens = new Map();
+const WS_AUTH_TOKEN_TTL_MS = Math.max(50, Number(process.env.WS_AUTH_TOKEN_TTL_MS) || 24 * 60 * 60 * 1000);
+const WS_AUTH_TOKEN_MAX = 4096;
+const TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true' || Boolean(process.env.RENDER);
+const TRUST_PROXY_HOPS = Math.max(1, Number(process.env.TRUST_PROXY_HOPS) || 1);
+const AUTH_RATE_WINDOW_MS = Math.max(100, Number(process.env.AUTH_RATE_WINDOW_MS) || 60_000);
+const AUTH_IP_CALLSIGN_MAX = Math.max(1, Number(process.env.AUTH_IP_CALLSIGN_MAX) || 10);
+const AUTH_IP_MAX = Math.max(1, Number(process.env.AUTH_IP_MAX) || 30);
+const RATE_LIMIT_MAX_ENTRIES = Math.max(8, Number(process.env.RATE_LIMIT_MAX_ENTRIES) || 8192);
+
+function expandIpv6(addr) {
+  const lower = addr.toLowerCase();
+  const halves = lower.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0 || (halves.length === 1 && missing !== 0)) return null;
+  const full = [...left, ...Array(missing).fill('0'), ...right];
+  if (full.length !== 8) return null;
+  return full.map((g) => g.padStart(4, '0'));
+}
+
+function normalizeIp(raw) {
+  let s = String(raw || '').trim().toLowerCase();
+  if (!s) return 'unknown';
+  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
+  const zoneIdx = s.indexOf('%');
+  if (zoneIdx !== -1) s = s.slice(0, zoneIdx);
+  if (s.startsWith('::ffff:')) {
+    const mapped = s.slice(7);
+    if (net.isIP(mapped) === 4) return mapped;
+  }
+  const v = net.isIP(s);
+  if (v === 4) return s;
+  if (v === 6) {
+    const groups = expandIpv6(s);
+    if (!groups) return s;
+    const canonical = groups.join(':');
+    if (canonical === '0000:0000:0000:0000:0000:0000:0000:0001') return '::1';
+    return `${groups.slice(0, 4).join(':')}::/64`;
+  }
+  return 'unknown';
+}
+
+function isValidIpCandidate(raw) {
+  let s = String(raw || '').trim().toLowerCase();
+  if (!s) return false;
+  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
+  if (s.startsWith('::ffff:')) return net.isIP(s.slice(7)) === 4;
+  return net.isIP(s) !== 0;
+}
+
+function getClientIp(req) {
+  if (TRUST_PROXY) {
+    const edgeHeader = req?.headers?.['true-client-ip'] || req?.headers?.['cf-connecting-ip'];
+    if (edgeHeader && isValidIpCandidate(edgeHeader)) {
+      return normalizeIp(edgeHeader);
+    }
+    if (req?.headers?.['x-forwarded-for']) {
+      const parts = String(req.headers['x-forwarded-for'])
+        .split(',')
+        .map((p) => p.trim())
+        .filter((p) => isValidIpCandidate(p));
+      if (parts.length > 0) {
+        const idx = Math.max(0, parts.length - TRUST_PROXY_HOPS);
+        return normalizeIp(parts[idx]);
+      }
+    }
+  }
+  return normalizeIp(req?.socket?.remoteAddress || '');
+}
+
+function issueWsAuthToken(callsign) {
+  const key = profileStore.normalizeCallsign(callsign);
+  const now = Date.now();
+  if (wsAuthTokens.size >= WS_AUTH_TOKEN_MAX) {
+    for (const [tok, entry] of wsAuthTokens.entries()) {
+      if (entry.expiresAt <= now) wsAuthTokens.delete(tok);
+    }
+    if (wsAuthTokens.size >= WS_AUTH_TOKEN_MAX) {
+      const oldest = wsAuthTokens.keys().next().value;
+      if (oldest) wsAuthTokens.delete(oldest);
+    }
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  wsAuthTokens.set(token, { callsign: key, expiresAt: now + WS_AUTH_TOKEN_TTL_MS });
+  return token;
+}
+
+function verifyWsAuthToken(token, callsign) {
+  if (typeof token !== 'string' || token.length !== 48) return false;
+  const entry = wsAuthTokens.get(token);
+  if (!entry) return false;
+  if (entry.expiresAt <= Date.now()) {
+    wsAuthTokens.delete(token);
+    return false;
+  }
+  const key = profileStore.normalizeCallsign(callsign);
+  if (entry.callsign.length !== key.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(entry.callsign, 'utf8'), Buffer.from(key, 'utf8'));
+  } catch {
+    return false;
+  }
+}
 const betaFeedbackRing = [];
 const betaRateLimits = new Map();
+function pruneExpiredRateLimits(now) {
+  for (const [k, entry] of betaRateLimits.entries()) {
+    if (now - entry.start >= entry.windowMs) {
+      betaRateLimits.delete(k);
+    }
+  }
+}
+
 function checkBetaRateLimit(key, maxHits, windowMs) {
   const now = Date.now();
   const prev = betaRateLimits.get(key);
-  if (!prev || now - prev.start >= windowMs) {
-    betaRateLimits.set(key, { start: now, count: 1 });
+  if (prev) {
+    if (now - prev.start >= prev.windowMs) {
+      betaRateLimits.set(key, { start: now, count: 1, windowMs });
+      return true;
+    }
+    if (prev.count >= maxHits) return false;
+    prev.count += 1;
     return true;
   }
-  if (prev.count >= maxHits) return false;
-  prev.count += 1;
+  if (betaRateLimits.size >= RATE_LIMIT_MAX_ENTRIES) {
+    pruneExpiredRateLimits(now);
+    if (betaRateLimits.size >= RATE_LIMIT_MAX_ENTRIES) {
+      return false;
+    }
+  }
+  betaRateLimits.set(key, { start: now, count: 1, windowMs });
   return true;
+}
+
+function isRateLimited(key, maxHits, windowMs) {
+  const now = Date.now();
+  const prev = betaRateLimits.get(key);
+  if (!prev) return false;
+  if (now - prev.start >= (prev.windowMs || windowMs)) {
+    betaRateLimits.delete(key);
+    return false;
+  }
+  return prev.count >= maxHits;
+}
+
+function isAuthRateLimited(ip, normalizedCallsign) {
+  const now = Date.now();
+  if (isRateLimited('auth:ip:' + ip, AUTH_IP_MAX, AUTH_RATE_WINDOW_MS)) return true;
+  if (normalizedCallsign && isRateLimited('auth:ic:' + ip + ':' + normalizedCallsign, AUTH_IP_CALLSIGN_MAX, AUTH_RATE_WINDOW_MS)) {
+    return true;
+  }
+  if (betaRateLimits.size >= RATE_LIMIT_MAX_ENTRIES) {
+    pruneExpiredRateLimits(now);
+    if (betaRateLimits.size >= RATE_LIMIT_MAX_ENTRIES) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function recordAuthFailure(ip, normalizedCallsign) {
+  checkBetaRateLimit('auth:ip:' + ip, AUTH_IP_MAX, AUTH_RATE_WINDOW_MS);
+  if (normalizedCallsign) {
+    checkBetaRateLimit('auth:ic:' + ip + ':' + normalizedCallsign, AUTH_IP_CALLSIGN_MAX, AUTH_RATE_WINDOW_MS);
+  }
 }
 
 function readJsonBody(req) {
@@ -146,12 +305,24 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 503, { ok: false, persisted: false, error: 'Server shutting down' });
       return;
     }
+    const clientIp = getClientIp(req);
     const body = await readJsonBody(req);
+    const reqKey = profileStore.normalizeCallsign(body.callsign);
+    if (isAuthRateLimited(clientIp, reqKey)) {
+      sendJson(res, 429, { ok: false, error: 'Too many authentication attempts' });
+      return;
+    }
     const result = profileStore.loginOrCreate(body.callsign, body.pin || '');
+    if (!result.ok) {
+      recordAuthFailure(clientIp, reqKey);
+    }
     if (result.ok && profileStore.isPgEnabled && result.profile) {
       result.persisted = await profileStore.flushKey(result.profile.callsign);
       delete result.persistencePending;
       if (!result.persisted) result.storageError = profileStore.lastSaveError?.code || 'DB_WRITE_FAILED';
+    }
+    if (result.ok && result.profile) {
+      result.authToken = issueWsAuthToken(result.profile.callsign);
     }
     sendJson(res, result.ok ? 200 : 401, result);
     return;
@@ -194,7 +365,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (urlPath === '/api/telemetry' && req.method === 'POST') {
-    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+    const ip = getClientIp(req);
     if (!checkBetaRateLimit('tel:' + ip, 30, 60_000)) {
       sendJson(res, 429, { ok: false, error: 'Telemetry rate limit exceeded' });
       return;
@@ -224,7 +395,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (urlPath === '/api/feedback' && req.method === 'POST') {
-    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+    const ip = getClientIp(req);
     if (!checkBetaRateLimit('fb:' + ip, 5, 300_000)) {
       sendJson(res, 429, { ok: false, error: 'Feedback rate limit exceeded' });
       return;
@@ -2601,9 +2772,10 @@ const tickTimer = setInterval(() => {
 
 const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 });
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
   const colorIdx = players.size;
   const player = createPlayer({ ws, name: `PILOT-${nextId}`, colorIndex: colorIdx });
+  player.clientIp = getClientIp(req);
   const initialRoom = getRoomState(player.roomCode || 'PUBLIC');
 
   send(ws, {
@@ -2677,6 +2849,50 @@ wss.on('connection', (ws) => {
       matchmaker.removePlayer(player.id);
       const prevRoom = player.roomCode || 'PUBLIC';
       const nextRoom = typeof msg.roomCode === 'string' ? sanitizeRoomCode(msg.roomCode) : prevRoom;
+
+      const reqName = typeof msg.name === 'string' && msg.name.trim() ? msg.name.trim().slice(0, 16) : '';
+      const effectiveName = reqName || player.name || '';
+      let authLoginRes = null;
+      let authNormalizedKey = effectiveName ? profileStore.normalizeCallsign(effectiveName) : null;
+      if (authNormalizedKey && profileStore.isPinProtected(authNormalizedKey)) {
+        const clientIp = player.clientIp || 'unknown';
+        if (isAuthRateLimited(clientIp, authNormalizedKey)) {
+          player.paused = true;
+          send(ws, {
+            type: 'join_rejected',
+            reason: 'Too many authentication attempts',
+            code: 'AUTH_RATE_LIMITED',
+            roomCode: nextRoom,
+          });
+          send(ws, { type: 'matchmaking_status', state: 'failed', error: 'Too many authentication attempts' });
+          return;
+        }
+        const tokenValid = verifyWsAuthToken(msg.authToken, authNormalizedKey);
+        const alreadyAuthed = player.authenticatedCallsign === authNormalizedKey;
+        if (tokenValid || alreadyAuthed) {
+          const pub = profileStore.getPublic(authNormalizedKey);
+          authLoginRes = pub ? { ok: true, profile: pub } : { ok: false, error: 'Profile unavailable' };
+        } else if (typeof msg.pin === 'string' && msg.pin.length > 0) {
+          authLoginRes = profileStore.loginOrCreate(authNormalizedKey, msg.pin);
+        } else {
+          authLoginRes = { ok: false, error: 'Authentication required for this callsign' };
+        }
+        if (!authLoginRes || !authLoginRes.ok) {
+          recordAuthFailure(clientIp, authNormalizedKey);
+          player.paused = true;
+          send(ws, {
+            type: 'join_rejected',
+            reason: 'Authentication required for this callsign',
+            code: 'AUTH_REQUIRED',
+            roomCode: nextRoom,
+          });
+          send(ws, { type: 'matchmaking_status', state: 'failed', error: 'Authentication required for this callsign' });
+          return;
+        }
+      } else if (reqName) {
+        authLoginRes = profileStore.loginOrCreate(reqName);
+      }
+
       if (!matchmaker.hasCapacity(nextRoom, player.id)) {
         send(ws, { type: 'join_rejected', reason: 'Room is full', roomCode: nextRoom });
         send(ws, { type: 'matchmaking_status', state: 'failed', error: 'Room is full' });
@@ -2719,17 +2935,19 @@ wss.on('connection', (ws) => {
         player.attachments = msg.attachments;
         refillPlayerAmmo(player);
       }
-      if (typeof msg.name === 'string' && msg.name.trim()) {
-        player.name = msg.name.trim().slice(0, 16);
-        const loginRes = profileStore.loginOrCreate(player.name);
-        if (loginRes.ok && player.ws) {
-          const lvl = loginRes.profile.level || 1;
-          const reqSkin = msg.skinId || loginRes.profile.skinId || 'standard';
-          const reqCamo = msg.camoId || loginRes.profile.camoId || 'matte_black';
-          player.skinId = resolveCosmetic(OPERATOR_SKINS, 'standard', reqSkin, lvl).id;
-          player.camoId = resolveCosmetic(WEAPON_CAMOS, 'matte_black', reqCamo, lvl).id;
-          const synced = profileStore.setCosmetics(player.name, { skinId: player.skinId, camoId: player.camoId }) || loginRes.profile;
-          send(player.ws, { type: 'profile_update', profile: synced });
+      if (reqName || (authLoginRes && authLoginRes.ok)) {
+        if (reqName) player.name = reqName;
+        if (authLoginRes && authLoginRes.ok) {
+          player.authenticatedCallsign = authNormalizedKey;
+          if (player.ws) {
+            const lvl = authLoginRes.profile.level || 1;
+            const reqSkin = msg.skinId || authLoginRes.profile.skinId || 'standard';
+            const reqCamo = msg.camoId || authLoginRes.profile.camoId || 'matte_black';
+            player.skinId = resolveCosmetic(OPERATOR_SKINS, 'standard', reqSkin, lvl).id;
+            player.camoId = resolveCosmetic(WEAPON_CAMOS, 'matte_black', reqCamo, lvl).id;
+            const synced = profileStore.setCosmetics(player.name, { skinId: player.skinId, camoId: player.camoId }) || authLoginRes.profile;
+            send(player.ws, { type: 'profile_update', profile: synced });
+          }
         }
       }
       if (switchedRoom) {
@@ -2829,6 +3047,10 @@ wss.on('connection', (ws) => {
         );
       }
     } else if (msg.type === 'set_cosmetics') {
+      const normalizedSelf = profileStore.normalizeCallsign(player.name);
+      if (profileStore.isPinProtected(normalizedSelf) && player.authenticatedCallsign !== normalizedSelf) {
+        return;
+      }
       const prof = profileStore.getPublic(player.name);
       const lvl = prof ? prof.level : 1;
       if (typeof msg.skinId === 'string') {
