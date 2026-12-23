@@ -19,11 +19,6 @@ const INTEGRATED_PIXEL_BUDGETS = Object.freeze({
   cinematic: 1_750_000,
 });
 
-/**
- * Computes an intelligent renderer pixel ratio that avoids wasteful supersampling
- * above native display resolution on integrated/mid-range GPUs and applies a smooth
- * fragment pixel-budget cap at >720p viewports (e.g. 1920x1080 on AMD/Intel iGPUs).
- */
 export function computeIntelligentPixelRatio({
   effectiveTier = 'medium',
   detectedTier = 'medium',
