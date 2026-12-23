@@ -782,6 +782,47 @@ async function run() {
     await httpHardSrv.stop();
   }
 
+  console.log('\n=== 9. HSTS Production-Only Security Header ===');
+  const devHdrSrv = await startIsolatedServer(3401, { NODE_ENV: '', RENDER: '' });
+  try {
+    const devHome = await fetch(`${devHdrSrv.baseUrl}/`);
+    const devLb = await fetch(`${devHdrSrv.baseUrl}/api/leaderboard`);
+    assert.equal(devHome.status, 200);
+    assert.equal(devLb.status, 200);
+    assert.equal(devHome.headers.get('strict-transport-security'), null, 'HSTS must be absent in local dev mode');
+    assert.equal(devLb.headers.get('strict-transport-security'), null, 'HSTS must be absent on API in local dev mode');
+    assert.equal(devHome.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(devHome.headers.get('x-frame-options'), 'DENY');
+    assert.equal(devHome.headers.get('referrer-policy'), 'no-referrer');
+  } finally {
+    await devHdrSrv.stop();
+  }
+
+  const prodHdrSrv = await startIsolatedServer(3402, { NODE_ENV: 'production', RENDER: '' });
+  try {
+    const prodHome = await fetch(`${prodHdrSrv.baseUrl}/`);
+    const prodLb = await fetch(`${prodHdrSrv.baseUrl}/api/leaderboard`);
+    assert.equal(prodHome.status, 200);
+    assert.equal(prodLb.status, 200);
+    assert.equal(prodHome.headers.get('strict-transport-security'), 'max-age=31536000');
+    assert.equal(prodLb.headers.get('strict-transport-security'), 'max-age=31536000');
+    assert.equal(prodHome.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(prodHome.headers.get('x-frame-options'), 'DENY');
+    assert.equal(prodHome.headers.get('referrer-policy'), 'no-referrer');
+  } finally {
+    await prodHdrSrv.stop();
+  }
+
+  const renderHdrSrv = await startIsolatedServer(3403, { NODE_ENV: '', RENDER: 'true' });
+  try {
+    const renderHome = await fetch(`${renderHdrSrv.baseUrl}/`);
+    assert.equal(renderHome.status, 200);
+    assert.equal(renderHome.headers.get('strict-transport-security'), 'max-age=31536000');
+  } finally {
+    await renderHdrSrv.stop();
+  }
+  console.log('  PASS: HSTS present with exact max-age=31536000 in production/Render mode and absent in local dev');
+
   console.log('\nALL WEBSOCKET AUTHENTICATION HARDENING CHECKS PASSED.');
 }
 
