@@ -122,7 +122,7 @@ try {
   assert.equal(cPrivA2.getState().botCount, 6, 'PRIVA must keep its 6 bots while second human remains');
   await cPrivA2.close();
   await sleep(250);
-  // Re-join PRIVA without requesting bots -> must have 0 bots because previous bots were cleaned up
+
   const cPrivACheck = await connectClient({ roomCode: 'PRIVA' });
   await waitForState(cPrivACheck, (st) => st.botCount === 0);
   assert.equal(cPrivACheck.getState().botCount, 0, 'Empty private room bots must be removed on last disconnect');
@@ -141,7 +141,7 @@ try {
   console.log('  PASS: PRIVB reduced 4 -> 2 while PUBLIC kept all 6 bots');
 
   console.log('\n=== Test F: Global Safety Limit (MAX_TOTAL_BOTS = 16) ===');
-  // Currently PUBLIC=6, PRIVB=2 (8 total). PRIVC requests 11 -> must be capped at 8 (total=16).
+
   const cPrivC = await connectClient({ roomCode: 'PRIVC', botCount: 11 });
   await waitForState(cPrivC, (st, ids) => st.botCount === 8 && ids.length === 8);
   assert.equal(cPrivC.getState().botCount, 8, 'PRIVC must be capped at remaining global budget (8)');
@@ -163,7 +163,7 @@ try {
   console.log('  PASS: 5 repeated identical set_bots calls produced 0 duplicate bots');
 
   console.log('\n=== Test H: Concurrent Overlapping Synchronization Requests ===');
-  // Fire overlapping bursts across 4 rooms simultaneously
+
   cPub.send({ type: 'set_bots', botCount: 5 });
   cPrivB.send({ type: 'set_bots', botCount: 5 });
   cPrivC.send({ type: 'set_bots', botCount: 5 });
@@ -199,12 +199,10 @@ try {
   await waitForState(cSw2, (st, ids) => st.botCount === 2 && ids.length === 2);
   const sw2IdsBefore = cSw2.getBotIds();
 
-  // Switch cSw1 from SW1 -> SW2 via existing join protocol
   cSw1.send({ type: 'join', roomCode: 'SW2', mapId: 'compound', mode: 'tdm' });
   await waitForState(cSw1, (st, ids) => st.botCount === 2 && ids.length === 2);
   await sleep(150);
 
-  // Verify SW1 bots were cleaned up when its last human switched to SW2
   const cSw1Probe = await connectClient({ roomCode: 'SW1' });
   await waitForState(cSw1Probe, (st) => st.botCount === 0);
   assert.equal(cSw1Probe.getState().botCount, 0, 'SW1 bots must be removed after last human switches rooms');
@@ -216,7 +214,7 @@ try {
   console.log('  PASS: Room switch SW1 -> SW2 cleaned up SW1 (0 bots) while keeping SW2 (2) and PUBLIC (4) intact');
 
   console.log('\n=== Test J: Invalid & Edge-Case Inputs ===');
-  // Empty and malformed room codes fall back to PUBLIC via sanitizeRoomCode()
+
   const cEmptyRc = await connectClient({ roomCode: '' });
   await waitForState(cEmptyRc, (st, ids) => st.botCount === 4 && ids.length === 4);
   assert.deepEqual(cEmptyRc.getBotIds(), pubIdsBeforeSwitch, 'Empty room code must sanitize to PUBLIC');
@@ -224,7 +222,6 @@ try {
   await waitForState(cBadRc, (st, ids) => st.botCount === 4 && ids.length === 4);
   assert.deepEqual(cBadRc.getBotIds(), pubIdsBeforeSwitch, 'Malformed room code must sanitize to PUBLIC');
 
-  // Negative bot count clamps to 0; non-numeric / NaN botCount handled safely; oversized count capped
   const cEdge = await connectClient({ roomCode: 'EDGE1', botCount: 3 });
   await waitForState(cEdge, (st, ids) => st.botCount === 3 && ids.length === 3);
   cEdge.send({ type: 'set_bots', botCount: -5 });
