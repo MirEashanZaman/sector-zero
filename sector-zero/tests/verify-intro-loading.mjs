@@ -30,7 +30,7 @@ console.log('=== 1. Creator Config, First-Launch, Subsequent & Disabled Intro Mo
 {
   assert.equal(INTRO_CONFIG.gameTitle, 'SECTOR ZERO');
   assert.equal(INTRO_CONFIG.gameSubtitle, 'TACTICAL MULTIPLAYER EXPERIENCE');
-  assert.equal(INTRO_CONFIG.creatorName, '[YOUR NAME]', 'Creator name must use documented placeholder, never invented');
+  assert.equal(INTRO_CONFIG.creatorName, 'Mir Eashan Zaman', 'Official creator identity must be Mir Eashan Zaman');
 
   const st1 = makeMemStorage();
   assert.equal(getIntroMode(st1), INTRO_MODES.FIRST_LAUNCH);
@@ -146,6 +146,8 @@ console.log('\n=== 4. Intro Overlay, Creator Credit & Settings UI Checks ===');
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing Phase 10.5 UI element #${id}`);
   }
+  assert.ok(!html.includes('[YOUR NAME]'), 'No [YOUR NAME] placeholder may remain in index.html');
+  assert.ok(html.includes('MIR EASHAN ZAMAN'), 'Official creator identity must be present in index.html');
   const css = fs.readFileSync(path.join(REPO, 'public/style.css'), 'utf8');
   assert.ok(css.includes('#intro-overlay'), 'style.css must style #intro-overlay');
   assert.ok(css.includes('#btn-skip-intro'), 'style.css must style #btn-skip-intro');
