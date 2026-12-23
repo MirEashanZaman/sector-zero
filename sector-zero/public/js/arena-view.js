@@ -266,7 +266,7 @@ function getOutpostSignMaterial(key, title, subtitle, accentHex = '#d98a36') {
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#24292d';
   ctx.fillRect(0, 0, c.width, c.height);
-  // Industrial stencil hazard header strip
+
   ctx.fillStyle = accentHex;
   ctx.fillRect(0, 0, c.width, 16);
   ctx.fillStyle = '#1b1f22';
@@ -665,7 +665,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           }
         }
         if (!isLow) {
-          // Industrial deck perimeter corner stanchions & top rail bar (flush outside deck edge)
+
           const rH = 0.85;
           const halfW = b.size[0] * 0.5;
           const halfD = b.size[2] * 0.5;
@@ -677,7 +677,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             barZ.position.set(b.center[0] + side * (halfW - 0.08), b.max[1] + rH, b.center[2]);
             arenaGroup.add(barZ);
           }
-          // Compact industrial exhaust housing + comms mast on outer corner
+
           const ox = b.id === 'tower_nw' ? -1 : 1;
           const oz = b.id === 'tower_nw' ? -1 : 1;
           const box = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.82, 1.05), hvacMat);
@@ -690,7 +690,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
 
       if (isAiub && b.id === 'aiub_sky_bridge') {
-        // Modern campus skybridge steel-and-glass side balustrades + overhead sun-shading pergola beams
+
         const railH = 0.92;
         for (const xSide of [-1, 1]) {
           const xPos = b.center[0] + xSide * (b.size[0] * 0.5 - 0.08);
@@ -778,7 +778,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       baseSkirt.receiveShadow = true;
       arenaGroup.add(baseSkirt);
     } else if (isAiub && b.style === 'pillar' && b.size[0] >= 2.5) {
-      // Modern university academic towers (aiub_acad_pil_*) & Main Gate piers (aiub_gate_pil_*)
+
       const plinth = new THREE.Mesh(
         new THREE.BoxGeometry(b.size[0] + 0.28, 0.55, b.size[2] + 0.28),
         concreteCapMat
@@ -816,7 +816,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           }
         }
         if (b.id.startsWith('aiub_acad_pil_')) {
-          // Recessed campus glass curtain-wall windows + sun-shade louver fins + rooftop HVAC/solar detail
+
           for (const lvl of [1.85, 4.65]) {
             const winZ = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.32, b.size[2] + 0.12), archGlassMat);
             winZ.position.set(b.center[0], b.min[1] + lvl, b.center[2]);
@@ -962,7 +962,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         arenaGroup.add(mast);
       }
       if (isOutpost && (b.id === 'silo_ne' || b.id === 'silo_sw')) {
-        // Elevated industrial service collar, hopper crown, twin exhaust pipes & amber warning beacon
+
         const collar = new THREE.Mesh(
           new THREE.BoxGeometry(b.size[0] + 0.56, 0.18, b.size[2] + 0.56),
           rustSteelMat
@@ -1090,18 +1090,16 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
 
   if (isKillhouse && !isUltraLow) {
-    // 1. Tactical CQB Floor: dark rubberized shoothouse floor pad + painted lane markings (3 lean build-owned materials)
+
     const khRubberMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x262b31, roughness: 0.86, metalness: 0.08 }));
     const khLaneMarkMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xd4a442, roughness: 0.72, metalness: 0.06 }));
 
-    // Rubberized ballistic floor inside Central Shoothouse (15.4 x 11.6)
     const shFloor = new THREE.Mesh(new THREE.PlaneGeometry(15.4, 11.6), khRubberMat);
     shFloor.rotation.x = -Math.PI / 2;
     shFloor.position.set(0, 0.015, 0);
     shFloor.receiveShadow = !isLow;
     arenaGroup.add(shFloor);
 
-    // West & East Cargo Lane rubberized staging strips
     for (const xLane of [-18, 18]) {
       const strip = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 22.0), khRubberMat);
       strip.rotation.x = -Math.PI / 2;
@@ -1116,7 +1114,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // Breach-entry safety strips at North/South Shoothouse entries & South Breach staging line
     for (const zBreach of [-6.2, 6.2, 15.0]) {
       const bStrip = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 0.42), hazardMat);
       bStrip.rotation.x = -Math.PI / 2;
@@ -1124,7 +1121,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       arenaGroup.add(bStrip);
     }
 
-    // 2. Central Shoothouse overhead open-grid tactical gantry truss + overhead range work-lights (no solid roof!)
     for (const xBeam of [-7.4, -3.2, 3.2, 7.4]) {
       const beamZ = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 11.8), darkSteelMat);
       beamZ.position.set(xBeam, 3.24, 0);
@@ -1135,13 +1131,13 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       beamX.position.set(0, 3.24, zBeam);
       arenaGroup.add(beamX);
     }
-    // Breach entry header lintels on North/South shoothouse gaps (y=2.92, above player height)
+
     for (const zGate of [-5.5, 5.5]) {
       const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.22, 0.44), hazardMat);
       lintel.position.set(0, 2.95, zGate);
       arenaGroup.add(lintel);
     }
-    // 4 overhead glowing work-light housings mounted to the open truss
+
     if (!isLow) {
       for (const [lx, lz] of [[-3.2, -2.6], [3.2, -2.6], [-3.2, 2.6], [3.2, 2.6]]) {
         const housing = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.34), darkSteelMat);
@@ -1154,7 +1150,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // 3. Overwatch Office (0, -18, 12x8x3.8) tactical control-tower framing & signage
     const overwatchSignMat = getKillhouseSignMaterial('overwatch', 'OVERWATCH CONTROL', 'RANGE SAFETY & TELEMETRY', '#5eb8e6');
     const shoothouseSignMat = getKillhouseSignMaterial('shoothouse', 'SHOOTHOUSE — LIVE CQB', 'SECTOR ZERO — RANGE 01', '#e0a238');
     const westCargoSignMat = getKillhouseSignMaterial('west_cargo', 'WEST CARGO LANE', 'BREACH BAY 01', '#d98438');
@@ -1171,7 +1166,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         arenaGroup.add(pil);
       }
     }
-    // Overwatch illuminated header signboard facing the Shoothouse (y=5.65, above 2nd-floor rail)
+
     const owFrame = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.45, 0.16), darkSteelMat);
     owFrame.position.set(0, 5.65, -13.68);
     arenaGroup.add(owFrame);
@@ -1184,7 +1179,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       arenaGroup.add(strut);
     }
 
-    // 4. Perimeter wall tactical range signage & horizontal steel conduit rail
     const perimSignGeom = new THREE.PlaneGeometry(6.6, 2.05);
     const perimSigns = [
       { x: 0, z: -arenaHalf + 0.74, ry: 0, mat: overwatchSignMat },
@@ -1215,26 +1209,23 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
 
   if (isAiub && !isUltraLow) {
-    // 1. Campus Grounds: warm travertine pedestrian promenades, courtyard plazas, lawn curb & athletic field lines
+
     const campusWalkMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xbdb6a6, roughness: 0.88, metalness: 0.03 }));
     const campusNavyMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x22466e, roughness: 0.62, metalness: 0.24 }));
     const campusTrimWhiteMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xe6e3da, roughness: 0.84, metalness: 0.03 }));
 
-    // N-S Main Academic Promenade (D-Building <-> Central Field <-> Annex Hall)
     const walkNS = new THREE.Mesh(new THREE.PlaneGeometry(10.0, arenaHalf * 2 - 4.0), campusWalkMat);
     walkNS.rotation.x = -Math.PI / 2;
     walkNS.position.set(0, 0.012, 0);
     walkNS.receiveShadow = !isLow;
     arenaGroup.add(walkNS);
 
-    // E-W Campus Crosswalk (Sky Bridge <-> Central Field <-> Main Gate)
     const walkEW = new THREE.Mesh(new THREE.PlaneGeometry(arenaHalf * 2 - 4.0, 9.6), campusWalkMat);
     walkEW.rotation.x = -Math.PI / 2;
     walkEW.position.set(0, 0.011, 0);
     walkEW.receiveShadow = !isLow;
     arenaGroup.add(walkEW);
 
-    // Perimeter stone curb border framing the 24x22 central grass lawn
     for (const zEdge of [-11.2, 11.2]) {
       const curb = new THREE.Mesh(new THREE.BoxGeometry(24.8, 0.06, 0.45), campusTrimWhiteMat);
       curb.position.set(0, 0.03, zEdge);
@@ -1248,7 +1239,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       arenaGroup.add(curb);
     }
 
-    // Crisp athletic field touchlines & center halfway line on top of the 24x22 lawn (y=0.028)
     for (const zLine of [-9.5, 0, 9.5]) {
       const line = new THREE.Mesh(new THREE.PlaneGeometry(21.0, 0.16), campusTrimWhiteMat);
       line.rotation.x = -Math.PI / 2;
@@ -1262,7 +1252,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       arenaGroup.add(line);
     }
 
-    // 2. D-Building (0, -24) & Annex Hall (0, 24) Academic Architecture & Neutral Campus Signage
     const northPavSignMat = getAiubSignMaterial('north_pav', 'NORTH PAVILION', 'SCIENCE & ENGINEERING', '#1f5a99');
     const annexSignMat = getAiubSignMaterial('annex', 'ANNEX HALL', 'ACADEMIC COMMONS', '#1f5a99');
     const gateSignMat = getAiubSignMaterial('gate', 'MAIN CAMPUS GATE', 'EAST PROMENADE — SECTOR 01', '#22466e');
@@ -1273,7 +1262,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       { z: 24, signMat: annexSignMat, faceZ: 18.62, faceRot: Math.PI },
     ];
     for (const bcfg of acadBldgs) {
-      // Navy architectural roofline fascia band + crisp white stone cornice
+
       const fascia = new THREE.Mesh(new THREE.BoxGeometry(14.48, 0.32, 10.48), campusNavyMat);
       fascia.position.set(0, 3.88, bcfg.z);
       fascia.receiveShadow = !isLow;
@@ -1287,7 +1276,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         }
       }
 
-      // Academic header signboard mounted cleanly above the 2nd-floor parapet rail
       const frame = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.48, 0.16), campusNavyMat);
       frame.position.set(0, 5.9, bcfg.faceZ);
       arenaGroup.add(frame);
@@ -1302,13 +1290,11 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // Main Gate Beam neutral portal signboard facing Central Field (x=30.52, y=7.0, z=0)
     const gateSign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.1), gateSignMat);
     gateSign.position.set(30.56, 7.0, 0);
     gateSign.rotation.y = -Math.PI / 2;
     arenaGroup.add(gateSign);
 
-    // 3. Perimeter Campus Wall Architectural Band & Directional Signage
     const perimSignGeom = new THREE.PlaneGeometry(7.2, 2.2);
     const perimSigns = [
       { x: 0, z: -arenaHalf + 0.74, ry: 0, mat: northPavSignMat },
@@ -1339,28 +1325,25 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
 
   if (isOutpost && !isUltraLow) {
-    // 1. Industrial Foundry Yard: heavy concrete/asphalt haul roads, loading aprons, South Helipad, & drainage grates
+
     const yardAsphaltMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x35393e, roughness: 0.9, metalness: 0.06 }));
     const apronConcreteMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x626059, roughness: 0.92, metalness: 0.04 }));
     const yardYellowMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xd4a442, roughness: 0.78, metalness: 0.04 }));
     const yardWhiteMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xcac6bc, roughness: 0.82, metalness: 0.04 }));
     const drainGrateMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.65, metalness: 0.72 }));
 
-    // N-S Foundry Haul Road (between North Trench, Central Foundry, and South Helipad)
     const haulNS = new THREE.Mesh(new THREE.PlaneGeometry(16.0, arenaHalf * 2 - 4.0), yardAsphaltMat);
     haulNS.rotation.x = -Math.PI / 2;
     haulNS.position.set(0, 0.013, 0);
     haulNS.receiveShadow = !isLow;
     arenaGroup.add(haulNS);
 
-    // E-W Industrial Freight Lane (connecting West Yard & East Dock)
     const haulEW = new THREE.Mesh(new THREE.PlaneGeometry(arenaHalf * 2 - 4.0, 14.0), yardAsphaltMat);
     haulEW.rotation.x = -Math.PI / 2;
     haulEW.position.set(0, 0.011, 0);
     haulEW.receiveShadow = !isLow;
     arenaGroup.add(haulEW);
 
-    // Central Foundry concrete loading aprons (North & South doors)
     for (const zApron of [-11.5, 11.5]) {
       const apron = new THREE.Mesh(new THREE.PlaneGeometry(20.0, 8.5), apronConcreteMat);
       apron.rotation.x = -Math.PI / 2;
@@ -1374,7 +1357,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       arenaGroup.add(stripe);
     }
 
-    // West Yard & East Dock loading bay pads
     for (const xBay of [-34, 34]) {
       const bay = new THREE.Mesh(new THREE.PlaneGeometry(11.0, 12.0), apronConcreteMat);
       bay.rotation.x = -Math.PI / 2;
@@ -1389,7 +1371,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // South Helipad (0, 32) painted pad + H marking
     const padBase = new THREE.Mesh(new THREE.CircleGeometry(6.8, 24), apronConcreteMat);
     padBase.rotation.x = -Math.PI / 2;
     padBase.position.set(0, 0.016, 32);
@@ -1410,7 +1391,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     hCross.position.set(0, 0.02, 32);
     arenaGroup.add(hCross);
 
-    // Subtle haul road shoulder lines & drainage grates
     const grateGeom = new THREE.PlaneGeometry(0.9, 2.2);
     for (const xSide of [-8.2, 8.2]) {
       for (const zGrate of [-34, -20, 20, 34]) {
@@ -1421,14 +1401,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // 2. Central Foundry (0, 0, 16x12x4.0) architectural detailing, rooftop exhausts & signage
     const foundrySignMat = getOutpostSignMaterial('foundry', 'CENTRAL FOUNDRY', 'SECTOR ZERO — SMELTER OPS', '#d98a36');
     const northSignMat = getOutpostSignMaterial('north', 'INDUSTRIAL ZONE', 'AUTHORIZED PERSONNEL ONLY', '#c99c38');
     const southSignMat = getOutpostSignMaterial('south', 'LOADING AREA', 'SOUTH HELIPAD — BAY 04', '#d98a36');
     const westSignMat = getOutpostSignMaterial('west', 'MAINTENANCE', 'WEST YARD — SECTOR 02', '#7a9ea8');
     const eastSignMat = getOutpostSignMaterial('east', 'EAST DOCK', 'FREIGHT & LOGISTICS', '#8fa368');
 
-    // Heavy structural steel cornice & corner/mid-span I-beam pilasters on Central Foundry
     const foundryCornice = new THREE.Mesh(new THREE.BoxGeometry(16.48, 0.26, 12.48), rustSteelMat);
     foundryCornice.position.set(0, 3.88, 0);
     foundryCornice.receiveShadow = !isLow;
@@ -1442,7 +1420,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // North & South Foundry illuminated header signboards (mounted cleanly above 2nd-floor parapet at y=5.95)
     for (const dir of [-1, 1]) {
       const zSign = dir * 6.08;
       const frame = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.55, 0.2), darkSteelMat);
@@ -1459,7 +1436,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // Twin Foundry rooftop exhaust smokestacks + industrial blower housing on non-blocking west corners
     if (!isLow) {
       for (const zStack of [-4.9, 4.9]) {
         const stackBase = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.85, 1.4), hvacMat);
@@ -1474,7 +1450,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // 3. Perimeter wall restrained signage & horizontal steel reveal band
     const perimSignGeom = new THREE.PlaneGeometry(7.6, 2.35);
     const perimSigns = [
       { x: 0, z: -arenaHalf + 0.74, ry: 0, mat: northSignMat },
@@ -1505,7 +1480,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   }
 
   if (isDistrict && !isUltraLow) {
-    // 1. Urban asphalt Main Boulevard (N-S) & Cross Avenue (E-W), merged into arenaGroup
+
     const asphaltMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x2d3239, roughness: 0.88, metalness: 0.06 }));
     const sidewalkTrimMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x737982, roughness: 0.9, metalness: 0.04 }));
     const roadYellowMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xd9b85b, roughness: 0.78, metalness: 0.04 }));
@@ -1523,7 +1498,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     aveEW.receiveShadow = !isLow;
     arenaGroup.add(aveEW);
 
-    // Flush curb borders along N-S Boulevard & E-W Avenue (split around central intersection)
     for (const side of [-1, 1]) {
       for (const zSeg of [-27.2, 27.2]) {
         const curbNS = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.04, 38.6), sidewalkTrimMat);
@@ -1539,7 +1513,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // Double yellow centerlines & dashed lane dividers
     const dblLineGeomNS = new THREE.PlaneGeometry(0.14, 11.0);
     for (const zCenter of [-38.5, 38.5]) {
       for (const dx of [-0.2, 0.2]) {
@@ -1568,7 +1541,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // Zebra crosswalks around central Main Blvd intersection
     const xwalkNS = new THREE.PlaneGeometry(0.75, 2.6);
     for (const zWalk of [-9.2, 9.2]) {
       for (let sx = -8.5; sx <= 8.5; sx += 1.7) {
@@ -1588,7 +1560,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // 2. North HQ & South Depot architectural facade detailing + sector signage
     const nhqSignMat = getDistrictSignMaterial('nhq', 'NORTH HQ', 'SECTOR 04 — COMMAND', '#e6a84c');
     const sdepSignMat = getDistrictSignMaterial('sdep', 'SOUTH DEPOT', 'TRANSIT & LOGISTICS', '#5ec2e6');
     const westSignMat = getDistrictSignMaterial('west', 'WEST ALLEY', 'INDUSTRIAL ACCESS', '#d98a4e');
@@ -1599,13 +1570,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       { z: 24, signMat: sdepSignMat, faceSignZ: 18.62, faceRot: Math.PI },
     ];
     for (const cfg of bldgConfigs) {
-      // Facade cornice belt at roofline y=3.86
+
       const cornice = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.24, 10.4), concreteCapMat);
       cornice.position.set(0, 3.86, cfg.z);
       cornice.receiveShadow = !isLow;
       arenaGroup.add(cornice);
 
-      // Vertical corner & entrance-flanking pilasters
       for (const px of [-7.05, -2.05, 2.05, 7.05]) {
         for (const pz of [cfg.z - 5.05, cfg.z + 5.05]) {
           const pil = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.9, 0.28), darkSteelMat);
@@ -1614,7 +1584,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         }
       }
 
-      // Rooftop illuminated header signboard facing Main Blvd (above 2nd-floor rail, zero sightline block)
       const signFrame = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.55, 0.18), darkSteelMat);
       signFrame.position.set(0, 5.95, cfg.faceSignZ);
       arenaGroup.add(signFrame);
@@ -1623,14 +1592,12 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       signFace.rotation.y = cfg.faceRot;
       arenaGroup.add(signFace);
 
-      // Side parapet sign struts
       for (const sx of [-2.4, 2.4]) {
         const strut = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 0.12), darkSteelMat);
         strut.position.set(sx, 5.2, cfg.faceSignZ);
         arenaGroup.add(strut);
       }
 
-      // Rooftop comms mast on west corner of roof parapet (non-blocking)
       if (!isLow) {
         const roofMast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 3.2, 6), galvRailMat);
         roofMast.position.set(-6.7, 6.8, cfg.z + (cfg.z < 0 ? -4.7 : 4.7));
@@ -1638,7 +1605,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       }
     }
 
-    // 3. Perimeter urban architectural horizontal reveal bands & district wall signage
     const perimSignGeom = new THREE.PlaneGeometry(7.2, 2.25);
     const perimSigns = [
       { x: 0, z: -arenaHalf + 0.74, ry: 0, mat: nhqSignMat },
@@ -1653,7 +1619,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       arenaGroup.add(sMesh);
     }
     if (!isLow) {
-      // Mid-height architectural reveal band along all 4 perimeter walls
+
       const bandNS = new THREE.BoxGeometry(arenaHalf * 2 - 1.2, 0.34, 0.22);
       const bandEW = new THREE.BoxGeometry(0.22, 0.34, arenaHalf * 2 - 1.2);
       for (const zSide of [-1, 1]) {
@@ -1840,7 +1806,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         }
       }
     } else if (isDistrict) {
-      // Coherent dusk urban skyline (stepped towers, rooftop penthouses, aviation beacons, no silos)
+
       const makeUrbanFacadeTex = (tintHex, litChance) => {
         const c = document.createElement('canvas');
         c.width = 256;
@@ -1909,7 +1875,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         baseTower.rotation.y = angle;
         arenaGroup.add(baseTower);
 
-        // Stepped upper penthouse on taller towers
         if (h >= 28) {
           const phH = 5.5 + (i % 3) * 2.2;
           const ph = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, phH, d * 0.62), mat);
@@ -1928,7 +1893,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         }
       }
     } else if (isOutpost) {
-      // Dawn industrial skyline: distant factory halls, twin smokestacks, storage tanks & water towers (strictly outside arenaHalf=52)
+
       const factoryBodyMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x4b4f54, roughness: 0.86, metalness: 0.24 }));
       const factoryRoofMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.82, metalness: 0.35 }));
       const stackMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x5c5752, roughness: 0.84, metalness: 0.22 }));
@@ -1948,7 +1913,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         const kind = i % 4;
 
         if (kind === 0) {
-          // Industrial factory hall with pitched clerestory + tall smokestack
+
           const fw = 15 + (i % 3) * 4;
           const fh = 11 + (i % 3) * 3;
           const fd = 10 + (i % 2) * 3;
@@ -1970,7 +1935,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
             arenaGroup.add(beacon);
           }
         } else if (kind === 1) {
-          // Cylindrical refinery storage silos pair
+
           const sh = 14 + (i % 3) * 4;
           const siloA = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.4, sh, 12), stackMat);
           siloA.position.set(bx, sh / 2 - 1.5, bz);
@@ -1979,7 +1944,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           capA.position.set(bx, sh - 0.4, bz);
           arenaGroup.add(capA);
         } else if (kind === 2) {
-          // Elevated industrial water tower
+
           const legH = 16 + (i % 2) * 5;
           const towerBase = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.8, legH, 6), factoryRoofMat);
           towerBase.position.set(bx, legH / 2 - 1.5, bz);
@@ -1991,7 +1956,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           lid.position.set(bx, legH + 4.9, bz);
           arenaGroup.add(lid);
         } else {
-          // Tall warehouse / steel mill block with rooftop crane gantry silhouette
+
           const wh = 16 + ((i * 5) % 12);
           const block = new THREE.Mesh(new THREE.BoxGeometry(12, wh, 11), factoryBodyMat);
           block.position.set(bx, wh / 2 - 1.5, bz);
@@ -2004,7 +1969,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         }
       }
     } else if (isAiub) {
-      // Sunlit modern university campus horizon: limestone/glass academic halls + green perimeter tree canopies (strictly outside arenaHalf=46)
+
       const campusHallMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0xc9c5ba, roughness: 0.84, metalness: 0.06 }));
       const campusGlassBandMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x2c4b6e, roughness: 0.28, metalness: 0.58 }));
       const campusFoliageMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x45633f, roughness: 0.94, metalness: 0.02, flatShading: true }));
@@ -2035,7 +2000,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         }
       }
     } else if (isKillhouse) {
-      // Night-ops military training base perimeter: dark hangars, radar/comms masts & red beacons (strictly outside 32*sqrt(2)=45.25m)
+
       const khBaseSkyMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.86, metalness: 0.24 }));
       sharedSkylineMat = khBaseSkyMat;
       const baseCount = 16;
@@ -2045,7 +2010,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
         const bx = Math.cos(angle) * dist;
         const bz = Math.sin(angle) * dist;
         if (i % 2 === 0) {
-          // Military training hangar block with subtle warm bay strip
+
           const hw = 14 + (i % 3) * 3;
           const hh = 9 + (i % 3) * 2.5;
           const hd = 10;
@@ -2058,7 +2023,7 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
           cap.rotation.y = angle;
           arenaGroup.add(cap);
         } else {
-          // Night-ops range radar/comms watchtower silhouette
+
           const th = 16 + (i % 3) * 4;
           const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.85, th, 6), darkSteelMat);
           mast.position.set(bx, th / 2 - 1.0, bz);
@@ -3052,7 +3017,6 @@ function attachSpecOpsGear(rigged, characterId) {
       hg.add(helmet, goggles);
     }
 
-    // Subtle helmet/head IFF tactical strobe for team/enemy silhouette readability
     const headStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.018, 0.028), SHARED_IFF_MATS.neutral);
     headStrobe.position.set(0, 0.135, -0.055);
     hg.add(headStrobe);
@@ -3110,7 +3074,6 @@ function attachSpecOpsGear(rigged, characterId) {
     whip.position.set(-0.15, 0.41, -0.145);
     sg.add(radio, whip);
 
-    // Ballistic collar + sculpted shoulder armor pads + twin IFF shoulder/chest callsign patches
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.055, 12, 1, true), darkGearMat);
     collar.position.set(0, 0.255, 0.005);
     sg.add(collar);
