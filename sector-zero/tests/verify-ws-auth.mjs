@@ -611,6 +611,177 @@ async function run() {
     await proxySrv.stop();
   }
 
+  console.log('\n=== 8. /api/profile/hud PIN Rate Limiting & /api/report Hardening ===');
+  const httpHardSrv = await startIsolatedServer(3400, {
+    TRUST_PROXY: '1',
+    AUTH_RATE_WINDOW_MS: '60000',
+    AUTH_IP_CALLSIGN_MAX: '2',
+    AUTH_IP_MAX: '6',
+    REPORT_RATE_WINDOW_MS: '60000',
+    REPORT_IP_MAX: '2',
+  });
+  try {
+    const { baseUrl } = httpHardSrv;
+    const validHud = { 'touch-fire': { x: 82, y: 74, scale: 1.1, opacity: 0.9 } };
+
+    const hudReg = await (
+      await fetch(`${baseUrl}/api/profile/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.200' },
+        body: JSON.stringify({ callsign: 'HUD_VIP', pin: '2468' }),
+      })
+    ).json();
+    assert.equal(hudReg.ok, true);
+
+    const hudOkPin = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.200' },
+      body: JSON.stringify({ callsign: 'HUD_VIP', pin: '2468', hudLayout: validHud }),
+    });
+    assert.equal(hudOkPin.status, 200, 'Correct PIN on /api/profile/hud must succeed');
+    const hudOkJson = await hudOkPin.json();
+    assert.equal(hudOkJson.ok, true);
+    assert.equal(hudOkJson.profile.hudLayout['touch-fire'].x, 82);
+    assert.equal('pinHash' in hudOkJson.profile, false);
+    assert.equal('salt' in hudOkJson.profile, false);
+
+    const hudOkTok = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.200' },
+      body: JSON.stringify({
+        callsign: 'hud_vip',
+        authToken: hudReg.authToken,
+        hudLayout: { 'touch-fire': { x: 75, y: 70, scale: 1, opacity: 0.85 } },
+      }),
+    });
+    assert.equal(hudOkTok.status, 200, 'Valid authToken on /api/profile/hud must succeed');
+
+    const hudBad1 = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.201' },
+      body: JSON.stringify({ callsign: '  hud_vip ', pin: '0000', hudLayout: validHud }),
+    });
+    assert.equal(hudBad1.status, 401, 'Wrong PIN on /api/profile/hud must return 401');
+
+    const hudBad2 = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.201' },
+      body: JSON.stringify({ callsign: 'HUD_VIP!!!', pin: '1111', hudLayout: validHud }),
+    });
+    assert.equal(hudBad2.status, 401);
+
+    const hudRl = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.201' },
+      body: JSON.stringify({ callsign: 'HUD_VIP', pin: '2468', hudLayout: validHud }),
+    });
+    assert.equal(hudRl.status, 429, 'Callsign normalization variants must share rate-limit bucket and return 429');
+
+    const loginSharedRl = await fetch(`${baseUrl}/api/profile/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.201' },
+      body: JSON.stringify({ callsign: 'HUD_VIP', pin: '2468' }),
+    });
+    assert.equal(loginSharedRl.status, 429, 'Failed /api/profile/hud PIN attempts must share rate-limit bucket with /api/profile/login');
+
+    const otherHudReg = await (
+      await fetch(`${baseUrl}/api/profile/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.202' },
+        body: JSON.stringify({ callsign: 'OTHER_HUD_VIP', pin: '9753' }),
+      })
+    ).json();
+    assert.equal(otherHudReg.ok, true);
+
+    const crossTokRes = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.202' },
+      body: JSON.stringify({ callsign: 'HUD_VIP', authToken: otherHudReg.authToken, hudLayout: validHud }),
+    });
+    assert.equal(crossTokRes.status, 401, 'Cross-player authToken must be rejected with 401 on /api/profile/hud');
+
+    const forgedTokRes = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.202' },
+      body: JSON.stringify({ callsign: 'HUD_VIP', authToken: 'f'.repeat(48), hudLayout: validHud }),
+    });
+    assert.equal(forgedTokRes.status, 401, 'Forged authToken without valid PIN must be rejected with 401');
+
+    const crossRlRes = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.202' },
+      body: JSON.stringify({ callsign: 'HUD_VIP', pin: '2468', hudLayout: validHud }),
+    });
+    assert.equal(crossRlRes.status, 429, 'Cross-player and forged token failures must be recorded in shared rate limit');
+
+    const guestHudRes = await fetch(`${baseUrl}/api/profile/hud`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.203' },
+      body: JSON.stringify({ callsign: 'HUD_GUEST', hudLayout: validHud }),
+    });
+    assert.equal(guestHudRes.status, 200, 'Unprotected guest HUD layout save must succeed');
+    const guestProf = await (await fetch(`${baseUrl}/api/profile/HUD_GUEST`)).json();
+    assert.equal(guestProf.profile.hudLayout['touch-fire'].x, 82, 'Guest HUD layout must persist');
+
+    for (const rawBody of ['null', '[]', '"str"', '123', 'true']) {
+      const rNull = await fetch(`${baseUrl}/api/profile/hud`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.204' },
+        body: rawBody,
+      });
+      assert.equal(rNull.status, 400, `Non-object JSON body (${rawBody}) must return clean 400 without crashing`);
+    }
+
+    const repBad = await fetch(`${baseUrl}/api/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.210' },
+      body: JSON.stringify({ reporter: 'REP1', target: '', reason: 'spam' }),
+    });
+    assert.equal(repBad.status, 400, 'Empty report target must be rejected with 400');
+
+    const repBadType = await fetch(`${baseUrl}/api/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.210' },
+      body: JSON.stringify({ reporter: ['bad'], target: 'HUD_VIP', reason: 'aimbot' }),
+    });
+    assert.equal(repBadType.status, 400, 'Non-string reporter field must be rejected with 400');
+
+    const repRl1 = await fetch(`${baseUrl}/api/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.210' },
+      body: JSON.stringify({ reporter: 'REP1', target: 'HUD_VIP', reason: 'aimbot' }),
+    });
+    assert.equal(repRl1.status, 429, 'Excessive /api/report submissions from same IP must return 429');
+
+    const repPunct = await fetch(`${baseUrl}/api/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.212' },
+      body: JSON.stringify({ reporter: 'REP2', target: '!!!', reason: 'spam' }),
+    });
+    assert.equal(repPunct.status, 400, 'Punctuation-only report target must return 400');
+
+    const repEmoji = await fetch(`${baseUrl}/api/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.212' },
+      body: JSON.stringify({ reporter: 'REP2', target: '🔥🎯', reason: 'spam' }),
+    });
+    assert.equal(repEmoji.status, 400, 'Emoji-only report target must return 400');
+
+    const repOkOtherIp = await fetch(`${baseUrl}/api/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'True-Client-IP': '198.51.100.211' },
+      body: JSON.stringify({ reporter: 'LEGIT_REP', target: '  hud_vip  ', reason: 'unsporting' }),
+    });
+    assert.equal(repOkOtherIp.status, 200, 'Independent IP bucket must allow legitimate normalized report submission');
+    const repOkJson = await repOkOtherIp.json();
+    assert.equal(repOkJson.ok, true);
+    assert.equal(repOkJson.target, 'HUD_VIP');
+    assert.equal(repOkJson.reports, 1);
+    console.log('  PASS: /api/profile/hud PIN/token/cross-player/guest + JSON safety and /api/report validation/throttling verified');
+  } finally {
+    await httpHardSrv.stop();
+  }
+
   console.log('\nALL WEBSOCKET AUTHENTICATION HARDENING CHECKS PASSED.');
 }
 
