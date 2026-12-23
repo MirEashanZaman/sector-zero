@@ -1,6 +1,4 @@
-// Centralized animation state foundation for SECTOR ZERO (Phase 9.3).
-// Provides explicit state enums, transition priority, interruption rules,
-// smooth crossfade blending, zero per-frame allocations, and mixer telemetry.
+
 
 export const CHAR_ANIM_STATES = Object.freeze({
   IDLE: 'Idle',
@@ -57,7 +55,6 @@ export const VM_STATE_PRIORITY = Object.freeze({
   SWITCH: 7,
 });
 
-// Active mixer/controller registry for live profiling & leak verification.
 const activeCharControllers = new Set();
 
 export function getAnimationTelemetry() {
@@ -83,10 +80,6 @@ export function isCharStateInterruptible(fromState, toState) {
   return toPri >= fromPri || fromState !== CHAR_ANIM_STATES.DEATH;
 }
 
-/**
- * Resolves the target third-person character state from authoritative movement/combat inputs.
- * Priority: DEATH > JUMP > PRONE > CROUCH > RELOAD > RUN > WALK > IDLE.
- */
 export function resolveCharacterAnimState({
   alive = true,
   grounded = true,
@@ -107,10 +100,6 @@ export function resolveCharacterAnimState({
   return CHAR_ANIM_STATES.IDLE;
 }
 
-/**
- * Resolves the concrete AnimationAction clip to play for a logical state,
- * falling back cleanly when a model does not ship a dedicated clip for that state.
- */
 export function resolveClipForCharState(state, actions, speed = 0) {
   if (!actions) return null;
   if (actions[state]) return actions[state];
@@ -129,11 +118,6 @@ export function resolveClipForCharState(state, actions, speed = 0) {
   return actions.Idle || Object.values(actions)[0] || null;
 }
 
-/**
- * Centralized third-person character animation state controller.
- * Wraps a Three.js AnimationMixer + mapped AnimationActions with explicit
- * state transitions, priority/interruption handling, and idempotent disposal.
- */
 export function createCharacterAnimController({ actions = {}, mixer = null, root = null } = {}) {
   let state = CHAR_ANIM_STATES.IDLE;
   let previousState = CHAR_ANIM_STATES.IDLE;
@@ -250,11 +234,6 @@ export function createCharacterAnimController({ actions = {}, mixer = null, root
   return controller;
 }
 
-/**
- * Centralized first-person weapon animation state controller.
- * Enforces explicit state priority, clean interruption (e.g., switch/fire cancels inspect,
- * switch cancels reload), and zero per-frame object allocations.
- */
 export function createViewmodelAnimController() {
   let state = VM_ANIM_STATES.IDLE;
   let previousState = VM_ANIM_STATES.IDLE;
@@ -270,7 +249,6 @@ export function createViewmodelAnimController() {
   let airBlend = 0;
   let interruptedReload = false;
 
-  // Reusable snapshot object to guarantee zero per-frame allocations.
   const snapshot = {
     state: VM_ANIM_STATES.IDLE,
     previousState: VM_ANIM_STATES.IDLE,
@@ -311,7 +289,7 @@ export function createViewmodelAnimController() {
       setState(VM_ANIM_STATES.SWITCH);
     },
     triggerInspect(duration = 1.55) {
-      // Cannot start inspect during higher-priority actions
+
       if (
         swapTimer > 0 ||
         state === VM_ANIM_STATES.RELOAD ||
@@ -339,7 +317,6 @@ export function createViewmodelAnimController() {
     update(dt, { isReloading = false, isAds = false, isSliding = false, isSprinting = false, grounded = true, moveSpeed = 0 } = {}) {
       if (swapTimer > 0) swapTimer = Math.max(0, swapTimer - dt);
 
-      // Interrupt inspect immediately on higher-priority state or sprint movement
       if (inspectTimer > 0) {
         if (swapTimer > 0 || isReloading || isAds || isSliding || isSprinting || moveSpeed > 6.5) {
           inspectTimer = 0;
@@ -368,7 +345,6 @@ export function createViewmodelAnimController() {
       const targetSprint = isSprinting && !isAds && !activeReload && !isSliding && swapTimer <= 0 ? 1 : 0;
       sprintBlend += (targetSprint - sprintBlend) * (1 - Math.exp(-10 * dt));
 
-      // Authoritative priority resolution: SWITCH/EQUIP > RELOAD > SLIDE > ADS > INSPECT > SPRINT > IDLE
       if (swapTimer > 0) {
         setState(swapKind);
       } else if (activeReload) {
