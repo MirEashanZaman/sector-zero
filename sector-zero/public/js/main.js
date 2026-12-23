@@ -867,9 +867,6 @@ let mouseDown = false;
 let pointerLocked = false;
 let matchActive = false;
 
-// Many laptops have a touchscreen AND a mouse. "maxTouchPoints > 0" therefore
-// wrongly forced the mobile HUD and skipped pointer lock on desktop. The primary
-// pointer type is the honest signal, and we keep switching as the player swaps input.
 const prefersTouchInput = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 let isTouchDevice = prefersTouchInput;
 let touchMoveX = 0;
@@ -887,7 +884,7 @@ function setInputMode(touch) {
   touchMoveX = 0;
   touchMoveY = 0;
   document.body.classList.toggle('touch-device', touch);
-  // Touch mode owns the screen; mouse mode needs pointer lock to aim.
+
   if (touch) {
     document.exitPointerLock?.();
   } else if (matchActive && hud.currentScreen() === 'playing') {
@@ -913,8 +910,7 @@ function requestPlayLock() {
 }
 
 function setupTouchControls() {
-  // Always wired: a touchscreen laptop may start in mouse mode and switch to
-  // touch later, and the controls stay hidden until body.touch-device is set.
+
   const joyZone = document.getElementById('touch-joystick');
   const joyKnob = document.getElementById('touch-joystick-knob');
   let joyTouchId = null;
@@ -1090,7 +1086,7 @@ function resumeGame() {
 
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === canvas;
-  // Touch mode does not use pointer lock, so losing it there is not a pause.
+
   if (
     !pointerLocked &&
     !isTouchDevice &&
@@ -2624,7 +2620,6 @@ hud.el.bombBanner?.addEventListener('pointercancel', () => {
   wsSend({ type: 'bomb_interact', holding: false });
 });
 
-// Phase 10.5: Intelligent Loading & Cinematic Intro Wiring
 const loadingManager = createLoadingManager();
 const introOverlayEl = document.getElementById('intro-overlay');
 const introPanels = {
@@ -2686,7 +2681,7 @@ const introCtrl = createIntroController({
     }
   },
   onCue() {
-    // Autoplay-safe subtle audio cue only if AudioContext is already permitted
+
     try {
       if (sound?.ctx?.state === 'running') sound.playUiClick?.();
     } catch {}
@@ -2701,7 +2696,6 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Mark real completed initialization tasks (Priority 1 essential vs Priority 2/3 deferred)
 loadingManager.startTask('engine');
 loadingManager.completeTask('engine');
 loadingManager.startTask('core_assets');
@@ -2719,7 +2713,6 @@ loadingManager.deferTask('operators', 'LAZY');
 loadingManager.deferTask('weapons', 'LAZY');
 loadingManager.deferTask('maps', 'ON DEMAND');
 
-// Restore saved player profile asynchronously (optional failure tolerant)
 loadingManager.startTask('profile');
 (async () => {
   try {
@@ -2736,7 +2729,6 @@ loadingManager.startTask('profile');
   }
 })();
 
-// Multiplayer connection initialization with non-blocking timeout fallback
 loadingManager.startTask('multiplayer');
 setTimeout(() => {
   const mp = loadingManager.getTask('multiplayer');
@@ -2769,8 +2761,7 @@ const _camFwd = new THREE.Vector3();
 const _ejectPos = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
 const _camUp = new THREE.Vector3();
-// Reused every shot for the muzzle smoke puff. Missing declaration threw a
-// ReferenceError inside the render loop, which killed it and froze the game.
+
 const _muzzlePos = new THREE.Vector3();
 
 function fireCurrentWeapon(shotIndex) {
