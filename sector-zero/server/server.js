@@ -1578,7 +1578,6 @@ function updateBot(bot, dt, now) {
   let bestDist = Infinity;
   let hasLOS = false;
 
-  // Validate cached target between scheduled 6.7 Hz LOS scans
   let cachedValid = false;
   if (ai.cachedTargetId != null) {
     const prev = players.get(ai.cachedTargetId);
@@ -1594,7 +1593,7 @@ function updateBot(bot, dt, now) {
   }
 
   if (ai.nextTargetScanAt === undefined) {
-    // Stagger initial scan across 3 ticks (0ms, 50ms, 100ms) so bots don't spike on the same tick
+
     const idHash = Math.abs(parseInt(String(bot.id).replace(/\D/g, ''), 10) || 0) % 3;
     ai.nextTargetScanAt = now + idHash * 50;
   }
@@ -1936,7 +1935,6 @@ const tickTimer = setInterval(() => {
     }
   }
 
-  // Idle server: zero connected humans -> skip simulation & bot AI to preserve CPU on free tier
   if (totalHumans === 0) {
     return;
   }
@@ -2406,7 +2404,6 @@ const tickTimer = setInterval(() => {
   }
   if (humanRecipients.length === 0) return;
 
-  // Precompute per-room snapshots once per active room instead of per recipient
   const roomSnapshots = new Map();
   const getRoomSnapshot = (rc) => {
     let snap = roomSnapshots.get(rc);
@@ -2693,7 +2690,6 @@ wss.on('connection', (ws) => {
         cleanupRoomBotsIfEmpty(prevRoom);
       }
 
-      // Count other joined humans in the target room (Decision 1: Preserve Active Room State)
       let otherHumansInRoom = 0;
       for (const other of players.values()) {
         if (!other.isBot && other.id !== player.id && (other.roomCode || 'PUBLIC') === nextRoom && !other.paused) {
