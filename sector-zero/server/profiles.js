@@ -3,6 +3,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { PgStore, sanitizePgError } from './pg-store.js';
+import {
+  calculateMatchCompletionXp,
+  getUnlockedInventory,
+  getNewlyUnlockedItems,
+} from '../shared/progression.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -121,6 +126,8 @@ export class ProfileStore {
     this.fs = fsApi || fs;
     this.profiles = new Map();
     this.reports = [];
+    this.matchHistory = [];
+    this._finalizedMatchIds = new Set();
     this.lastSaveOk = true;
     this.lastSaveError = null;
     this.loadedFromBackup = false;
@@ -491,6 +498,7 @@ export class ProfileStore {
       rewardXp: g.rewardXp,
       completed: (wk[g.stat] || 0) >= g.target,
     }));
+    const inv = getUnlockedInventory(rank.level);
     return {
       callsign: rec.callsign,
       xp: rank.xp,
@@ -502,6 +510,13 @@ export class ProfileStore {
       headshots: rec.headshots || 0,
       kd,
       wins: rec.wins,
+      matchesPlayed: rec.matchesPlayed || 0,
+      losses: rec.losses || 0,
+      createdAt: rec.createdAt || 0,
+      lastActive: rec.lastActive || rec.createdAt || 0,
+      unlockedWeapons: inv.weapons,
+      unlockedSkins: inv.skins,
+      unlockedCamos: inv.camos,
       challenges,
       reportCount: rec.reportCount || 0,
       skinId: rec.skinId || 'standard',
@@ -527,12 +542,15 @@ export class ProfileStore {
         deaths: 0,
         headshots: 0,
         wins: 0,
+        matchesPlayed: 0,
+        losses: 0,
         reportCount: 0,
         weekly: { weekId: getCurrentWeekId(), kills: 0, headshots: 0, wins: 0, claimed: {} },
         skinId: 'standard',
         camoId: 'matte_black',
         hudLayout: null,
         createdAt: Date.now(),
+        lastActive: Date.now(),
       };
       this.profiles.set(key, rec);
       const saveRes = this._markDirtyAndSave(key);
@@ -572,6 +590,7 @@ export class ProfileStore {
     rec.deaths = Math.max(0, (rec.deaths || 0) + deaths);
     rec.headshots = Math.max(0, (rec.headshots || 0) + headshots);
     rec.wins = Math.max(0, (rec.wins || 0) + wins);
+    rec.lastActive = Date.now();
 
     const wk = ensureWeeklyState(rec);
     wk.kills = (wk.kills || 0) + Math.max(0, kills);
@@ -588,12 +607,214 @@ export class ProfileStore {
     return this._publicView(rec);
   }
 
-  getLeaderboard(limit = 15) {
+  getLeaderboard(limit = 15, offset = 0) {
     const safeLimit = Math.max(1, Math.min(50, Number(limit) || 15));
+    const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
     return [...this.profiles.values()]
       .sort((a, b) => (b.xp || 0) - (a.xp || 0) || (b.kills || 0) - (a.kills || 0))
-      .slice(0, safeLimit)
+      .slice(safeOffset, safeOffset + safeLimit)
       .map((rec) => this._publicView(rec));
+  }
+
+  /**
+   * Server-authoritative, idempotent match finalization.
+   * Deduplicates by unique matchId; when PostgreSQL is active, uses an atomic
+   * transaction so match_history and participant profile updates commit together.
+   */
+  async finalizeMatch({
+    matchId,
+    mapId = 'compound',
+    mode = 'tdm',
+    startedAt = Date.now(),
+    endedAt = Date.now(),
+    winnerId = null,
+    winnerName = 'DRAW',
+    participants = [],
+  } = {}) {
+    const cleanMatchId = String(matchId || '').trim().slice(0, 64);
+    if (!cleanMatchId) {
+      return { ok: false, duplicate: false, error: 'Missing matchId', summaries: {} };
+    }
+    if (this._closing) {
+      return { ok: false, duplicate: false, error: 'Server shutting down', summaries: {} };
+    }
+    if (this._finalizedMatchIds.has(cleanMatchId)) {
+      return { ok: true, duplicate: true, summaries: {} };
+    }
+
+    const durationSec = Math.max(0, Math.min(7200, Math.round((endedAt - startedAt) / 1000)));
+    const summaries = {};
+    const updatedRecs = [];
+    const seenCallsigns = new Set();
+    const recordParticipants = [];
+
+    for (const p of participants) {
+      if (!p || p.isBot) continue;
+      const key = normalizeKey(p.callsign || p.name);
+      if (!key || seenCallsigns.has(key)) continue;
+      seenCallsigns.add(key);
+
+      let rec = this.profiles.get(key);
+      if (!rec) {
+        this.loginOrCreate(key);
+        rec = this.profiles.get(key);
+      }
+      if (!rec) continue;
+
+      const prevRank = computeRankInfo(rec.xp);
+      const won = Boolean(p.won);
+      const xpAwarded = calculateMatchCompletionXp({ won, participated: true });
+      const kills = Math.max(0, Math.floor(Number(p.kills) || 0));
+      const deaths = Math.max(0, Math.floor(Number(p.deaths) || 0));
+
+      const nextRec = {
+        ...rec,
+        xp: Math.max(0, (rec.xp || 0) + xpAwarded),
+        wins: Math.max(0, (rec.wins || 0) + (won ? 1 : 0)),
+        losses: Math.max(0, (rec.losses || 0) + (won ? 0 : 1)),
+        matchesPlayed: Math.max(0, (rec.matchesPlayed || 0) + 1),
+        lastActive: endedAt,
+        weekly: rec.weekly ? { ...rec.weekly, claimed: { ...(rec.weekly.claimed || {}) } } : ensureWeeklyState({}),
+      };
+
+      const wk = ensureWeeklyState(nextRec);
+      if (won) wk.wins = (wk.wins || 0) + 1;
+      for (const g of WEEKLY_GOALS) {
+        if ((wk[g.stat] || 0) >= g.target && !wk.claimed[g.id]) {
+          wk.claimed[g.id] = true;
+          nextRec.xp += g.rewardXp;
+        }
+      }
+
+      const newRank = computeRankInfo(nextRec.xp);
+      const newlyUnlocked = getNewlyUnlockedItems(prevRank.level, newRank.level);
+
+      updatedRecs.push(nextRec);
+      recordParticipants.push({
+        callsign: key,
+        team: p.team || null,
+        kills,
+        deaths,
+        won,
+        xpEarned: nextRec.xp - (rec.xp || 0),
+      });
+      summaries[key] = {
+        callsign: key,
+        won,
+        kills,
+        deaths,
+        xpEarned: nextRec.xp - (rec.xp || 0),
+        prevLevel: prevRank.level,
+        newLevel: newRank.level,
+        xp: newRank.xp,
+        nextLevelXp: newRank.nextLevelXp,
+        newlyUnlocked,
+        profile: this._publicView(nextRec),
+      };
+    }
+
+    const matchRecord = {
+      matchId: cleanMatchId,
+      mapId: String(mapId || 'compound').slice(0, 24),
+      mode: String(mode || 'tdm').slice(0, 16),
+      startedAt: Math.floor(Number(startedAt) || Date.now()),
+      endedAt: Math.floor(Number(endedAt) || Date.now()),
+      durationSec,
+      winnerId: winnerId ? String(winnerId).slice(0, 64) : null,
+      winnerName: String(winnerName || 'DRAW').slice(0, 64),
+      participants: recordParticipants,
+    };
+
+    if (this.isPgEnabled) {
+      try {
+        const tx = await this._pgStore.finalizeMatchTransaction(matchRecord, updatedRecs);
+        if (tx.duplicate) {
+          this._finalizedMatchIds.add(cleanMatchId);
+          return { ok: true, duplicate: true, summaries: {} };
+        }
+      } catch (err) {
+        const clean = sanitizePgError(err);
+        this.logger.error(`[profiles] Match finalization transaction failed (${clean.code}): ${clean.message}`);
+        return { ok: false, duplicate: false, error: clean.message, summaries: {} };
+      }
+    }
+
+    // Commit in-memory state only after transaction succeeds (or in local JSON mode)
+    this._finalizedMatchIds.add(cleanMatchId);
+    if (this._finalizedMatchIds.size > 2000) {
+      const first = this._finalizedMatchIds.values().next().value;
+      this._finalizedMatchIds.delete(first);
+    }
+    for (const nextRec of updatedRecs) {
+      this.profiles.set(nextRec.callsign, nextRec);
+      if (!this.isPgEnabled) {
+        this._markDirtyAndSave(nextRec.callsign);
+      }
+    }
+    this.matchHistory.unshift(matchRecord);
+    if (this.matchHistory.length > 200) this.matchHistory.pop();
+
+    return { ok: true, duplicate: false, matchRecord, summaries };
+  }
+
+  async getMatchHistory(callsign, { limit = 10, offset = 0 } = {}) {
+    const key = normalizeKey(callsign);
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
+    const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+
+    if (this.isPgEnabled) {
+      const rows = await this._pgStore.getMatchHistoryForCallsign(key, { limit: safeLimit, offset: safeOffset });
+      return {
+        ok: true,
+        callsign: key,
+        limit: safeLimit,
+        offset: safeOffset,
+        matches: rows.map((m) => {
+          const me = m.participants.find((p) => p.callsign === key) || null;
+          return {
+            matchId: m.matchId,
+            mapId: m.mapId,
+            mode: m.mode,
+            startedAt: m.startedAt,
+            endedAt: m.endedAt,
+            durationSec: m.durationSec,
+            winnerName: m.winnerName,
+            won: Boolean(me?.won),
+            kills: me?.kills || 0,
+            deaths: me?.deaths || 0,
+            xpEarned: me?.xpEarned || 0,
+          };
+        }),
+      };
+    }
+
+    const filtered = this.matchHistory.filter((m) =>
+      m.participants.some((p) => p.callsign === key)
+    );
+    const page = filtered.slice(safeOffset, safeOffset + safeLimit).map((m) => {
+      const me = m.participants.find((p) => p.callsign === key) || null;
+      return {
+        matchId: m.matchId,
+        mapId: m.mapId,
+        mode: m.mode,
+        startedAt: m.startedAt,
+        endedAt: m.endedAt,
+        durationSec: m.durationSec,
+        winnerName: m.winnerName,
+        won: Boolean(me?.won),
+        kills: me?.kills || 0,
+        deaths: me?.deaths || 0,
+        xpEarned: me?.xpEarned || 0,
+      };
+    });
+    return {
+      ok: true,
+      callsign: key,
+      limit: safeLimit,
+      offset: safeOffset,
+      total: filtered.length,
+      matches: page,
+    };
   }
 
   setCosmetics(callsign, { skinId, camoId } = {}) {
