@@ -1467,6 +1467,7 @@ body.cb-trit {
   font-weight: 700;
   letter-spacing: 0.18em;
   color: #f1f5f9;
+  text-transform: uppercase;
 }
 
 .intro-loading-list {
