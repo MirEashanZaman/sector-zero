@@ -42,7 +42,7 @@ console.log('\n=== 2. Buffer Wraparound & Slot Reuse ===');
 {
   const buf = new PlayerHistoryBuffer(4, 1200);
   const initialSlotsRef = buf._slots;
-  // Push 10 samples at 50ms intervals (all within 1200ms, so capacity 4 forces wraparound 2.5x)
+
   for (let i = 0; i < 10; i++) {
     buf.push(1000 + i * 50, i * 10, i, -i * 5, i * 0.1, -i * 0.05, i % 2 === 1);
   }
@@ -61,7 +61,6 @@ console.log('\n=== 2. Buffer Wraparound & Slot Reuse ===');
   assert.equal(recent2[0].t, 1400);
   assert.equal(recent2[1].t, 1450);
 
-  // Default capacity (32) wraparound with getRecent(16)
   const buf32 = new PlayerHistoryBuffer();
   for (let i = 0; i < 60; i++) {
     buf32.push(2000 + i * 20, i, 0, -i, 0.5, 0.1, i % 3 === 0);
@@ -80,25 +79,22 @@ console.log('\n=== 2. Buffer Wraparound & Slot Reuse ===');
 console.log('\n=== 3. Old Sample Expiration (1200ms Window) ===');
 {
   const buf = new PlayerHistoryBuffer(32, 1200);
-  // 25 samples from t=1000 to t=2200 (span = 1200ms exactly -> all 25 kept)
+
   for (let i = 0; i <= 24; i++) {
     buf.push(1000 + i * 50, i, 0, 0, 0, 0, false);
   }
   assert.equal(buf.length, 25);
   assert.equal(buf.oldest().t, 1000, 'Sample at exact 1200ms boundary must be retained');
 
-  // One ms past 1200ms -> t=1000 expires
   buf.push(2201, 25, 0, 0, 0, 0, false);
   assert.equal(buf.oldest().t, 1050, 'Sample older than 1200ms must expire');
   assert.equal(buf.length, 25);
 
-  // Large time jump expires all old samples and keeps only newest
   buf.push(10000, 99, 1, 2, 0.5, -0.2, true);
   assert.equal(buf.length, 1);
   assert.equal(buf.oldest().t, 10000);
   assert.equal(buf.newest().x, 99);
 
-  // Clear resets count without reallocating slots
   const slotsRef = buf._slots;
   buf.clear();
   assert.equal(buf.length, 0);
@@ -116,65 +112,54 @@ console.log('\n=== 4. Rewind Queries (Exact, Interpolated, Across Wrap, Before O
     history: new PlayerHistoryBuffer(4, 1200),
   };
 
-  // Empty history fallback
   assert.deepEqual(getRewoundPosition(target, 1000), { x: 500, y: 5, z: -500, crouching: true });
 
-  // Push 6 samples into capacity-4 buffer so physical slots wrap:
-  // Logical indices 0..3 correspond to physical slots [2, 3, 0, 1]
-  // Physical slot 3 -> t=1150, Physical slot 0 -> t=1200 (wrap boundary!)
   target.history.push(1000, 0, 0, 0, 0, 0, false);
   target.history.push(1050, 10, 0, 0, 0, 0, false);
-  target.history.push(1100, 20, 1, -20, 0.2, 0.0, false); // logical 0 (slot 2)
-  target.history.push(1150, 30, 2, -30, 0.4, 0.1, false); // logical 1 (slot 3)
-  target.history.push(1200, 50, 4, -50, 0.6, 0.2, true);  // logical 2 (slot 0)
-  target.history.push(1250, 70, 6, -70, 0.8, 0.3, true);  // logical 3 (slot 1)
+  target.history.push(1100, 20, 1, -20, 0.2, 0.0, false);
+  target.history.push(1150, 30, 2, -30, 0.4, 0.1, false);
+  target.history.push(1200, 50, 4, -50, 0.6, 0.2, true);
+  target.history.push(1250, 70, 6, -70, 0.8, 0.3, true);
 
-  // Query BEFORE oldest sample (t=1100)
   const beforeOldest = getRewoundPosition(target, 900);
   assert.equal(beforeOldest.x, 20);
   assert.equal(beforeOldest.y, 1);
   assert.equal(beforeOldest.z, -20);
   assert.equal(beforeOldest.crouching, false);
 
-  // Query at EXACT oldest timestamp
   const atOldest = getRewoundPosition(target, 1100);
   assert.equal(atOldest.x, 20);
 
-  // Query INTERPOLATING DIRECTLY ACROSS WRAP BOUNDARY (slot 3 @ 1150 -> slot 0 @ 1200)
-  const acrossWrap25 = getRewoundPosition(target, 1162.5); // a = 0.25
+  const acrossWrap25 = getRewoundPosition(target, 1162.5);
   assert.ok(Math.abs(acrossWrap25.x - 35) < 1e-6);
   assert.ok(Math.abs(acrossWrap25.y - 2.5) < 1e-6);
   assert.ok(Math.abs(acrossWrap25.z - -35) < 1e-6);
   assert.equal(acrossWrap25.crouching, false);
 
-  const acrossWrap75 = getRewoundPosition(target, 1187.5); // a = 0.75
+  const acrossWrap75 = getRewoundPosition(target, 1187.5);
   assert.ok(Math.abs(acrossWrap75.x - 45) < 1e-6);
   assert.ok(Math.abs(acrossWrap75.y - 3.5) < 1e-6);
   assert.ok(Math.abs(acrossWrap75.z - -45) < 1e-6);
   assert.equal(acrossWrap75.crouching, true);
 
-  // Query at exact newest timestamp
   const atNewest = getRewoundPosition(target, 1250);
   assert.ok(Math.abs(atNewest.x - 70) < 1e-6);
   assert.equal(atNewest.crouching, true);
 
-  // Query AFTER newest timestamp -> falls back to live target coordinates
   const afterNewest = getRewoundPosition(target, 1300);
   assert.deepEqual(afterNewest, { x: 500, y: 5, z: -500, crouching: true });
 
-  // Snapshot immutability check: push overwrites slot 2 (former oldest) and must not mutate beforeOldest
   target.history.push(1300, 999, 999, 999, 0, 0, true);
   assert.equal(beforeOldest.x, 20, 'Returned beforeOldest snapshot must remain immutable after slot overwrite');
   assert.equal(beforeOldest.y, 1);
   assert.equal(beforeOldest.z, -20);
   assert.equal(beforeOldest.crouching, false);
 
-  // Delayed ticks (irregular 350ms and 450ms gaps) & duplicate-timestamp safety
   const delayed = { x: 0, y: 0, z: 0, crouching: false, history: new PlayerHistoryBuffer(8, 1200) };
   delayed.history.push(1000, 0, 0, 0, 0, 0, false);
-  delayed.history.push(1350, 35, 1, -35, 0.2, 0, false); // +350ms gap
-  delayed.history.push(1350, 35, 1, -35, 0.2, 0, false); // duplicate timestamp
-  delayed.history.push(1800, 80, 2, -80, 0.4, 0, true);  // +450ms gap
+  delayed.history.push(1350, 35, 1, -35, 0.2, 0, false);
+  delayed.history.push(1350, 35, 1, -35, 0.2, 0, false);
+  delayed.history.push(1800, 80, 2, -80, 0.4, 0, true);
   assert.equal(delayed.history.length, 4);
   assert.deepEqual(
     [0, 1, 2, 3].map((idx) => delayed.history.at(idx).t),
@@ -184,9 +169,9 @@ console.log('\n=== 4. Rewind Queries (Exact, Interpolated, Across Wrap, Before O
   const dupQuery = getRewoundPosition(delayed, 1350);
   assert.ok(Number.isFinite(dupQuery.x) && Number.isFinite(dupQuery.y) && Number.isFinite(dupQuery.z));
   assert.ok(Math.abs(dupQuery.x - 35) < 1e-6);
-  const gapQuery1 = getRewoundPosition(delayed, 1175); // midpoint of 350ms gap (1000..1350)
+  const gapQuery1 = getRewoundPosition(delayed, 1175);
   assert.ok(Math.abs(gapQuery1.x - 17.5) < 1e-6);
-  const gapQuery2 = getRewoundPosition(delayed, 1575); // midpoint of 450ms gap (1350..1800)
+  const gapQuery2 = getRewoundPosition(delayed, 1575);
   assert.ok(Math.abs(gapQuery2.x - 57.5) < 1e-6);
   assert.ok(Math.abs(gapQuery2.y - 1.5) < 1e-6);
   assert.ok(Math.abs(gapQuery2.z - -57.5) < 1e-6);
@@ -205,8 +190,8 @@ console.log('\n=== 5. Multiple Players with Independent Histories ===');
     p2.history.push(t, -i * 3, 2, -1, -0.2, 0.1, true);
   }
 
-  const r1 = getRewoundPosition(p1, 5325); // between i=6 (5300, x=12) and i=7 (5350, x=14)
-  const r2 = getRewoundPosition(p2, 5325); // between i=6 (5300, x=-18) and i=7 (5350, x=-21)
+  const r1 = getRewoundPosition(p1, 5325);
+  const r2 = getRewoundPosition(p2, 5325);
   assert.ok(Math.abs(r1.x - 13) < 1e-6 && r1.crouching === false);
   assert.ok(Math.abs(r2.x - -19.5) < 1e-6 && r2.y === 2 && r2.crouching === true);
 
@@ -307,7 +292,6 @@ try {
   const shooter = await connectClient('rail');
   const victim = await connectClient('pulse');
 
-  // Wait for a fresh post-join state snapshot confirming both clients in the same FFA room
   await Promise.all([
     waitForState(
       shooter,
@@ -345,10 +329,6 @@ try {
     return { x: self.x, y: self.y, z: self.z };
   };
 
-  // Run 42 ticks (~2.3s) so server's 32-slot circular buffer wraps around cleanly.
-  // Steps 1..24: move into center courtyard at (0, -2) and (0, 2).
-  // Steps 25..34: victim holds at (0, 2) while history continues wrapping.
-  // Steps 35..42: victim strafes +X at ~6.4 m/s (~2.8m off-axis by step 42).
   const startS = getPos(shooter);
   const startV = getPos(victim);
   for (let step = 1; step <= 42; step++) {
@@ -364,8 +344,6 @@ try {
     await sleep(55);
   }
 
-  // Victim is now ~2.8m off-axis, but ~500ms ago victim was at (0, 0.1, 2).
-  // Fire with latencyMs=500 directly along +Z from shooter's actual position to verify lag-compensated rewind hit.
   const sPos = getPos(shooter);
   const vPos = getPos(victim);
   const dx = 0 - sPos.x;
@@ -390,7 +368,6 @@ try {
   assert.equal(hitConfirm.targetId, victim.id);
   console.log(`  PASS: lag-compensated hit registered after wraparound (damage=${hitConfirm.damage}, zone=${hitConfirm.zone})`);
 
-  // Finish elimination to confirm killcam trail works with circular buffer
   for (let s = 0; s < 3 && !victim.inbox.some((m) => m.type === 'killcam'); s++) {
     sendMove(victim, 0, 2, seqV++);
     await sleep(980);
