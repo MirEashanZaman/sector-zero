@@ -327,7 +327,12 @@
       </div>
 
       <div id="conn-status" class="subtitle" style="margin:0 0 8px;font-size:12px;opacity:0.88;">CONNECTING TO SERVER (cold starts may take ~20s)...</div>
-      <button id="btn-play" class="btn-primary">DEPLOY TO ARENA</button>
+      <div id="matchmaking-status" class="subtitle" style="margin:0 0 6px;font-size:11px;color:#9fd3ff;display:none;"></div>
+      <div class="modal-actions" style="margin-bottom:8px">
+        <button id="btn-quickplay" class="btn-primary" type="button">QUICK PLAY</button>
+        <button id="btn-quickplay-cancel" class="btn-secondary hidden" type="button">CANCEL QUEUE</button>
+      </div>
+      <button id="btn-play" class="btn-secondary">DEPLOY TO SELECTED ROOM</button>
       <div class="modal-actions" style="margin-top:8px">
         <button id="btn-open-leaderboard" class="btn-secondary" type="button">LEADERBOARD &amp; CHALLENGES</button>
         <button id="btn-replay-tutorial" class="btn-secondary" type="button">TRAINING TUTORIAL</button>
@@ -459,6 +464,24 @@
     <div class="modal-card scoreboard-card">
       <div class="kicker">MATCH COMPLETE</div>
       <h2 id="match-winner">WINNER</h2>
+      <div id="match-progression-box" style="margin:8px 0 12px;padding:10px 12px;border:1px solid rgba(214,192,141,0.28);border-radius:6px;background:rgba(15,20,28,0.82);text-align:left;display:none;">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;letter-spacing:1px;">
+          <span id="mp-outcome" style="color:#d6c08d;">MATCH RESULT</span>
+          <span id="mp-meta" style="color:#9aa6b8;font-weight:500;"></span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:#e2e8f0;">
+          <span id="mp-stats">K/D: 0 / 0</span>
+          <span id="mp-xp" style="color:#7ce8a4;font-weight:700;">+0 XP</span>
+        </div>
+        <div style="margin-top:6px;font-size:11px;color:#cbd5e1;display:flex;justify-content:space-between;">
+          <span id="mp-level">LVL 1</span>
+          <span id="mp-next-xp">0 / 100 XP</span>
+        </div>
+        <div style="height:6px;background:rgba(255,255,255,0.1);border-radius:3px;overflow:hidden;margin-top:4px;">
+          <div id="mp-xp-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#38bdf8,#7ce8a4);"></div>
+        </div>
+        <div id="mp-unlocks" style="margin-top:6px;font-size:11px;color:#fbbf24;display:none;"></div>
+      </div>
       <p id="match-end-countdown" class="subtitle">Next match begins automatically in 8 seconds, or vote next arena:</p>
       <div id="map-vote-section" class="map-vote-section">
         <div class="map-vote-label">VOTE NEXT ARENA</div>
@@ -508,11 +531,26 @@
     <div class="modal-card scoreboard-card">
       <div class="kicker">SEASON PROGRESSION</div>
       <h2>WEEKLY CHALLENGES &amp; LEADERBOARD</h2>
+      <div id="profile-summary-bar" style="margin:6px 0 10px;padding:8px 10px;border-radius:6px;background:rgba(255,255,255,0.05);font-size:12px;color:#dbe4f0;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;"></div>
       <div id="weekly-challenges-list" class="challenge-list"></div>
       <table>
         <thead><tr><th>RANK</th><th>CALLSIGN</th><th>LVL</th><th>XP</th><th>K/D</th></tr></thead>
         <tbody id="leaderboard-body"></tbody>
       </table>
+      <div id="match-history-section" style="margin-top:14px;text-align:left;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:11px;letter-spacing:1.2px;font-weight:700;color:#d6c08d;">RECENT MATCH HISTORY</span>
+          <div style="display:flex;gap:6px;">
+            <button id="btn-mh-prev" type="button" class="btn-secondary" style="padding:2px 8px;font-size:11px;">PREV</button>
+            <button id="btn-mh-next" type="button" class="btn-secondary" style="padding:2px 8px;font-size:11px;">NEXT</button>
+          </div>
+        </div>
+        <div id="match-history-status" style="font-size:11px;color:#9aa6b8;margin-bottom:4px;"></div>
+        <table>
+          <thead><tr><th>MAP</th><th>MODE</th><th>RESULT</th><th>K/D</th><th>XP</th></tr></thead>
+          <tbody id="match-history-body"></tbody>
+        </table>
+      </div>
       <button id="btn-close-leaderboard" class="btn-primary" type="button" style="margin-top:14px">BACK TO LOBBY</button>
     </div>
   </div>
