@@ -32,7 +32,6 @@ console.log('=== 1. Per-Weapon 1P View Profiles & Plasma Grip Correction ===');
     assert.ok(p.muzzle.scale > 0 && p.muzzle.light > 0 && typeof p.muzzle.color === 'number', `${w} muzzle profile must be valid`);
   }
 
-  // Verify Plasma right-hand grip correction moved back & up onto the angled RBG-6 grip
   assert.ok(
     WEAPON_VIEW_PROFILES.plasma.rightHand.pos[2] > WEAPON_VIEW_PROFILES.pulse.rightHand.pos[2],
     'Plasma right hand Z should sit further back on angled RBG-6 grip than Pulse'
@@ -41,7 +40,7 @@ console.log('=== 1. Per-Weapon 1P View Profiles & Plasma Grip Correction ===');
     WEAPON_VIEW_PROFILES.plasma.rightHand.pos[1] > WEAPON_VIEW_PROFILES.pulse.rightHand.pos[1],
     'Plasma right hand Y should sit higher on angled RBG-6 grip than Pulse'
   );
-  // Verify distinct muzzle tints (e.g. rail cyan-white vs plasma amber vs pulse)
+
   assert.notEqual(WEAPON_VIEW_PROFILES.rail.muzzle.color, WEAPON_VIEW_PROFILES.pulse.muzzle.color, 'Rail muzzle flash should have distinct tint');
   assert.notEqual(WEAPON_VIEW_PROFILES.plasma.muzzle.color, WEAPON_VIEW_PROFILES.pulse.muzzle.color, 'Plasma muzzle flash should have distinct tint');
   console.log('  PASS: All 8 weapon profiles, Plasma grip correction, and distinct recoil/muzzle profiles verified');
