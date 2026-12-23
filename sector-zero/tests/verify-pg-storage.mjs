@@ -46,7 +46,13 @@ function createMockPgPool() {
         indexCreated = true;
         return { rows: [] };
       }
-      if (q.startsWith('CREATE TABLE IF NOT EXISTS beta_telemetry') || q.startsWith('CREATE TABLE IF NOT EXISTS beta_feedback')) {
+      if (
+        q.startsWith('CREATE TABLE IF NOT EXISTS beta_telemetry') ||
+        q.startsWith('CREATE TABLE IF NOT EXISTS beta_feedback') ||
+        q.startsWith('ALTER TABLE profiles ADD COLUMN IF NOT EXISTS') ||
+        q.startsWith('CREATE TABLE IF NOT EXISTS match_history') ||
+        q.startsWith('CREATE INDEX IF NOT EXISTS idx_match_history_ended_at')
+      ) {
         return { rows: [] };
       }
       if (q.startsWith('SELECT')) {
