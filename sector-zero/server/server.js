@@ -53,6 +53,8 @@ const TRUST_PROXY_HOPS = Math.max(1, Number(process.env.TRUST_PROXY_HOPS) || 1);
 const AUTH_RATE_WINDOW_MS = Math.max(100, Number(process.env.AUTH_RATE_WINDOW_MS) || 60_000);
 const AUTH_IP_CALLSIGN_MAX = Math.max(1, Number(process.env.AUTH_IP_CALLSIGN_MAX) || 10);
 const AUTH_IP_MAX = Math.max(1, Number(process.env.AUTH_IP_MAX) || 30);
+const REPORT_RATE_WINDOW_MS = Math.max(100, Number(process.env.REPORT_RATE_WINDOW_MS) || 300_000);
+const REPORT_IP_MAX = Math.max(1, Number(process.env.REPORT_IP_MAX) || 5);
 const RATE_LIMIT_MAX_ENTRIES = Math.max(8, Number(process.env.RATE_LIMIT_MAX_ENTRIES) || 8192);
 
 function expandIpv6(addr) {
@@ -225,7 +227,8 @@ function readJsonBody(req) {
     });
     req.on('end', () => {
       try {
-        resolve(JSON.parse(raw || '{}'));
+        const parsed = JSON.parse(raw || '{}');
+        resolve(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {});
       } catch {
         resolve({});
       }
@@ -332,8 +335,18 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 503, { ok: false, persisted: false, profile: null, error: 'Server shutting down' });
       return;
     }
+    const clientIp = getClientIp(req);
     const body = await readJsonBody(req);
-    const result = profileStore.saveHudLayout(body.callsign, body.hudLayout, body.pin || '');
+    const reqKey = profileStore.normalizeCallsign(body.callsign);
+    if (isAuthRateLimited(clientIp, reqKey)) {
+      sendJson(res, 429, { ok: false, persisted: false, profile: null, error: 'Too many authentication attempts' });
+      return;
+    }
+    const tokenVerified = verifyWsAuthToken(body.authToken, reqKey);
+    const result = profileStore.saveHudLayout(body.callsign, body.hudLayout, body.pin || '', { verified: tokenVerified });
+    if (result.status === 401) {
+      recordAuthFailure(clientIp, reqKey);
+    }
     if (result.ok && profileStore.isPgEnabled && result.profile) {
       const saved = await profileStore.flushKey(result.profile.callsign);
       result.persisted = saved;
@@ -433,11 +446,33 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 503, { ok: false, error: 'Server shutting down' });
       return;
     }
+    const clientIp = getClientIp(req);
+    if (!checkBetaRateLimit('rep:' + clientIp, REPORT_IP_MAX, REPORT_RATE_WINDOW_MS)) {
+      sendJson(res, 429, { ok: false, error: 'Report rate limit exceeded' });
+      return;
+    }
     const body = await readJsonBody(req);
+    const rawTarget = typeof body.target === 'string' ? body.target.trim() : '';
+    const strippedTarget = rawTarget.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (strippedTarget.length < 2) {
+      sendJson(res, 400, { ok: false, error: 'Invalid report target' });
+      return;
+    }
+    if (body.reporter !== undefined && typeof body.reporter !== 'string') {
+      sendJson(res, 400, { ok: false, error: 'Invalid reporter field' });
+      return;
+    }
+    if (body.reason !== undefined && typeof body.reason !== 'string') {
+      sendJson(res, 400, { ok: false, error: 'Invalid report reason' });
+      return;
+    }
+    const cleanTarget = profileStore.normalizeCallsign(rawTarget);
+    const cleanReporter = body.reporter && body.reporter.trim() ? profileStore.normalizeCallsign(body.reporter) : 'ANON';
+    const cleanReason = String(body.reason || 'unsporting').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 64) || 'unsporting';
     const result = profileStore.reportPlayer({
-      reporter: body.reporter,
-      target: body.target,
-      reason: body.reason,
+      reporter: cleanReporter,
+      target: cleanTarget,
+      reason: cleanReason,
     });
     if (result.ok && profileStore.isPgEnabled && result.target) {
       result.persisted = await profileStore.flushKey(result.target);
