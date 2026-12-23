@@ -64,12 +64,10 @@ console.log('=== 1. Third-Person Character Animation State Machine & Priority ==
   assert.equal(ctrl.triggerFire(), true);
   assert.equal(ctrl.getActiveActionCount(), 2, 'Active base + running FireUpper overlay should report 2 active actions');
 
-  // Death must override everything and stop active fire overlay
   assert.equal(ctrl.update(0.016, { alive: false, grounded: false }), CHAR_ANIM_STATES.DEATH);
   assert.equal(actions.FireUpper.getStats().stopCount, 1, 'Death must stop active upper-body fire overlay');
   assert.equal(ctrl.triggerFire(), false, 'Cannot trigger fire while dead');
 
-  // Respawn returns cleanly to Idle
   assert.equal(ctrl.update(0.016, { alive: true, grounded: true, speed: 0 }), CHAR_ANIM_STATES.IDLE);
 
   const telBefore = getAnimationTelemetry();
@@ -87,13 +85,11 @@ console.log('\n=== 2. First-Person Viewmodel Animation State Machine & Interrupt
   const vm = createViewmodelAnimController();
   assert.equal(vm.getState(), VM_ANIM_STATES.IDLE);
 
-  // Inspect works from IDLE, cancelled by FIRE
   assert.equal(vm.triggerInspect(1.55), true);
   assert.equal(vm.getState(), VM_ANIM_STATES.INSPECT);
   vm.triggerFire();
   assert.equal(vm.getState(), VM_ANIM_STATES.IDLE, 'Firing must cancel weapon inspect');
 
-  // Reloading rejects inspect; weapon switch interrupts reload & inspect cleanly
   const s1 = vm.update(0.016, { isReloading: true });
   assert.equal(s1.state, VM_ANIM_STATES.RELOAD);
   assert.equal(vm.triggerInspect(1.55), false, 'Cannot inspect while reloading');
@@ -103,7 +99,6 @@ console.log('\n=== 2. First-Person Viewmodel Animation State Machine & Interrupt
   assert.equal(s2.state, VM_ANIM_STATES.SWITCH, 'Weapon switch must override active reload');
   assert.equal(s1, s2, 'Viewmodel snapshot object must be reused (zero per-frame allocation)');
 
-  // After switch finishes, ADS and SPRINT resolve cleanly
   const s3 = vm.update(0.3, { isAds: true });
   assert.equal(s3.state, VM_ANIM_STATES.ADS);
   assert.equal(vm.triggerInspect(1.55), false, 'Cannot inspect while ADS');
