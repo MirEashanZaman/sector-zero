@@ -87,7 +87,7 @@ function createMockPgPool() {
           skin_id,
           camo_id,
           hud_layout: hudJson ? JSON.parse(hudJson) : null,
-          created_at: String(created_at), // pg returns BIGINT as string
+          created_at: String(created_at),
         });
         return { rows: [] };
       }
@@ -100,7 +100,6 @@ function createMockPgPool() {
   return pool;
 }
 
-// 1. Startup failure when DB is configured must fail fast (no silent fallback) & redact URL
 console.log('=== 1. Startup Failure & Credential Redaction ===');
 {
   const pool = createMockPgPool();
@@ -124,7 +123,6 @@ console.log('=== 1. Startup Failure & Credential Redaction ===');
   console.log('  PASS: Startup fails fast without silent JSON fallback; DB credentials redacted');
 }
 
-// 2. Schema init, all 14 fields round-trip, PIN auth, leaderboard & simulated restart
 console.log('\n=== 2. 14-Field Round-Trip, Leaderboard & Simulated Restart ===');
 {
   const pool = createMockPgPool();
@@ -152,7 +150,6 @@ console.log('\n=== 2. 14-Field Round-Trip, Leaderboard & Simulated Restart ===')
   assert.equal(flushRes.ok, true);
   assert.equal(store.getStorageHealth().dirtyCount, 0);
 
-  // Simulated restart hydrating into a brand-new ProfileStore from the same PostgreSQL table
   const pgStore2 = new PgStore({ pool, logger, retryBaseMs: 5 });
   const restarted = new ProfileStore({ pgStore: pgStore2, logger, retryBaseMs: 20 });
   await restarted.init();
@@ -177,7 +174,6 @@ console.log('\n=== 2. 14-Field Round-Trip, Leaderboard & Simulated Restart ===')
   console.log('  PASS: All 14 fields, PIN auth, BIGINT timestamp, and leaderboard round-tripped cleanly');
 }
 
-// 3. Concurrent updates & latest-state coalescing (stale write cannot overwrite newer state)
 console.log('\n=== 3. Concurrent Updates & Stale-Write Protection ===');
 {
   const pool = createMockPgPool();
@@ -197,14 +193,13 @@ console.log('\n=== 3. Concurrent Updates & Stale-Write Protection ===');
   assert.equal(res.ok, true);
   assert.equal(pool.table.get('BURST_1').xp, 150);
   assert.equal(pool.table.get('BURST_1').kills, 15);
-  // BURST_2 reaches 30 kills -> triggers +350 weekly kills bonus (target 25)
+
   assert.equal(pool.table.get('BURST_2').kills, 30);
   assert.equal(pool.table.get('BURST_2').xp, 300 + 350);
   assert.ok(pool.getStats().upsertCount < 32, 'Coalescing should avoid redundant writes per burst');
   console.log(`  PASS: Latest state preserved with zero stale overwrites (coalesced to ${pool.getStats().upsertCount} upserts)`);
 }
 
-// 4. Temporary outage -> dirty-key retention -> automatic backoff retry & recovery
 console.log('\n=== 4. Outage Handling, Exponential Backoff & Recovery ===');
 {
   const pool = createMockPgPool();
@@ -222,7 +217,6 @@ console.log('\n=== 4. Outage Handling, Exponential Backoff & Recovery ===');
   assert.equal(store.getStorageHealth().dirtyCount, 1);
   assert.ok(!logs.error.join('\n').includes('postgres://'), 'Outage error logs must redact DB URL');
 
-  // Wait for automatic backoff retry to succeed once outage clears
   await new Promise((r) => setTimeout(r, 140));
   assert.equal(store.getStorageHealth().dirtyCount, 0, 'Backoff retry must flush dirty key after reconnect');
   assert.equal(store.getStorageHealth().lastSaveOk, true);
@@ -230,7 +224,6 @@ console.log('\n=== 4. Outage Handling, Exponential Backoff & Recovery ===');
   console.log('  PASS: Outage retained dirty key and automatically recovered via backoff without idle polling');
 }
 
-// 5. Graceful shutdown blocks new mutations, flushes pending writes, and reports failures honestly
 console.log('\n=== 5. Graceful Shutdown Guard & Honest Close Failure ===');
 {
   const pool = createMockPgPool();
@@ -251,7 +244,6 @@ console.log('\n=== 5. Graceful Shutdown Guard & Honest Close Failure ===');
   assert.equal(pool.table.get('SHUTDOWN_OK').xp, 100);
   assert.equal(pool.getStats().ended, true);
 
-  // Now verify honest failure reporting when DB is down during close()
   const pool2 = createMockPgPool();
   const pgStore2 = new PgStore({ pool: pool2, logger });
   const store2 = new ProfileStore({ pgStore: pgStore2, logger, retryBaseMs: 5000 });
