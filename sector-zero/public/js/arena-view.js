@@ -2927,21 +2927,46 @@ function getSkullBalaclavaTexture() {
   return tex;
 }
 
+const SHARED_IFF_MATS = Object.freeze({
+  ally: new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.95,
+    roughness: 0.28,
+    metalness: 0.2,
+  }),
+  enemy: new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0.95,
+    roughness: 0.28,
+    metalness: 0.2,
+  }),
+  neutral: new THREE.MeshStandardMaterial({
+    color: 0xd97706,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.65,
+    roughness: 0.35,
+    metalness: 0.18,
+  }),
+});
+
 function attachSpecOpsGear(rigged, characterId) {
   if (!rigged || !rigged.bones) return;
   rigged.root.updateMatrixWorld(true);
   const ownedGearGroups = [];
   const ownedGearMaterials = [];
+  const iffMeshes = [];
   const headBone = rigged.bones.head;
   const spineBone = rigged.bones.spine;
-  const darkGearMat = new THREE.MeshStandardMaterial({ color: 0x1e2125, roughness: 0.72, metalness: 0.25 });
-  const oliveMat = new THREE.MeshStandardMaterial({ color: 0x454d39, roughness: 0.86, metalness: 0.05 });
-  const tanMat = new THREE.MeshStandardMaterial({ color: 0x7a6c54, roughness: 0.74, metalness: 0.12 });
-  const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x0c1015, roughness: 0.08, metalness: 0.55, clearcoat: 1.0 });
+  const darkGearMat = new THREE.MeshStandardMaterial({ color: 0x1e2125, roughness: 0.66, metalness: 0.28, envMapIntensity: 1.22 });
+  const oliveMat = new THREE.MeshStandardMaterial({ color: 0x454d39, roughness: 0.84, metalness: 0.06, envMapIntensity: 1.15 });
+  const tanMat = new THREE.MeshStandardMaterial({ color: 0x7a6c54, roughness: 0.72, metalness: 0.12, envMapIntensity: 1.15 });
+  const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x0c1015, roughness: 0.08, metalness: 0.55, clearcoat: 1.0, envMapIntensity: 1.35 });
   const nvgLensMat = new THREE.MeshStandardMaterial({
     color: 0x0b2a14,
     emissive: 0x1fe05a,
-    emissiveIntensity: 1.4,
+    emissiveIntensity: 1.15,
     roughness: 0.15,
     metalness: 0.6,
   });
@@ -3017,6 +3042,12 @@ function attachSpecOpsGear(rigged, characterId) {
       hg.add(helmet, goggles);
     }
 
+    // Subtle helmet/head IFF tactical strobe for team/enemy silhouette readability
+    const headStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.018, 0.028), SHARED_IFF_MATS.neutral);
+    headStrobe.position.set(0, 0.135, -0.055);
+    hg.add(headStrobe);
+    iffMeshes.push(headStrobe);
+
     headBone.add(hg);
     ownedGearGroups.push(hg);
   }
@@ -3068,6 +3099,25 @@ function attachSpecOpsGear(rigged, characterId) {
     const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, 0.48, 6), darkGearMat);
     whip.position.set(-0.15, 0.41, -0.145);
     sg.add(radio, whip);
+
+    // Ballistic collar + sculpted shoulder armor pads + twin IFF shoulder/chest callsign patches
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.055, 12, 1, true), darkGearMat);
+    collar.position.set(0, 0.255, 0.005);
+    sg.add(collar);
+    for (const sx of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.11, 0.145), vestMat);
+      pauldron.position.set(sx * 0.205, 0.195, 0.005);
+      pauldron.rotation.z = sx * -0.18;
+      const iffPatch = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.042, 0.078), SHARED_IFF_MATS.neutral);
+      iffPatch.position.set(sx * 0.236, 0.198, 0.005);
+      iffPatch.rotation.z = sx * -0.18;
+      sg.add(pauldron, iffPatch);
+      iffMeshes.push(iffPatch);
+    }
+    const chestIff = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.022, 0.012), SHARED_IFF_MATS.neutral);
+    chestIff.position.set(0, 0.198, 0.164);
+    sg.add(chestIff);
+    iffMeshes.push(chestIff);
 
     spineBone.add(sg);
     ownedGearGroups.push(sg);
@@ -3135,6 +3185,12 @@ function attachSpecOpsGear(rigged, characterId) {
     };
     rigged.setHeldWeapon('pulse');
   }
+  rigged.setTeamRelation = (relation = 'neutral') => {
+    const targetMat = SHARED_IFF_MATS[relation] || SHARED_IFF_MATS.neutral;
+    for (const mesh of iffMeshes) {
+      if (mesh.material !== targetMat) mesh.material = targetMat;
+    }
+  };
   rigged.ownedGearGroups = ownedGearGroups;
   rigged.ownedGearMaterials = ownedGearMaterials;
 }
@@ -3166,8 +3222,9 @@ function applySkinToRiggedRoot(rigRoot, skinId, characterId = 'vanguard', capabi
       }
       if (!preservePbr) {
         if (typeof cl.roughness === 'number') cl.roughness = Math.max(0.76, cl.roughness);
-        if (typeof cl.metalness === 'number') cl.metalness = Math.min(0.26, cl.metalness);
+        if (typeof cl.metalness === 'number') cl.metalness = Math.min(0.24, cl.metalness);
       }
+      if (typeof cl.envMapIntensity === 'number') cl.envMapIntensity = 1.15;
       clonedMaterials.push(cl);
       return cl;
     };
@@ -3355,7 +3412,10 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   root.add(contactDisc);
   const gltfTemplate = getCachedSoldierGltf(characterId);
   if (gltfTemplate) {
-    const rigged = cloneNormalizedSoldier(gltfTemplate, 1.85);
+    const classHeight = characterId === 'titan' ? 1.91 : characterId === 'spectre' ? 1.8 : 1.85;
+    const rigged = cloneNormalizedSoldier(gltfTemplate, classHeight);
+    if (characterId === 'titan') rigged.root.scale.x *= 1.05;
+    else if (characterId === 'spectre') rigged.root.scale.x *= 0.95;
     rigged.clonedSkinMaterials = applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
     attachSpecOpsGear(rigged, characterId);
     root.add(rigged.root);
@@ -3390,6 +3450,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     let turnBank = 0;
 
     let disposed = false;
+    let currentTeamRelation = 'neutral';
     return {
       root,
       characterId,
@@ -3401,11 +3462,23 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       getAnimationState() {
         return animCtrl.getState();
       },
+      setTeamRelation(relation = 'neutral') {
+        if (relation === currentTeamRelation) return;
+        currentTeamRelation = relation;
+        rigged.setTeamRelation?.(relation);
+      },
+      getTeamRelation() {
+        return currentTeamRelation;
+      },
       setHealth(hp, shield, maxTotal = 150) {
         const ratio = Math.max(0, Math.min(1, (hp + shield) / Math.max(1, maxTotal)));
         hpFill.scale.x = Math.max(0.001, ratio);
         hpFill.position.x = -(1 - ratio) * 0.33;
-        hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
+        if (currentTeamRelation === 'ally') {
+          hpFill.material.color.setHex(ratio > 0.4 ? 0x38bdf8 : 0x0ea5e9);
+        } else {
+          hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
+        }
       },
       updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, isAds = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, camDist = 0 }) {
         const isDistant = camDist > 48;
