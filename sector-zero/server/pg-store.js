@@ -25,6 +25,47 @@ const CREATE_INDEX_SQL = `
 CREATE INDEX IF NOT EXISTS idx_profiles_leaderboard
   ON profiles (xp DESC, kills DESC);`;
 
+const ALTER_PROFILES_MATCHES_SQL = `
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS matches_played INTEGER NOT NULL DEFAULT 0 CHECK (matches_played >= 0);`;
+
+const ALTER_PROFILES_LOSSES_SQL = `
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS losses INTEGER NOT NULL DEFAULT 0 CHECK (losses >= 0);`;
+
+const ALTER_PROFILES_LAST_ACTIVE_SQL = `
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS last_active BIGINT NOT NULL DEFAULT 0;`;
+
+const CREATE_MATCH_HISTORY_SQL = `
+CREATE TABLE IF NOT EXISTS match_history (
+  match_id     VARCHAR(64) PRIMARY KEY,
+  map_id       VARCHAR(24) NOT NULL DEFAULT 'compound',
+  mode         VARCHAR(16) NOT NULL DEFAULT 'tdm',
+  started_at   BIGINT      NOT NULL,
+  ended_at     BIGINT      NOT NULL,
+  duration_sec INTEGER     NOT NULL DEFAULT 0 CHECK (duration_sec >= 0),
+  winner_id    VARCHAR(64) NULL,
+  winner_name  VARCHAR(64) NOT NULL DEFAULT 'DRAW',
+  participants JSONB       NOT NULL DEFAULT '[]'::jsonb,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);`;
+
+const CREATE_MATCH_HISTORY_INDEX_SQL = `
+CREATE INDEX IF NOT EXISTS idx_match_history_ended_at
+  ON match_history (ended_at DESC);`;
+
+const INSERT_MATCH_HISTORY_SQL = `
+INSERT INTO match_history (
+  match_id, map_id, mode, started_at, ended_at, duration_sec, winner_id, winner_name, participants
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+ON CONFLICT (match_id) DO NOTHING
+RETURNING match_id;`;
+
+const SELECT_MATCH_HISTORY_BY_CALLSIGN_SQL = `
+SELECT match_id, map_id, mode, started_at, ended_at, duration_sec, winner_id, winner_name, participants
+FROM match_history
+WHERE participants @> $1::jsonb
+ORDER BY ended_at DESC
+LIMIT $2 OFFSET $3;`;
+
 const CREATE_TELEMETRY_SQL = `
 CREATE TABLE IF NOT EXISTS beta_telemetry (
   id           BIGSERIAL   PRIMARY KEY,
@@ -72,6 +113,9 @@ SELECT
   deaths,
   headshots,
   wins,
+  matches_played,
+  losses,
+  last_active,
   report_count,
   weekly,
   skin_id,
@@ -96,25 +140,31 @@ INSERT INTO profiles (
   camo_id,
   hud_layout,
   created_at,
+  matches_played,
+  losses,
+  last_active,
   updated_at
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13::jsonb, $14, NOW()
+  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13::jsonb, $14, $15, $16, $17, NOW()
 )
 ON CONFLICT (callsign) DO UPDATE SET
-  salt         = EXCLUDED.salt,
-  pin_hash     = EXCLUDED.pin_hash,
-  xp           = EXCLUDED.xp,
-  kills        = EXCLUDED.kills,
-  deaths       = EXCLUDED.deaths,
-  headshots    = EXCLUDED.headshots,
-  wins         = EXCLUDED.wins,
-  report_count = EXCLUDED.report_count,
-  weekly       = EXCLUDED.weekly,
-  skin_id      = EXCLUDED.skin_id,
-  camo_id      = EXCLUDED.camo_id,
-  hud_layout   = EXCLUDED.hud_layout,
-  created_at   = EXCLUDED.created_at,
-  updated_at   = NOW();`;
+  salt           = EXCLUDED.salt,
+  pin_hash       = EXCLUDED.pin_hash,
+  xp             = EXCLUDED.xp,
+  kills          = EXCLUDED.kills,
+  deaths         = EXCLUDED.deaths,
+  headshots      = EXCLUDED.headshots,
+  wins           = EXCLUDED.wins,
+  report_count   = EXCLUDED.report_count,
+  weekly         = EXCLUDED.weekly,
+  skin_id        = EXCLUDED.skin_id,
+  camo_id        = EXCLUDED.camo_id,
+  hud_layout     = EXCLUDED.hud_layout,
+  created_at     = EXCLUDED.created_at,
+  matches_played = EXCLUDED.matches_played,
+  losses         = EXCLUDED.losses,
+  last_active    = EXCLUDED.last_active,
+  updated_at     = NOW();`;
 
 function isLocalDatabaseUrl(url) {
   try {
@@ -145,6 +195,9 @@ function rowToProfile(row) {
     deaths: Math.max(0, Number(row.deaths) || 0),
     headshots: Math.max(0, Number(row.headshots) || 0),
     wins: Math.max(0, Number(row.wins) || 0),
+    matchesPlayed: Math.max(0, Number(row.matches_played) || 0),
+    losses: Math.max(0, Number(row.losses) || 0),
+    lastActive: Number(row.last_active) || Number(row.created_at) || Date.now(),
     reportCount: Math.max(0, Number(row.report_count) || 0),
     weekly: row.weekly && typeof row.weekly === 'object' ? row.weekly : {},
     skinId: String(row.skin_id || 'standard'),
@@ -205,6 +258,11 @@ export class PgStore {
       try {
         await this.pool.query(CREATE_TABLE_SQL);
         await this.pool.query(CREATE_INDEX_SQL);
+        await this.pool.query(ALTER_PROFILES_MATCHES_SQL);
+        await this.pool.query(ALTER_PROFILES_LOSSES_SQL);
+        await this.pool.query(ALTER_PROFILES_LAST_ACTIVE_SQL);
+        await this.pool.query(CREATE_MATCH_HISTORY_SQL);
+        await this.pool.query(CREATE_MATCH_HISTORY_INDEX_SQL);
         await this.pool.query(CREATE_TELEMETRY_SQL);
         await this.pool.query(CREATE_FEEDBACK_SQL);
         return true;
@@ -232,8 +290,8 @@ export class PgStore {
     return out;
   }
 
-  async upsertProfile(rec) {
-    const params = [
+  _profileParams(rec) {
+    return [
       rec.callsign,
       rec.salt || '',
       rec.pinHash || '',
@@ -248,8 +306,71 @@ export class PgStore {
       rec.camoId || 'matte_black',
       rec.hudLayout ? JSON.stringify(rec.hudLayout) : null,
       Math.floor(Number(rec.createdAt) || Date.now()),
+      Math.max(0, Math.floor(Number(rec.matchesPlayed) || 0)),
+      Math.max(0, Math.floor(Number(rec.losses) || 0)),
+      Math.floor(Number(rec.lastActive) || Date.now()),
     ];
-    await this.pool.query(UPSERT_SQL, params);
+  }
+
+  async upsertProfile(rec) {
+    await this.pool.query(UPSERT_SQL, this._profileParams(rec));
+  }
+
+  async finalizeMatchTransaction(matchRecord, updatedProfiles = []) {
+    const useClient = typeof this.pool.connect === 'function';
+    const client = useClient ? await this.pool.connect() : this.pool;
+    try {
+      await client.query('BEGIN');
+      const ins = await client.query(INSERT_MATCH_HISTORY_SQL, [
+        String(matchRecord.matchId).slice(0, 64),
+        String(matchRecord.mapId || 'compound').slice(0, 24),
+        String(matchRecord.mode || 'tdm').slice(0, 16),
+        Math.floor(Number(matchRecord.startedAt) || Date.now()),
+        Math.floor(Number(matchRecord.endedAt) || Date.now()),
+        Math.max(0, Math.floor(Number(matchRecord.durationSec) || 0)),
+        matchRecord.winnerId ? String(matchRecord.winnerId).slice(0, 64) : null,
+        String(matchRecord.winnerName || 'DRAW').slice(0, 64),
+        JSON.stringify(Array.isArray(matchRecord.participants) ? matchRecord.participants : []),
+      ]);
+      if (!ins.rows || ins.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return { inserted: false, duplicate: true };
+      }
+      for (const rec of updatedProfiles) {
+        await client.query(UPSERT_SQL, this._profileParams(rec));
+      }
+      await client.query('COMMIT');
+      return { inserted: true, duplicate: false };
+    } catch (err) {
+      try { await client.query('ROLLBACK'); } catch {}
+      throw err;
+    } finally {
+      if (useClient && typeof client.release === 'function') {
+        client.release();
+      }
+    }
+  }
+
+  async getMatchHistoryForCallsign(callsign, { limit = 10, offset = 0 } = {}) {
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
+    const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+    const filterJson = JSON.stringify([{ callsign }]);
+    const res = await this.pool.query(SELECT_MATCH_HISTORY_BY_CALLSIGN_SQL, [
+      filterJson,
+      safeLimit,
+      safeOffset,
+    ]);
+    return (res.rows || []).map((r) => ({
+      matchId: String(r.match_id),
+      mapId: String(r.map_id),
+      mode: String(r.mode),
+      startedAt: Number(r.started_at) || 0,
+      endedAt: Number(r.ended_at) || 0,
+      durationSec: Math.max(0, Number(r.duration_sec) || 0),
+      winnerId: r.winner_id || null,
+      winnerName: String(r.winner_name || 'DRAW'),
+      participants: Array.isArray(r.participants) ? r.participants : [],
+    }));
   }
 
   async insertTelemetry(ev) {
