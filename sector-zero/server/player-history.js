@@ -1,11 +1,6 @@
 export const HISTORY_RETENTION_MS = 1200;
 export const HISTORY_CAPACITY = 32;
 
-/**
- * Fixed-capacity circular buffer for per-player lag-compensation history.
- * Pre-allocates sample slots to avoid per-tick object and array allocations
- * while preserving chronological ordering and the 1200ms retention window.
- */
 export class PlayerHistoryBuffer {
   constructor(capacity = HISTORY_CAPACITY, retentionMs = HISTORY_RETENTION_MS) {
     if (!Number.isInteger(capacity) || capacity < 2) {
@@ -38,9 +33,6 @@ export class PlayerHistoryBuffer {
     this._count = 0;
   }
 
-  /**
-   * Append a new sample in-place and expire samples older than retentionMs.
-   */
   push(t, x, y, z, yaw = 0, pitch = 0, crouching = false) {
     let writeIdx;
     if (this._count === this._capacity) {
@@ -67,9 +59,6 @@ export class PlayerHistoryBuffer {
     }
   }
 
-  /**
-   * Access sample by chronological index (0 = oldest, length - 1 = newest).
-   */
   at(index) {
     if (index < 0 || index >= this._count) return undefined;
     return this._slots[(this._head + index) % this._capacity];
@@ -83,10 +72,6 @@ export class PlayerHistoryBuffer {
     return this._count > 0 ? this._slots[(this._head + this._count - 1) % this._capacity] : null;
   }
 
-  /**
-   * Return up to `limit` newest samples in chronological order as plain copies
-   * (safe for serialization such as killcam trails).
-   */
   getRecent(limit = 16) {
     const n = Math.min(this._count, Math.max(0, limit | 0));
     if (n === 0) return [];
@@ -108,10 +93,6 @@ export class PlayerHistoryBuffer {
   }
 }
 
-/**
- * Compute a target's rewound position at `rewindTime` using chronological
- * interpolation across the circular buffer (including across wrap boundaries).
- */
 export function getRewoundPosition(target, rewindTime) {
   const hist = target && target.history;
   const count = hist ? hist.length : 0;
