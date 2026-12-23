@@ -11,7 +11,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 console.log('=== 1. Optional fp_arms.glb Loader Graceful Fallback ===');
 {
-  // In Node without fetch/HTTP server or without fp_arms.glb on disk, must return null cleanly without throwing
+
   const fpArms = await loadOptionalFpArmsGltf();
   assert.equal(fpArms, null, 'loadOptionalFpArmsGltf() must return null gracefully when fp_arms.glb is absent');
   console.log('  PASS: loadOptionalFpArmsGltf() exported and returns null gracefully when asset is absent');
@@ -57,7 +57,7 @@ console.log('\n=== 3. Live Multiplayer Server Reload State Synchronization ===')
       const states = [];
       let myId = null;
       ws.on('message', (raw) => {
-        if (Buffer.isBuffer(raw) && raw[0] !== 0x7b) return; // skip binary frames
+        if (Buffer.isBuffer(raw) && raw[0] !== 0x7b) return;
         const msg = JSON.parse(raw.toString('utf8'));
         if (msg.type === 'welcome') {
           myId = msg.id;
@@ -83,7 +83,6 @@ console.log('\n=== 3. Live Multiplayer Server Reload State Synchronization ===')
     wsA = a.ws;
     wsB = b.ws;
 
-    // Wait for both players to appear in state snapshot
     await sleep(450);
     const beforeSnap = b.states[b.states.length - 1];
     assert.ok(beforeSnap, 'Client B must receive state snapshots');
@@ -91,7 +90,6 @@ console.log('\n=== 3. Live Multiplayer Server Reload State Synchronization ===')
     assert.ok(aBefore, 'Client B must see Client A in snapshot');
     assert.equal(aBefore.reloading, false, 'Client A should not be reloading initially');
 
-    // Client A fires one shot then triggers reload
     wsA.send(JSON.stringify({ type: 'shoot', weapon: 'pulse', yaw: 0, pitch: 0 }));
     await sleep(80);
     wsA.send(JSON.stringify({ type: 'reload', weapon: 'pulse' }));
