@@ -35,11 +35,6 @@ export function computeLevelProgress(xp) {
   };
 }
 
-/**
- * Server-authoritative end-of-match XP calculation.
- * Kill/headshot XP is already awarded live on verified server hit registration;
- * end-of-match awards participation + win/loss bonus.
- */
 export function calculateMatchCompletionXp({ won = false, participated = true } = {}) {
   if (!participated) return 0;
   return XP_REWARDS.participation + (won ? XP_REWARDS.win : XP_REWARDS.loss);
