@@ -137,7 +137,6 @@ try {
   const cA = await connectClient('VOTE_ALPHA');
   const cB = await connectClient('VOTE_BRAVO');
 
-  // Wait for post-join state confirming both joined players before reading authoritative positions
   await Promise.all([
     waitForState(
       cA,
@@ -182,7 +181,6 @@ try {
     stepToward(cB, getPos(cB), { x: 0, z: 2 }),
   ]);
 
-  // Wait for a fresh state snapshot after movement completes before firing
   const afterMoveT = cA.getState()?.t || 0;
   await waitForState(cA, (st) => st.t > afterMoveT);
 
