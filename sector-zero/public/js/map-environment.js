@@ -1,14 +1,5 @@
 import * as THREE from 'three';
 
-/**
- * Phase 10.3: Per-Map Environmental Identity, Ground Composition & Storytelling Layer.
- * All geometry is added directly to `arenaGroup` BEFORE `mergeStaticGroupByMaterial(arenaGroup)`
- * so rich architectural & ground storytelling details batch into minimal draw calls
- * and are cleanly disposed via `owned.ownMaterial` / `owned.ownTexture`.
- *
- * Strictly visual-only: never alters `shared/arena.js` collision, spawns, or raycasts.
- */
-
 function makeCanvasTex(width, height, drawFn, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
   c.width = width;
@@ -34,15 +25,15 @@ function makeAsphaltRoadTexture() {
       ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
       ctx.fillRect(x, y, 2, 2);
     }
-    // Subtle wheel rut darkening
+
     ctx.fillStyle = 'rgba(18, 20, 24, 0.28)';
     ctx.fillRect(42, 0, 38, h);
     ctx.fillRect(176, 0, 38, h);
-    // Dashed yellow center divider
+
     ctx.fillStyle = '#c89b38';
     ctx.fillRect(w / 2 - 4, 14, 8, 96);
     ctx.fillRect(w / 2 - 4, 146, 8, 96);
-    // Crisp weathered shoulder lines
+
     ctx.fillStyle = 'rgba(218, 222, 226, 0.55)';
     ctx.fillRect(10, 0, 5, h);
     ctx.fillRect(w - 15, 0, 5, h);
@@ -60,7 +51,7 @@ function makeDirtGravelTexture() {
       ctx.fillStyle = tone === 0 ? '#5a4c3a' : tone === 1 ? '#7d6c55' : '#8a7a64';
       ctx.fillRect(x, y, 3, 2);
     }
-    // Subtle vehicle tire ruts
+
     ctx.fillStyle = 'rgba(54, 43, 31, 0.35)';
     ctx.fillRect(54, 0, 28, h);
     ctx.fillRect(174, 0, 28, h);
@@ -115,14 +106,14 @@ function makeRangeFloorMarkingTexture() {
   return makeCanvasTex(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#2c323b';
     ctx.fillRect(0, 0, w, h);
-    // Subtle rubberized range mat grid
+
     ctx.strokeStyle = 'rgba(255,255,255,0.04)';
     ctx.lineWidth = 2;
     for (let i = 0; i <= w; i += 32) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
     }
-    // Crisp yellow tactical lane border + distance tick
+
     ctx.fillStyle = '#d4a336';
     ctx.fillRect(8, 0, 6, h);
     ctx.fillRect(w - 14, 0, 6, h);
@@ -187,7 +178,7 @@ export function buildMapEnvironmentPolish({
   const inset = Math.max(8, arenaHalf - 1.2);
 
   if (mapId === 'compound') {
-    // 1. COMPOUND — Modern Military Installation: tarmac motor-pool lanes, perimeter hazard curbs, sandbag bunkers, overhead cable conduits
+
     const tarmacMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
       color: 0x45494e,
       roughness: 0.92,
@@ -199,12 +190,10 @@ export function buildMapEnvironmentPolish({
       metalness: 0.02,
     }));
 
-    // Main north-south and east-west military tarmac vehicle corridors
     addPlane(arenaGroup, 9.5, arenaHalf * 1.85, 0, 0.016, 0, tarmacMat);
     addPlane(arenaGroup, arenaHalf * 1.85, 8.5, 0, 0.017, 0, tarmacMat);
     detailCount.groundLayers += 2;
 
-    // Stenciled lane striping + spawn staging bays (North & South)
     for (const z of [-arenaHalf * 0.62, arenaHalf * 0.62]) {
       addPlane(arenaGroup, 14, 0.45, 0, 0.021, z, hazardMat);
       for (const x of [-6.8, 6.8]) {
@@ -213,17 +202,15 @@ export function buildMapEnvironmentPolish({
       detailCount.groundLayers += 3;
     }
 
-    // Perimeter concrete safety curbs & industrial conduit runs along perimeter walls
     for (const s of [-1, 1]) {
       addBox(arenaGroup, arenaHalf * 1.9, 0.24, 0.65, 0, 0.12, s * inset, concreteCurbMat);
       addBox(arenaGroup, 0.65, 0.24, arenaHalf * 1.9, s * inset, 0.12, 0, concreteCurbMat);
-      // Overhead steel cable conduits near wall top
+
       addBox(arenaGroup, arenaHalf * 1.82, 0.16, 0.18, 0, 5.1, s * (arenaHalf - 0.55), darkMetalMat);
       addBox(arenaGroup, 0.18, 0.16, arenaHalf * 1.82, s * (arenaHalf - 0.55), 5.1, 0, darkMetalMat);
       detailCount.structures += 4;
     }
 
-    // Corner sandbag defensive revetments (tucked strictly in corners outside playable paths)
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const cx = sx * (arenaHalf - 3.6);
@@ -235,7 +222,7 @@ export function buildMapEnvironmentPolish({
       }
     }
   } else if (mapId === 'district') {
-    // 2. DISTRICT — Dense Urban Combat: weathered asphalt boulevard, crosswalks, raised sidewalk curbs, street bollards
+
     const roadTex = owned.ownTexture(makeAsphaltRoadTexture());
     const roadMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
       map: roadTex,
@@ -248,12 +235,10 @@ export function buildMapEnvironmentPolish({
       metalness: 0.03,
     }));
 
-    // Cross-intersection asphalt boulevards
     addPlane(arenaGroup, 11.5, arenaHalf * 1.92, 0, 0.018, 0, roadMat);
     addPlane(arenaGroup, arenaHalf * 1.92, 10.5, 0, 0.016, 0, roadMat, Math.PI / 2);
     detailCount.groundLayers += 2;
 
-    // Crosswalk zebra bars at 4 approaches to central intersection
     for (const s of [-1, 1]) {
       for (let i = -3; i <= 3; i++) {
         addPlane(arenaGroup, 0.65, 2.4, i * 1.35, 0.022, s * 9.2, paintedWhiteMat);
@@ -262,7 +247,6 @@ export function buildMapEnvironmentPolish({
       detailCount.groundLayers += 14;
     }
 
-    // Raised perimeter urban sidewalks & corner steel traffic bollards
     for (const s of [-1, 1]) {
       addBox(arenaGroup, arenaHalf * 1.92, 0.16, 2.4, 0, 0.08, s * (arenaHalf - 1.5), sidewalkMat);
       addBox(arenaGroup, 2.4, 0.16, arenaHalf * 1.92, s * (arenaHalf - 1.5), 0.08, 0, sidewalkMat);
@@ -279,7 +263,7 @@ export function buildMapEnvironmentPolish({
       }
     }
   } else if (mapId === 'outpost') {
-    // 3. OUTPOST — Remote Tactical Military Outpost: compacted dirt/gravel aprons, industrial fuel pipe runs, sandbag emplacements
+
     const dirtTex = owned.ownTexture(makeDirtGravelTexture());
     const dirtMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
       map: dirtTex,
@@ -297,21 +281,18 @@ export function buildMapEnvironmentPolish({
       metalness: 0.02,
     }));
 
-    // Wide compacted dirt/gravel ground expanses breaking up concrete floor
     addPlane(arenaGroup, arenaHalf * 1.85, 16, 0, 0.015, -arenaHalf * 0.56, dirtMat);
     addPlane(arenaGroup, arenaHalf * 1.85, 16, 0, 0.015, arenaHalf * 0.56, dirtMat);
     addPlane(arenaGroup, 14, arenaHalf * 1.85, -arenaHalf * 0.62, 0.016, 0, dirtMat);
     addPlane(arenaGroup, 14, arenaHalf * 1.85, arenaHalf * 0.62, 0.016, 0, dirtMat);
     detailCount.groundLayers += 4;
 
-    // Helipad / supply landing zone hazard border near south apron
     for (const s of [-1, 1]) {
       addPlane(arenaGroup, 10, 0.5, 0, 0.021, arenaHalf * 0.56 + s * 4.8, hazardMat);
       addPlane(arenaGroup, 0.5, 10, s * 4.8, 0.021, arenaHalf * 0.56, hazardMat);
     }
     detailCount.groundLayers += 4;
 
-    // Elevated perimeter fuel/coolant pipe runs mounted along outer walls
     for (const s of [-1, 1]) {
       addBox(arenaGroup, arenaHalf * 1.84, 0.28, 0.28, 0, 3.4, s * (arenaHalf - 0.5), rustPipeMat);
       addBox(arenaGroup, arenaHalf * 1.84, 0.22, 0.22, 0, 2.95, s * (arenaHalf - 0.5), darkMetalMat);
@@ -319,7 +300,6 @@ export function buildMapEnvironmentPolish({
       detailCount.structures += 3;
     }
 
-    // Perimeter corner sandbag fighting positions
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const cx = sx * (arenaHalf - 4.2);
@@ -330,7 +310,7 @@ export function buildMapEnvironmentPolish({
       }
     }
   } else if (mapId === 'aiub') {
-    // 4. AIUB — Modern University Campus: paved academic courtyard walkways, blue/white campus trim bands, landscaped planter beds
+
     const paverTex = owned.ownTexture(makeCampusPaverTexture());
     const paverMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
       map: paverTex,
@@ -348,30 +328,28 @@ export function buildMapEnvironmentPolish({
       metalness: 0.02,
     }));
 
-    // Architectural stone walkways forming a grand campus quad axis
     addPlane(arenaGroup, 9.0, arenaHalf * 1.86, 0, 0.017, 0, paverMat);
     addPlane(arenaGroup, arenaHalf * 1.86, 8.5, 0, 0.018, 0, paverMat);
-    // Subtle AIUB blue architectural accent strips bordering the main quad promenade
+
     for (const s of [-1, 1]) {
       addPlane(arenaGroup, 0.32, arenaHalf * 1.82, s * 4.65, 0.021, 0, campusBlueMat);
       addPlane(arenaGroup, arenaHalf * 1.82, 0.32, 0, 0.021, s * 4.4, campusBlueMat);
     }
     detailCount.groundLayers += 6;
 
-    // Perimeter manicured planter beds with concrete coping (strictly along outer perimeter wall)
     for (const s of [-1, 1]) {
       for (const offset of [-arenaHalf * 0.45, arenaHalf * 0.45]) {
         addBox(arenaGroup, 7.5, 0.45, 1.35, offset, 0.225, s * (arenaHalf - 1.25), concreteCurbMat);
         addBox(arenaGroup, 6.9, 0.55, 0.95, offset, 0.65, s * (arenaHalf - 1.25), hedgeMat);
         detailCount.structures += 2;
       }
-      // Campus blue architectural band along outer wall mid-height
+
       addBox(arenaGroup, arenaHalf * 1.9, 0.36, 0.14, 0, 3.8, s * (arenaHalf - 0.35), campusBlueMat);
       addBox(arenaGroup, 0.14, 0.36, arenaHalf * 1.9, s * (arenaHalf - 0.35), 3.8, 0, campusBlueMat);
       detailCount.structures += 2;
     }
   } else if (mapId === 'killhouse') {
-    // 5. KILLHOUSE — Tactical CQB Training Facility: rubberized range floor lanes, breach staging lines, overhead steel baffle trusses, acoustic wall panels
+
     const rangeTex = owned.ownTexture(makeRangeFloorMarkingTexture());
     const rangeFloorMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
       map: rangeTex,
@@ -384,10 +362,9 @@ export function buildMapEnvironmentPolish({
       metalness: 0.06,
     }));
 
-    // Tactical range lane strips with safety borders
     addPlane(arenaGroup, 8.2, arenaHalf * 1.84, 0, 0.018, 0, rangeFloorMat);
     addPlane(arenaGroup, arenaHalf * 1.84, 7.6, 0, 0.016, 0, rangeFloorMat, Math.PI / 2);
-    // North & South breach staging pads
+
     for (const s of [-1, 1]) {
       addPlane(arenaGroup, 11, 0.48, 0, 0.022, s * (arenaHalf - 5.2), hazardMat);
       addPlane(arenaGroup, 0.42, 4.2, -5.5, 0.022, s * (arenaHalf - 3.1), paintedYellowMat);
@@ -395,7 +372,6 @@ export function buildMapEnvironmentPolish({
     }
     detailCount.groundLayers += 8;
 
-    // Overhead steel range gantry trusses & ballistic acoustic wall baffles
     for (let z = -arenaHalf + 8; z <= arenaHalf - 8; z += 14) {
       addBox(arenaGroup, arenaHalf * 1.9, 0.28, 0.32, 0, 6.2, z, darkMetalMat);
       if (!isLow) {
