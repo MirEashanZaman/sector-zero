@@ -88,15 +88,20 @@ export function resolveCharacterAnimState({
   reloading = false,
   speed = 0,
   hasWalkClip = false,
+  currentState = null,
 } = {}) {
   if (!alive) return CHAR_ANIM_STATES.DEATH;
   if (!grounded) return CHAR_ANIM_STATES.JUMP;
   if (stance === 'prone') return CHAR_ANIM_STATES.PRONE;
   if (crouching || stance === 'crouch') return CHAR_ANIM_STATES.CROUCH;
   if (reloading) return CHAR_ANIM_STATES.RELOAD;
-  if (speed > 4.6) return CHAR_ANIM_STATES.RUN;
-  if (speed > 0.8 && hasWalkClip) return CHAR_ANIM_STATES.WALK;
-  if (speed > 1.2 && !hasWalkClip) return CHAR_ANIM_STATES.RUN;
+  const runEnter = 4.6;
+  const runExit = currentState === CHAR_ANIM_STATES.RUN ? 4.05 : runEnter;
+  const walkEnter = 0.8;
+  const walkExit = currentState === CHAR_ANIM_STATES.WALK ? 0.55 : walkEnter;
+  if (speed > runExit) return CHAR_ANIM_STATES.RUN;
+  if (speed > walkExit && hasWalkClip) return CHAR_ANIM_STATES.WALK;
+  if (speed > (currentState === CHAR_ANIM_STATES.RUN ? 0.9 : 1.2) && !hasWalkClip) return CHAR_ANIM_STATES.RUN;
   return CHAR_ANIM_STATES.IDLE;
 }
 
@@ -124,6 +129,19 @@ export function createCharacterAnimController({ actions = {}, mixer = null, root
   let currentAction = actions.Idle || Object.values(actions)[0] || null;
   let fireOverlayAction = null;
   let disposed = false;
+  let smoothedSpeed = 0;
+  let wasGrounded = true;
+  let landingImpulse = 0;
+  let hitFlinch = 0;
+  let turnLean = 0;
+  let idleBreathPhase = 0;
+  const motionSnapshot = {
+    smoothedSpeed: 0,
+    landingImpulse: 0,
+    hitFlinch: 0,
+    turnLean: 0,
+    idleBreath: 0,
+  };
 
   if (currentAction && typeof currentAction.play === 'function') {
     currentAction.play();
@@ -158,28 +176,70 @@ export function createCharacterAnimController({ actions = {}, mixer = null, root
   const controller = {
     update(dt, input = {}) {
       if (disposed) return state;
-      const speed = input.speed || 0;
+      const safeDt = Math.max(0, Math.min(0.1, Number(dt) || 0));
+      const rawSpeed = Math.max(0, Number(input.speed) || 0);
+      const alive = input.alive !== false;
+      const grounded = input.grounded !== false;
+      if (safeDt > 0) {
+        const speedAlpha = 1 - Math.exp(-12 * safeDt);
+        smoothedSpeed += (rawSpeed - smoothedSpeed) * speedAlpha;
+        if (Math.abs(rawSpeed - smoothedSpeed) < 0.04) smoothedSpeed = rawSpeed;
+      } else {
+        smoothedSpeed = rawSpeed;
+      }
+      if (!wasGrounded && grounded && alive) {
+        landingImpulse = Math.min(1, Math.max(landingImpulse, 0.85));
+      }
+      wasGrounded = grounded;
+      if (!alive) {
+        landingImpulse = 0;
+        hitFlinch = 0;
+        turnLean = 0;
+      } else if (safeDt > 0) {
+        landingImpulse *= Math.exp(-11 * safeDt);
+        if (landingImpulse < 0.005) landingImpulse = 0;
+        hitFlinch *= Math.exp(-14 * safeDt);
+        if (hitFlinch < 0.005) hitFlinch = 0;
+        const targetTurn = Math.max(-1, Math.min(1, (Number(input.turnRate) || 0) * 0.22));
+        turnLean += (targetTurn - turnLean) * (1 - Math.exp(-10 * safeDt));
+        idleBreathPhase = (idleBreathPhase + safeDt * 1.95) % (Math.PI * 2);
+      }
+
       const nextState = resolveCharacterAnimState({
-        alive: input.alive !== false,
-        grounded: input.grounded !== false,
+        alive,
+        grounded,
         stance: input.stance || 'stand',
         crouching: Boolean(input.crouching),
         reloading: Boolean(input.reloading),
-        speed,
+        speed: rawSpeed,
         hasWalkClip: Boolean(actions.Walk),
+        currentState: state,
       });
-      transitionToState(nextState, speed);
+      transitionToState(nextState, rawSpeed);
 
       if (actions.Run) {
-        actions.Run.timeScale = Math.max(0.75, Math.min(1.55, speed / 7.2));
+        actions.Run.timeScale = Math.max(0.75, Math.min(1.55, Math.max(smoothedSpeed, rawSpeed * 0.65) / 7.2));
       }
       if (actions.Walk) {
-        actions.Walk.timeScale = Math.max(0.7, Math.min(1.4, speed / 3.4));
+        actions.Walk.timeScale = Math.max(0.7, Math.min(1.4, Math.max(smoothedSpeed, rawSpeed * 0.65) / 3.4));
       }
       if (mixer && typeof mixer.update === 'function') {
         mixer.update(dt);
       }
+      motionSnapshot.smoothedSpeed = smoothedSpeed;
+      motionSnapshot.landingImpulse = landingImpulse;
+      motionSnapshot.hitFlinch = hitFlinch;
+      motionSnapshot.turnLean = turnLean;
+      motionSnapshot.idleBreath = alive && rawSpeed < 1.2 ? Math.sin(idleBreathPhase) : 0;
       return state;
+    },
+    triggerHitReaction(intensity = 0.7) {
+      if (disposed || state === CHAR_ANIM_STATES.DEATH) return false;
+      hitFlinch = Math.min(1, Math.max(hitFlinch, Math.max(0.15, Number(intensity) || 0.7)));
+      return true;
+    },
+    getMotionSnapshot() {
+      return motionSnapshot;
     },
     triggerFire() {
       if (disposed || state === CHAR_ANIM_STATES.DEATH) return false;
