@@ -75,6 +75,9 @@ export function createSceneReadinessTracker({ expectedProps = 0, iblRequired = f
 
 let sharedLoader = null;
 let sharedLoaderPromise = null;
+let sharedKtx2Loader = null;
+let sharedKtx2Promise = null;
+let ktx2Supported = false;
 let skeletonUtilsMod = null;
 let sharedTexLoader = null;
 let assetQualityTier = 'medium';
@@ -92,6 +95,39 @@ export function getAssetQualityTier() {
 
 function isLowAssetTier() {
   return assetQualityTier === 'low' || assetQualityTier === 'ultra_low';
+}
+
+export async function getAssetKtx2Loader(renderer) {
+  if (sharedKtx2Loader) return sharedKtx2Loader;
+  if (!renderer) return null;
+  if (!sharedKtx2Promise) {
+    sharedKtx2Promise = import('three/addons/loaders/KTX2Loader.js')
+      .then(({ KTX2Loader }) => {
+        const loader = new KTX2Loader();
+        loader.setTranscoderPath('/vendor/three/addons/libs/basis/');
+        loader.detectSupport(renderer);
+        sharedKtx2Loader = loader;
+        ktx2Supported = true;
+        return loader;
+      })
+      .catch(() => {
+        ktx2Supported = false;
+        return null;
+      });
+  }
+  return sharedKtx2Promise;
+}
+
+export function initKtx2Support(renderer) {
+  return getAssetKtx2Loader(renderer);
+}
+
+export function getTexturePipelineTelemetry() {
+  return {
+    ktx2Ready: ktx2Supported,
+    cachedTextures: texCache.size,
+    assetQualityTier,
+  };
 }
 
 export async function getAssetGltfLoader() {
@@ -499,18 +535,28 @@ export function applyExternalPbrMaps(material, folderUrl, repeatX = 1, repeatY =
       }
       return;
     }
+    const onTexReady = (tex) => {
+      if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.anisotropy = maxAniso;
+      texCache.set(cacheKey, tex);
+      onLoaded(tex);
+      material.needsUpdate = true;
+    };
+    if (file.endsWith('.ktx2') && sharedKtx2Loader) {
+      sharedKtx2Loader.load(versionedAssetUrl(url), onTexReady, undefined, () => {
+        const fallbackUrl = url.replace(/\.ktx2$/i, '.jpg');
+        sharedTexLoader.load(versionedAssetUrl(fallbackUrl), onTexReady, undefined, () => {
+          texCache.set(cacheKey, null);
+        });
+      });
+      return;
+    }
     sharedTexLoader.load(
       versionedAssetUrl(url),
-      (tex) => {
-        if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(repeatX, repeatY);
-        tex.anisotropy = maxAniso;
-        texCache.set(cacheKey, tex);
-        onLoaded(tex);
-        material.needsUpdate = true;
-      },
+      onTexReady,
       undefined,
       () => {
         texCache.set(cacheKey, null);
