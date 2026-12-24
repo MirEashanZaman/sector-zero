@@ -662,10 +662,11 @@ export function createViewmodelRig(camera) {
     },
     triggerShot(colorHex) {
       const prof = WEAPON_VIEW_PROFILES[activeWeapon] || WEAPON_VIEW_PROFILES.pulse;
-      kickZ = prof.kick.z;
-      kickPitch = prof.kick.pitch;
+      const adsScale = 1 - Math.max(0, Math.min(1, adsBlend)) * 0.32;
+      kickZ = Math.min(prof.kick.z * 1.42, kickZ * 0.42 + prof.kick.z * adsScale);
+      kickPitch = Math.min(prof.kick.pitch * 1.38, kickPitch * 0.42 + prof.kick.pitch * adsScale);
       recoilAlt = -recoilAlt;
-      kickRoll = prof.kick.roll * recoilAlt;
+      kickRoll = prof.kick.roll * adsScale * recoilAlt;
       animCtrl.triggerFire();
       boltKick = 0.055;
       if (activeWeapon === 'plasma') {
