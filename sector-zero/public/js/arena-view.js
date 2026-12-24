@@ -3832,33 +3832,51 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       hpFill.position.x = -(1 - ratio) * 0.33;
       hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
     },
-    updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0 }) {
+    updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, turnRate = 0, camDist = 0 }) {
+      const detailMotion = camDist < 42;
       if (activeRig && activeRigCtrl) {
-        activeRigCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading });
+        activeRigCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading, turnRate });
         if (alive) {
+          const motion = activeRigCtrl.getMotionSnapshot();
           const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
           if (activeRig.bones.spine) {
-            activeRig.bones.spine.rotation.x += clampedPitch * 0.45;
-            activeRig.bones.spine.rotation.z += -lean * 0.25;
+            activeRig.bones.spine.rotation.x += clampedPitch * 0.45 + (detailMotion ? motion.idleBreath * 0.022 - motion.hitFlinch * 0.16 : 0);
+            activeRig.bones.spine.rotation.y += detailMotion ? motion.turnLean * 0.2 : 0;
+            activeRig.bones.spine.rotation.z += -lean * 0.25 + (detailMotion ? -motion.turnLean * 0.09 : 0);
           }
           if (activeRig.bones.head) {
-            activeRig.bones.head.rotation.x += clampedPitch * 0.55;
+            activeRig.bones.head.rotation.x += clampedPitch * 0.55 + (detailMotion ? -motion.hitFlinch * 0.12 : 0);
+            activeRig.bones.head.rotation.y += detailMotion ? motion.turnLean * 0.12 : 0;
+          }
+          if (detailMotion && motion.landingImpulse > 0.01 && stance !== 'prone') {
+            if (activeRig.bones.hips) activeRig.bones.hips.position.y -= motion.landingImpulse * 0.14;
+            if (activeRig.bones.upperLegL) activeRig.bones.upperLegL.rotation.x -= motion.landingImpulse * 0.22;
+            if (activeRig.bones.upperLegR) activeRig.bones.upperLegR.rotation.x -= motion.landingImpulse * 0.22;
+            if (activeRig.bones.lowerLegL) activeRig.bones.lowerLegL.rotation.x += motion.landingImpulse * 0.34;
+            if (activeRig.bones.lowerLegR) activeRig.bones.lowerLegR.rotation.x += motion.landingImpulse * 0.34;
           }
           applyRigFootAndHandIK(activeRig.bones, { x, y, z, yaw, grounded, stance, weaponId, crouching });
         }
         return;
       }
 
-      procAnimCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading });
-      torso.rotation.z = -lean * 0.22;
-      head.rotation.x = Math.max(-0.55, Math.min(0.55, pitch || 0));
+      procAnimCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading, turnRate });
+      const procMotion = procAnimCtrl.getMotionSnapshot();
+      torso.rotation.z = -lean * 0.22 - (detailMotion ? procMotion.turnLean * 0.08 : 0);
+      torso.rotation.y = detailMotion ? procMotion.turnLean * 0.18 : 0;
+      torso.rotation.x = detailMotion ? procMotion.idleBreath * 0.018 - procMotion.hitFlinch * 0.14 : 0;
+      head.rotation.x = Math.max(-0.55, Math.min(0.55, pitch || 0)) - (detailMotion ? procMotion.hitFlinch * 0.1 : 0);
       if (alive && grounded && stance !== 'prone' && activeArenaTier !== 'ultra_low' && activeArenaTier !== 'low') {
         const sup = getGroundSupportAt(x, y, z, yaw);
-        pelvis.position.y += sup.hipDrop;
+        pelvis.position.y += sup.hipDrop - (detailMotion ? procMotion.landingImpulse * 0.12 : 0);
         legL.rotation.x += -sup.slopePitch * 0.45;
         legR.rotation.x += -sup.slopePitch * 0.45;
         armL.position.z = weaponId === 'pistol' ? -0.1 : weaponId === 'rail' || weaponId === 'lmg' ? -0.22 : -0.16;
       }
+    },
+    triggerHitReaction(intensity = 0.7) {
+      if (activeRigCtrl) return activeRigCtrl.triggerHitReaction(intensity);
+      return procAnimCtrl.triggerHitReaction(intensity);
     },
     triggerFire() {
       if (!activeRigCtrl) return;
