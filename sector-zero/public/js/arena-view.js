@@ -3878,6 +3878,9 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       if (activeRigCtrl) return activeRigCtrl.triggerHitReaction(intensity);
       return procAnimCtrl.triggerHitReaction(intensity);
     },
+    triggerHitReact(intensity = 0.7) {
+      return this.triggerHitReaction(intensity);
+    },
     triggerFire() {
       if (!activeRigCtrl) return;
       activeRigCtrl.triggerFire();
