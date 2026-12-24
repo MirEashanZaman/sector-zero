@@ -316,7 +316,7 @@ function ensureMapBuilt(mapId) {
   brokenDestructibles.clear();
   setActiveMap(mapId);
   rebuildArenaForCurrentMap();
-  sound.setRainAmbience(mapId === 'district' || mapId === 'killhouse');
+  sound.setMapAmbience(mapId);
   applyQualityPreset(settings.quality);
 }
 const viewmodel = createViewmodelRig(camera);
@@ -326,11 +326,16 @@ const recoil = new RecoilOffset();
 const hud = new HUDController();
 const fireClock = new FireClock();
 
+const prefersReducedMotion =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
+
 const settings = {
   sensitivity: 0.0022,
   baseFov: 78,
-  shakeStrength: 1.0,
-  reduceFlashing: false,
+  shakeStrength: prefersReducedMotion ? 0.35 : 1.0,
+  reduceFlashing: prefersReducedMotion,
   bloomEnabled: false,
   subtitlesEnabled: true,
   telemetryEnabled: true,
@@ -3020,9 +3025,10 @@ renderer.setAnimationLoop(() => {
 
     if (!wasGrounded && player.grounded && preLandingVy < -4.2) {
       const impact = Math.min(1, (-preLandingVy) / 16);
-      player.landDip = -impact * 0.22;
-      viewmodel.triggerLandingDip(-preLandingVy);
-      shake.add(impact * 0.16);
+      const motionScale = settings.reduceFlashing ? 0.35 : 1.0;
+      player.landDip = -impact * 0.22 * motionScale;
+      viewmodel.triggerLandingDip(-preLandingVy * motionScale);
+      shake.add(impact * 0.16 * settings.shakeStrength);
       sound.playLand(-preLandingVy, getSurfaceMaterialAt(player.x, player.y, player.z));
     }
 
@@ -3031,10 +3037,11 @@ renderer.setAnimationLoop(() => {
     if (player.isAds) advanceTutorial(1);
     if (player.grounded && player.slideTimer <= 0 && horizSpeed > 1.8) {
       player.stepDist += horizSpeed * dt;
-      const stride = player.crouching ? 1.55 : 2.3;
+      const stride = player.crouching ? 1.55 : horizSpeed > 7.2 ? 2.6 : 2.15;
       if (player.stepDist >= stride) {
         player.stepDist = 0;
-        sound.playFootstep(getSurfaceMaterialAt(player.x, player.y, player.z), false);
+        const speedScale = player.crouching ? 0.58 : horizSpeed > 7.2 ? 1.08 : 0.88;
+        sound.playFootstep(getSurfaceMaterialAt(player.x, player.y, player.z), false, speedScale);
       }
     }
 
@@ -3332,17 +3339,31 @@ renderer.setAnimationLoop(() => {
     let dYaw = entry.targetYaw - entry.avatar.root.rotation.y;
     while (dYaw > Math.PI) dYaw -= Math.PI * 2;
     while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-    entry.avatar.root.rotation.y += dYaw * interp;
+    const yawStep = dYaw * interp;
+    entry.avatar.root.rotation.y += yawStep;
+    const turnRate = yawStep / Math.max(dt, 0.016);
 
     const distMoved = Math.hypot(entry.curPos.x - prevX, entry.curPos.z - prevZ);
     const spd = distMoved / Math.max(dt, 0.001);
+    if (entry.prevGrounded === false && entry.grounded && entry.alive) {
+      const landSurf = getSurfaceMaterialAt(entry.curPos.x, entry.curPos.y, entry.curPos.z);
+      const landPos = [entry.curPos.x, entry.curPos.y + 0.15, entry.curPos.z];
+      sound.playLand(7.5, landSurf, landPos, isOccludedFromCamera(landPos));
+    }
+    entry.prevGrounded = entry.grounded;
+    if (typeof entry.prevHp === 'number' && entry.hp < entry.prevHp && entry.alive) {
+      entry.avatar.triggerHitReaction?.(Math.min(1, (entry.prevHp - entry.hp) / 45));
+    }
+    entry.prevHp = entry.hp;
+
     if (entry.alive && entry.grounded && spd > 1.8) {
       entry.stepDist += distMoved;
-      if (entry.stepDist >= 2.4) {
+      const remoteStride = entry.crouching ? 1.65 : spd > 6.5 ? 2.55 : 2.15;
+      if (entry.stepDist >= remoteStride) {
         entry.stepDist = 0;
         const surf = getSurfaceMaterialAt(entry.curPos.x, entry.curPos.y, entry.curPos.z);
         const posArr = [entry.curPos.x, entry.curPos.y + 0.2, entry.curPos.z];
-        sound.playRemoteFootstep(surf, posArr, isOccludedFromCamera(posArr));
+        sound.playRemoteFootstep(surf, posArr, isOccludedFromCamera(posArr), Boolean(entry.crouching));
       }
     }
     const camDist = camera.position.distanceTo(entry.curPos);
@@ -3360,6 +3381,7 @@ renderer.setAnimationLoop(() => {
       y: entry.curPos.y,
       z: entry.curPos.z,
       yaw: entry.avatar.root.rotation.y,
+      turnRate,
       camDist,
     });
     entry.avatar.faceCamera(camera);
