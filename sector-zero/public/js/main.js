@@ -1500,6 +1500,12 @@ function connectWS() {
     }
 
     if (msg.type === 'welcome') {
+      for (const [, entry] of remoteAvatars.entries()) {
+        scene.remove(entry.avatar.root);
+        entry.avatar.dispose?.();
+      }
+      remoteAvatars.clear();
+      pendingMoves.length = 0;
       player.id = msg.id;
       player.characterId = msg.characterId || player.characterId;
       player.color = msg.color;
@@ -1512,6 +1518,7 @@ function connectWS() {
       player.y = msg.spawn.y;
       player.z = msg.spawn.z;
       player.yaw = msg.spawn.yaw;
+      lastSentPos = { x: player.x, y: player.y, z: player.z };
       hud.el.botSlider.value = String(msg.botCount ?? 4);
       hud.el.botCountVal.textContent = String(msg.botCount ?? 4);
       hud.el.pauseBotSlider.value = String(msg.botCount ?? 4);
@@ -1564,12 +1571,9 @@ function connectWS() {
             sound.playSurfaceImpact(msg.hitSurface || 'concrete', msg.end, occluded);
           }
           if (msg.hitPlayer && msg.end && msg.origin) {
-            const hdx = msg.end[0] - msg.origin[0];
-            const hdz = msg.end[2] - msg.origin[2];
-            const hlen = Math.hypot(hdx, hdz) || 1;
             for (const entry of remoteAvatars.values()) {
-              if (Math.hypot(entry.targetX - msg.end[0], entry.targetZ - msg.end[2]) < 1.8) {
-                entry.avatar.triggerHitReact?.(hdx / hlen, hdz / hlen);
+              if (Math.hypot(entry.targetPos.x - msg.end[0], entry.targetPos.z - msg.end[2]) < 1.8) {
+                entry.avatar.triggerHitReaction?.(0.75);
                 break;
               }
             }
@@ -1921,6 +1925,7 @@ function handleStateSnapshot(msg) {
       const avatar = createAvatarMesh(p.name, p.color, charId, skinId);
       avatar.root.position.set(p.x, p.y, p.z);
       scene.add(avatar.root);
+      const totalEhp = (p.hp || 0) + (p.shield || 0);
       entry = {
         avatar,
         characterId: charId,
@@ -1933,11 +1938,20 @@ function handleStateSnapshot(msg) {
         targetPitch: p.pitch || 0,
         crouching: !!p.crouching,
         grounded: p.grounded !== false,
+        prevGrounded: p.grounded !== false,
         alive: p.alive,
+        hp: totalEhp,
+        prevHp: totalEhp,
         stepDist: 0,
       };
+      avatar.root.rotation.y = p.yaw || 0;
       remoteAvatars.set(p.id, entry);
     }
+    const wasAlive = entry.alive;
+    const tdx = p.x - entry.curPos.x;
+    const tdy = p.y - entry.curPos.y;
+    const tdz = p.z - entry.curPos.z;
+    const prevTargetDistSq = tdx * tdx + tdy * tdy + tdz * tdz;
     entry.targetPos.set(p.x, p.y, p.z);
     entry.targetYaw = p.yaw;
     entry.targetPitch = p.pitch || 0;
@@ -1946,9 +1960,18 @@ function handleStateSnapshot(msg) {
     entry.lean = p.lean || 0;
     entry.grounded = p.grounded !== false;
     entry.alive = p.alive;
+    entry.hp = (p.hp || 0) + (p.shield || 0);
     entry.weapon = p.weapon || 'pulse';
     entry.reloading = Boolean(p.reloading);
     entry.team = p.team || entry.team;
+    if ((!wasAlive && p.alive) || prevTargetDistSq > 100) {
+      entry.curPos.set(p.x, p.y, p.z);
+      entry.avatar.root.position.set(p.x, p.y, p.z);
+      entry.avatar.root.rotation.y = p.yaw || 0;
+      entry.stepDist = 0;
+      entry.prevGrounded = entry.grounded;
+      entry.prevHp = entry.hp;
+    }
     const isTeamMode = msg.mode === 'tdm' || msg.mode === 'snd';
     const relation = isTeamMode && entry.team && entry.team === player.team ? 'ally' : 'enemy';
     entry.avatar.setTeamRelation?.(relation);
