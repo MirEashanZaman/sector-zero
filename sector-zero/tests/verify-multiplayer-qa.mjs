@@ -189,31 +189,68 @@ async function run() {
       c2.close();
     }
 
-    console.log('\n=== 4. All Five Maps Multiplayer Room Initialization ===');
-    for (const mapId of ['compound', 'district', 'outpost', 'aiub', 'killhouse']) {
-      const mClient = await connectClient();
-      try {
-        const rc = `M5${mapId.slice(0, 4).toUpperCase()}`;
-        mClient.clear();
-        mClient.ws.send(JSON.stringify({ type: 'join', name: 'MAP_QA', roomCode: rc, mapId, mode: 'tdm', botCount: 0 }));
-        const st = await mClient.waitFor((m) => m.type === 'state' && m.mapId === mapId && m.players.some((p) => p.id === mClient.id));
-        assert.equal(st.mapId, mapId);
-      } finally {
-        mClient.close();
-      }
-    }
-    console.log('  PASS: All 5 maps (compound, district, outpost, aiub, killhouse) initialized cleanly');
+    console.log('\n=== 4. All Five Maps Two-Client Visibility, Roster Separation & Room Isolation ===');
+    const isoClient = await connectClient();
+    try {
+      isoClient.ws.send(JSON.stringify({ type: 'join', name: 'ISO_OTHER', roomCode: 'ISOOTHER', mapId: 'compound', mode: 'tdm', botCount: 0 }));
+      await isoClient.waitFor((m) => m.type === 'state' && m.players.some((p) => p.id === isoClient.id));
 
-    console.log('\n=== 5. Client Sync Bug-Fix Structural Guards ===');
+      for (const mapId of ['compound', 'district', 'outpost', 'aiub', 'killhouse']) {
+        const mA = await connectClient();
+        const mB = await connectClient();
+        try {
+          const rc = `M5${mapId.slice(0, 4).toUpperCase()}`;
+          mA.clear();
+          mB.clear();
+          mA.ws.send(JSON.stringify({ type: 'join', name: 'MAP_QA_A', roomCode: rc, mapId, mode: 'tdm', botCount: 0 }));
+          await new Promise((r) => setTimeout(r, 60));
+          mB.ws.send(JSON.stringify({ type: 'join', name: 'MAP_QA_B', roomCode: rc, mapId, mode: 'tdm', botCount: 0 }));
+
+          const stA = await mA.waitFor(
+            (m) => m.type === 'state' && m.mapId === mapId && Array.isArray(m.roster) && m.roster.length === 2 && m.players.length === 2
+          );
+          const stB = await mB.waitFor(
+            (m) => m.type === 'state' && m.mapId === mapId && Array.isArray(m.roster) && m.roster.length === 2 && m.players.length === 2
+          );
+          assert.equal(stA.mapId, mapId);
+          assert.equal(stB.mapId, mapId);
+          assert.equal(stA.players.length, 2, `Both players must be visible at spawn on ${mapId}`);
+          assert.equal(stB.players.length, 2, `Both players must be visible at spawn on ${mapId}`);
+          assert.equal(stA.roster.length, 2, `Roster must include both players on ${mapId}`);
+          assert.equal(stB.roster.length, 2, `Roster must include both players on ${mapId}`);
+          const pA = stA.players.find((p) => p.id === mA.id);
+          const pB = stA.players.find((p) => p.id === mB.id);
+          assert.ok(pA && pB && pA.team !== pB.team, `Opposite teams required on ${mapId}`);
+          for (const r of stA.roster) {
+            assert.equal('x' in r || 'y' in r || 'z' in r, false, 'Roster entries must not leak coordinates');
+            assert.notEqual(r.id, isoClient.id, `Cross-room player must not leak into ${mapId} roster`);
+          }
+          for (const p of stA.players) {
+            assert.notEqual(p.id, isoClient.id, `Cross-room player must not leak into ${mapId} players`);
+          }
+        } finally {
+          mA.close();
+          mB.close();
+        }
+      }
+    } finally {
+      isoClient.close();
+    }
+    console.log('  PASS: All 5 maps (compound, district, outpost, aiub, killhouse) verified 2/2 spawn visibility, roster separation, and room isolation');
+
+    console.log('\n=== 5. Client Sync & Visibility Structural Guards ===');
     const mainJs = fs.readFileSync(path.join(REPO, 'public', 'js', 'main.js'), 'utf8');
     const arenaJs = fs.readFileSync(path.join(REPO, 'public', 'js', 'arena-view.js'), 'utf8');
+    const serverJs = fs.readFileSync(path.join(REPO, 'server', 'server.js'), 'utf8');
     assert.equal(mainJs.includes('entry.targetX'), false, 'Broken entry.targetX reference must not exist');
     assert.ok(mainJs.includes('entry.targetPos.x - msg.end[0]'), 'fx_shot hit reaction must use entry.targetPos');
     assert.ok(mainJs.includes('entry.hp = (p.hp || 0) + (p.shield || 0);'), 'handleStateSnapshot must track entry.hp');
     assert.ok(mainJs.includes('(!wasAlive && p.alive) || prevTargetDistSq > 100'), 'Respawn/teleport must snap curPos without cross-map sliding');
     assert.ok(mainJs.includes('pendingMoves.length = 0;') && mainJs.includes('remoteAvatars.clear();'), 'Reconnect welcome must clear stale avatars and pending moves');
+    assert.ok(mainJs.includes('hud.updateScoreboard(msg.roster || msg.players, player.id);'), 'Scoreboard must consume decoupled roster');
+    assert.ok(serverJs.includes('PLAYER_INTEREST_RADIUS_SQ = 150 * 150'), 'Player interest radius must cover all 5 maps');
     assert.ok(arenaJs.includes('triggerHitReact('), 'arena-view must expose backward-compatible triggerHitReact alias');
-    console.log('  PASS: All 4 Phase 10.9 client sync bug fixes verified in source');
+    console.log('  PASS: All Phase 10.9 & 10.9.2 sync/visibility guards verified in source');
 
     console.log('\nALL PHASE 10.9 MULTIPLAYER QA & STABILITY CHECKS PASSED.');
   } finally {
