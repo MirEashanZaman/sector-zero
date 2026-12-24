@@ -513,7 +513,7 @@ class SoundEngine {
     panner.panningModel = 'HRTF';
     panner.distanceModel = 'inverse';
     panner.refDistance = 8.0;
-    panner.maxDistance = 90;
+    panner.maxDistance = 150;
     panner.rolloffFactor = 0.85;
     panner.positionX.value = posArr[0];
     panner.positionY.value = posArr[1];
@@ -604,25 +604,27 @@ class SoundEngine {
     this._trackVoice(0.24);
     const v = this._vary();
     const mapCfg = {
-      pulse: { key: 'shot_pulse', pitch: 1.0, tail: 0.42 },
-      scar: { key: 'shot_pulse', pitch: 0.82, tail: 0.58 },
-      smg: { key: 'shot_pulse', pitch: 1.26, tail: 0.25 },
-      lmg: { key: 'shot_pulse', pitch: 0.9, tail: 0.52 },
-      shotgun: { key: 'shot_plasma', pitch: 1.18, tail: 0.65 },
-      rail: { key: 'shot_rail', pitch: 1.0, tail: 0.72 },
-      plasma: { key: 'shot_plasma', pitch: 1.0, tail: 0.6 },
-      pistol: { key: 'shot_pistol', pitch: 1.0, tail: 0.28 },
-    }[weaponId] || { key: 'shot_pulse', pitch: 1.0, tail: 0.42 };
+      pulse: { key: 'shot_pulse', pitch: 1.0, tail: 0.42, subF: 118, subG: 0.16 },
+      scar: { key: 'shot_pulse', pitch: 0.82, tail: 0.58, subF: 96, subG: 0.24 },
+      smg: { key: 'shot_pulse', pitch: 1.26, tail: 0.25, subF: 145, subG: 0.11 },
+      lmg: { key: 'shot_pulse', pitch: 0.9, tail: 0.52, subF: 102, subG: 0.22 },
+      shotgun: { key: 'shot_plasma', pitch: 1.18, tail: 0.65, subF: 78, subG: 0.32 },
+      rail: { key: 'shot_rail', pitch: 1.0, tail: 0.72, subF: 88, subG: 0.28 },
+      plasma: { key: 'shot_plasma', pitch: 1.0, tail: 0.6, subF: 108, subG: 0.22 },
+      pistol: { key: 'shot_pistol', pitch: 1.0, tail: 0.28, subF: 155, subG: 0.12 },
+    }[weaponId] || { key: 'shot_pulse', pitch: 1.0, tail: 0.42, subF: 118, subG: 0.16 };
 
     if (this.sampleBuffers.has(mapCfg.key)) {
       const dest = isLocal ? this.sfxBus : this._createTargetBus(posArr, occluded, suppressed ? 0.12 : 0.5);
       const gainScale = (isLocal ? 0.92 : 0.82) * (suppressed ? 0.42 : 1.0);
       this._playSampleBuffer(mapCfg.key, dest, gainScale * v.gain, v.pitch * mapCfg.pitch * (suppressed ? 1.15 : 1.0));
       if (isLocal && !suppressed) {
+        this._tone(dest, 'sine', mapCfg.subF * v.pitch, Math.max(36, mapCfg.subF * 0.42), 0.075, mapCfg.subG * v.gain);
         this._tone(dest, 'square', 2200 * v.pitch, 720, 0.015, 0.12);
       }
       if (!suppressed && this.reverbBus) {
-        this._noiseBurst(this._sendReverb(mapCfg.tail * (isLocal ? 0.55 : 0.35)), 0.18, 950 * v.pitch, 0.28, 0.65, 'lowpass', 0.035);
+        const tailDest = !isLocal && occluded ? dest : this._sendReverb(mapCfg.tail * (isLocal ? 0.55 : 0.35));
+        this._noiseBurst(tailDest, 0.18, (occluded ? 620 : 950) * v.pitch, occluded ? 0.14 : 0.28, 0.65, 'lowpass', 0.035);
       }
       if (weaponId === 'shotgun' && this.sampleBuffers.has('shot_pulse')) {
         this._playSampleBuffer('shot_pulse', dest, 0.55 * gainScale, 0.76 * v.pitch);
