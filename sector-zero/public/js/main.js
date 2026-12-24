@@ -858,6 +858,9 @@ function buildSupplyCrateMesh() {
 }
 let latestPickupStates = null;
 let latestStateMsg = null;
+let latestRoomRoster = null;
+const REMOTE_INTERP_DELAY_MS = 100;
+const REMOTE_SNAP_BUF_MAX = 8;
 let fragCookStart = 0;
 
 function getActiveWeapon(id = player.weaponId) {
@@ -1506,6 +1509,9 @@ function connectWS() {
       }
       remoteAvatars.clear();
       pendingMoves.length = 0;
+      latestStateMsg = null;
+      latestRoomRoster = null;
+      hud.updateScoreboard([], msg.id);
       player.id = msg.id;
       player.characterId = msg.characterId || player.characterId;
       player.color = msg.color;
@@ -1904,6 +1910,7 @@ function handleStateSnapshot(msg) {
   latestPickupStates = msg.pickups;
 
   const seenIds = new Set();
+  const snapNow = performance.now();
   for (const p of msg.players) {
     seenIds.add(p.id);
     if (p.id === player.id) {
@@ -1943,6 +1950,7 @@ function handleStateSnapshot(msg) {
         hp: totalEhp,
         prevHp: totalEhp,
         stepDist: 0,
+        snapBuf: [{ t: snapNow, x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0 }],
       };
       avatar.root.rotation.y = p.yaw || 0;
       remoteAvatars.set(p.id, entry);
@@ -1971,6 +1979,12 @@ function handleStateSnapshot(msg) {
       entry.stepDist = 0;
       entry.prevGrounded = entry.grounded;
       entry.prevHp = entry.hp;
+      entry.snapBuf.length = 0;
+      entry.snapBuf.push({ t: snapNow, x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0 });
+    } else {
+      const buf = entry.snapBuf;
+      buf.push({ t: snapNow, x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, pitch: p.pitch || 0 });
+      if (buf.length > REMOTE_SNAP_BUF_MAX) buf.shift();
     }
     const isTeamMode = msg.mode === 'tdm' || msg.mode === 'snd';
     const relation = isTeamMode && entry.team && entry.team === player.team ? 'ally' : 'enemy';
@@ -2023,7 +2037,8 @@ function handleStateSnapshot(msg) {
       supplyDropMeshes.delete(id);
     }
   }
-  hud.updateScoreboard(msg.roster || msg.players, player.id);
+  if (Array.isArray(msg.roster)) latestRoomRoster = msg.roster;
+  hud.updateScoreboard(latestRoomRoster || msg.players, player.id);
 
   const activeGrenades = new Set();
   for (const gr of msg.grenades || []) {
@@ -3353,16 +3368,41 @@ renderer.setAnimationLoop(() => {
   sound.updateListener(camera.position, _camFwd, camera.up);
 
   const interp = 1 - Math.exp(-15 * dt);
+  const renderTime = performance.now() - REMOTE_INTERP_DELAY_MS;
   for (const entry of remoteAvatars.values()) {
     const prevX = entry.curPos.x;
     const prevZ = entry.curPos.z;
-    entry.curPos.lerp(entry.targetPos, interp);
+    const buf = entry.snapBuf;
+    let desiredYaw = entry.targetYaw;
+    if (buf && buf.length >= 2) {
+      while (buf.length > 2 && buf[1].t <= renderTime) {
+        buf.shift();
+      }
+      const s0 = buf[0];
+      const s1 = buf[1];
+      if (renderTime >= s0.t && renderTime <= s1.t && s1.t > s0.t) {
+        const alpha = (renderTime - s0.t) / (s1.t - s0.t);
+        entry.curPos.set(
+          s0.x + (s1.x - s0.x) * alpha,
+          s0.y + (s1.y - s0.y) * alpha,
+          s0.z + (s1.z - s0.z) * alpha
+        );
+        let segDYaw = s1.yaw - s0.yaw;
+        while (segDYaw > Math.PI) segDYaw -= Math.PI * 2;
+        while (segDYaw < -Math.PI) segDYaw += Math.PI * 2;
+        desiredYaw = s0.yaw + segDYaw * alpha;
+      } else {
+        entry.curPos.lerp(entry.targetPos, interp);
+      }
+    } else {
+      entry.curPos.lerp(entry.targetPos, interp);
+    }
     entry.avatar.root.position.copy(entry.curPos);
 
-    let dYaw = entry.targetYaw - entry.avatar.root.rotation.y;
+    let dYaw = desiredYaw - entry.avatar.root.rotation.y;
     while (dYaw > Math.PI) dYaw -= Math.PI * 2;
     while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-    const yawStep = dYaw * interp;
+    const yawStep = dYaw * (buf && buf.length >= 2 ? Math.min(1, interp * 1.5) : interp);
     entry.avatar.root.rotation.y += yawStep;
     const turnRate = yawStep / Math.max(dt, 0.016);
 
