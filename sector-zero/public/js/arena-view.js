@@ -528,17 +528,20 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const hemi = new THREE.HemisphereLight(todLighting.sky, todLighting.gnd, tod === 'night_ops' ? 0.58 : isLow ? 1.1 : 0.95);
   mapRoot.add(hemi);
 
+  const sunOffsetX = todLighting.sunPos[0];
+  const sunOffsetY = todLighting.sunPos[1];
+  const sunOffsetZ = todLighting.sunPos[2];
   const sun = new THREE.DirectionalLight(todLighting.sunCol, todLighting.sunInt);
-  sun.position.set(todLighting.sunPos[0], todLighting.sunPos[1], todLighting.sunPos[2]);
+  sun.position.set(sunOffsetX, sunOffsetY, sunOffsetZ);
   sun.target.position.set(0, 0, 0);
   sun.castShadow = !isLow;
   const maxGpuTex = renderer.capabilities.maxTextureSize || 2048;
   const targetShadowSz = Math.min(maxGpuTex, tier === 'cinematic' ? 4096 : isHighDetail ? 2048 : 1024);
   sun.shadow.mapSize.set(targetShadowSz, targetShadowSz);
   const cam = sun.shadow.camera;
-  const shadowSpan = Math.min(64, arenaHalf + 10);
+  const shadowSpan = Math.min(arenaHalf + 8, isHighDetail ? 42 : 34);
   cam.near = 4;
-  cam.far = shadowSpan * 2.8;
+  cam.far = shadowSpan * 3.4;
   cam.left = -shadowSpan;
   cam.right = shadowSpan;
   cam.top = shadowSpan;
@@ -548,6 +551,8 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   sun.shadow.radius = isHighDetail ? 2.4 : 1.6;
   mapRoot.add(sun);
   mapRoot.add(sun.target);
+  let lastShadowFocusX = 0;
+  let lastShadowFocusZ = 0;
 
   const floorRepeat = Math.max(14, Math.round(arenaHalf * 0.5));
   const floorMat = createConcreteFloorPBR(floorRepeat, floorRepeat, maxAniso, true);
@@ -2709,6 +2714,22 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       for (const p of padMeshes) disposeGroup(p.group);
       for (const pk of pickupMeshes.values()) disposeGroup(pk.group);
       owned.dispose();
+    },
+    shadowSpan,
+    updateShadowFocus(px, pz) {
+      if (!sun.castShadow || !Number.isFinite(px) || !Number.isFinite(pz)) return;
+      const mapSz = Math.max(256, sun.shadow.mapSize.width || 1024);
+      const texelWorld = (shadowSpan * 2) / mapSz;
+      const snapX = Math.round(px / texelWorld) * texelWorld;
+      const snapZ = Math.round(pz / texelWorld) * texelWorld;
+      if (Math.abs(snapX - lastShadowFocusX) < texelWorld * 0.5 && Math.abs(snapZ - lastShadowFocusZ) < texelWorld * 0.5) {
+        return;
+      }
+      lastShadowFocusX = snapX;
+      lastShadowFocusZ = snapZ;
+      sun.target.position.set(snapX, 0, snapZ);
+      sun.position.set(snapX + sunOffsetX, sunOffsetY, snapZ + sunOffsetZ);
+      sun.target.updateMatrixWorld();
     },
     setShadowEnabled(enabled) {
       sun.castShadow = enabled;
