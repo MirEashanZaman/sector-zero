@@ -228,6 +228,16 @@ async function run() {
           for (const p of stA.players) {
             assert.notEqual(p.id, isoClient.id, `Cross-room player must not leak into ${mapId} players`);
           }
+          isoClient.clear();
+          const stIso = await isoClient.waitFor((m) => m.type === 'state');
+          for (const p of stIso.players || []) {
+            assert.notEqual(p.id, mA.id, `Reverse isolation: ${mapId} player A must not leak into ISOOTHER`);
+            assert.notEqual(p.id, mB.id, `Reverse isolation: ${mapId} player B must not leak into ISOOTHER`);
+          }
+          for (const r of stIso.roster || []) {
+            assert.notEqual(r.id, mA.id, `Reverse isolation: ${mapId} roster A must not leak into ISOOTHER`);
+            assert.notEqual(r.id, mB.id, `Reverse isolation: ${mapId} roster B must not leak into ISOOTHER`);
+          }
         } finally {
           mA.close();
           mB.close();
@@ -238,6 +248,22 @@ async function run() {
     }
     console.log('  PASS: All 5 maps (compound, district, outpost, aiub, killhouse) verified 2/2 spawn visibility, roster separation, and room isolation');
 
+    console.log('\n=== 4B. Event-Driven / 2 Hz Roster Throttling Verification ===');
+    const rtA = await connectClient();
+    try {
+      rtA.ws.send(JSON.stringify({ type: 'join', name: 'ROSTER_T', roomCode: 'RSTHRT', mapId: 'compound', mode: 'tdm', botCount: 0 }));
+      await rtA.waitFor((m) => m.type === 'state' && Array.isArray(m.roster));
+      rtA.clear();
+      await new Promise((r) => setTimeout(r, 850));
+      const states = rtA.messages.filter((m) => m.type === 'state');
+      const withRoster = states.filter((m) => Array.isArray(m.roster));
+      assert.ok(states.length >= 10, `Expected >= 10 state ticks in 850ms, got ${states.length}`);
+      assert.ok(withRoster.length <= 3, `Expected <= 3 throttled roster updates in 850ms (<=2Hz), got ${withRoster.length}`);
+      console.log(`  PASS: Steady-state roster throttled cleanly (${withRoster.length}/${states.length} ticks carried roster)`);
+    } finally {
+      rtA.close();
+    }
+
     console.log('\n=== 5. Client Sync & Visibility Structural Guards ===');
     const mainJs = fs.readFileSync(path.join(REPO, 'public', 'js', 'main.js'), 'utf8');
     const arenaJs = fs.readFileSync(path.join(REPO, 'public', 'js', 'arena-view.js'), 'utf8');
@@ -247,8 +273,11 @@ async function run() {
     assert.ok(mainJs.includes('entry.hp = (p.hp || 0) + (p.shield || 0);'), 'handleStateSnapshot must track entry.hp');
     assert.ok(mainJs.includes('(!wasAlive && p.alive) || prevTargetDistSq > 100'), 'Respawn/teleport must snap curPos without cross-map sliding');
     assert.ok(mainJs.includes('pendingMoves.length = 0;') && mainJs.includes('remoteAvatars.clear();'), 'Reconnect welcome must clear stale avatars and pending moves');
-    assert.ok(mainJs.includes('hud.updateScoreboard(msg.roster || msg.players, player.id);'), 'Scoreboard must consume decoupled roster');
+    assert.ok(mainJs.includes('hud.updateScoreboard(latestRoomRoster || msg.players, player.id);'), 'Scoreboard must consume cached/decoupled roster');
+    assert.ok(mainJs.includes('REMOTE_INTERP_DELAY_MS = 100'), 'Client must use 100ms remote interpolation buffer');
+    assert.ok(mainJs.includes('latestRoomRoster = null;'), 'Welcome must clear stale cached roster');
     assert.ok(serverJs.includes('PLAYER_INTEREST_RADIUS_SQ = 150 * 150'), 'Player interest radius must cover all 5 maps');
+    assert.ok(serverJs.includes('ROSTER_HEARTBEAT_MS = 500'), 'Server must throttle steady roster heartbeat to 2 Hz');
     assert.ok(arenaJs.includes('triggerHitReact('), 'arena-view must expose backward-compatible triggerHitReact alias');
     console.log('  PASS: All Phase 10.9 & 10.9.2 sync/visibility guards verified in source');
 
