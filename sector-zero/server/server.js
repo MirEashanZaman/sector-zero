@@ -644,6 +644,7 @@ const MAX_BOTS = 11;
 const MAX_TOTAL_BOTS = 16;
 const PLAYER_INTEREST_RADIUS_SQ = 150 * 150;
 const ENTITY_INTEREST_RADIUS_SQ = 72 * 72;
+const ROSTER_HEARTBEAT_MS = 500;
 
 const PLAYER_COLORS = [
   '#00f0ff', '#ff2a85', '#ffaa00', '#39ff14', '#a855f7', '#ff5722', '#38bdf8', '#facc15',
@@ -2671,35 +2672,36 @@ const tickTimer = setInterval(() => {
       if (p.team === 'alpha') u.alpha = true;
       else if (p.team === 'bravo') u.bravo = true;
     }
-    playerSnaps[i] = {
+    const snap = {
       id: p.id,
       name: p.name,
       color: p.color,
-      characterId: p.characterId,
       skinId: p.skinId || 'standard',
       camoId: p.camoId || 'matte_black',
-      overdrive: (p.overdriveUntil || 0) > now,
       team: p.team,
       isBot: p.isBot,
-      x: +p.x.toFixed(3),
-      y: +p.y.toFixed(3),
-      z: +p.z.toFixed(3),
-      yaw: +p.yaw.toFixed(3),
-      pitch: +p.pitch.toFixed(3),
+      x: +p.x.toFixed(2),
+      y: +p.y.toFixed(2),
+      z: +p.z.toFixed(2),
+      yaw: +p.yaw.toFixed(2),
       hp: Math.round(p.hp),
-      maxHp: p.maxHp,
       shield: Math.round(p.shield),
-      maxShield: p.maxShield,
       alive: p.alive,
       crouching: !!p.crouching,
       stance: p.stance || 'stand',
-      lean: p.lean || 0,
       grounded: !!p.grounded,
       weapon: p.weapon,
       reloading: p.isBot ? (p.ai?.reloadUntil || 0) > now : (p.reloadingUntil || 0) > now,
       kills: p.kills,
       deaths: p.deaths,
     };
+    if (p.characterId && p.characterId !== 'vanguard') snap.characterId = p.characterId;
+    if ((p.overdriveUntil || 0) > now) snap.overdrive = true;
+    if (Math.abs(p.pitch || 0) > 0.01) snap.pitch = +p.pitch.toFixed(2);
+    if (Math.abs(p.lean || 0) > 0.01) snap.lean = +p.lean.toFixed(2);
+    if (p.maxHp !== 100) snap.maxHp = p.maxHp;
+    if (p.maxShield !== 50) snap.maxShield = p.maxShield;
+    playerSnaps[i] = snap;
     rosterSnaps[i] = {
       id: p.id,
       name: p.name,
@@ -2757,10 +2759,13 @@ const tickTimer = setInterval(() => {
 
     const visiblePlayers = [];
     const roomRoster = [];
+    let rosterSig = '';
     for (let i = 0; i < allPlayers.length; i++) {
       const p = allPlayers[i];
       if ((p.roomCode || 'PUBLIC') !== rc) continue;
-      roomRoster.push(rosterSnaps[i]);
+      const rs = rosterSnaps[i];
+      roomRoster.push(rs);
+      rosterSig += `${rs.id}:${rs.team || ''}:${rs.alive ? 1 : 0}:${rs.kills}:${rs.deaths}|`;
       const sameTeamOrSelf = p.id === recipient.id || isSameTeam(recipient, p);
       if (hasTeamUav && p.alive && !sameTeamOrSelf) {
         activeRadarPings.push({ id: p.id, x: +p.x.toFixed(1), z: +p.z.toFixed(1), team: p.team });
@@ -2799,26 +2804,36 @@ const tickTimer = setInterval(() => {
       if (supplySnaps[i].roomCode === rc) visibleSupplies.push(supplySnaps[i].dto);
     }
 
-    send(recipient.ws, {
+    const includeRoster =
+      rosterSig !== recipient._lastRosterSig ||
+      now - (recipient._lastRosterSentAt || 0) >= ROSTER_HEARTBEAT_MS;
+    if (includeRoster) {
+      recipient._lastRosterSig = rosterSig;
+      recipient._lastRosterSentAt = now;
+    }
+
+    const statePayload = {
       type: 'state',
       t: now,
       mode: roomSnap.mode,
-      snd: roomSnap.snd,
       teamScores: roomSnap.teamScores,
-      domZones: roomSnap.domZones,
-      radarPings: activeRadarPings,
-      uavActive: hasTeamUav,
-      grenades: visibleGrenades,
       timeLeft: roomSnap.timeLeftCeil,
       botCount: roomBotCounts.get(rc) || 0,
       botDifficulty: roomSnap.botDifficulty,
       mapId: roomSnap.mapId,
-      roster: roomRoster,
       players: visiblePlayers,
-      projectiles: visibleProjectiles,
       pickups: roomSnap.pickups,
-      supplyDrops: visibleSupplies,
-    });
+    };
+    if (includeRoster) statePayload.roster = roomRoster;
+    if (roomSnap.snd) statePayload.snd = roomSnap.snd;
+    if (roomSnap.domZones && roomSnap.domZones.length > 0) statePayload.domZones = roomSnap.domZones;
+    if (activeRadarPings.length > 0) statePayload.radarPings = activeRadarPings;
+    if (hasTeamUav) statePayload.uavActive = true;
+    if (visibleGrenades.length > 0) statePayload.grenades = visibleGrenades;
+    if (visibleProjectiles.length > 0) statePayload.projectiles = visibleProjectiles;
+    if (visibleSupplies.length > 0) statePayload.supplyDrops = visibleSupplies;
+
+    send(recipient.ws, statePayload);
   }
 }, TICK_MS);
 
@@ -2955,6 +2970,8 @@ wss.on('connection', (ws, req) => {
       if (switchedRoom) {
         roomStates.get(prevRoom)?.matchVotes.delete(player.id);
         player.roomCode = nextRoom;
+        player._lastRosterSig = '';
+        player._lastRosterSentAt = 0;
         cleanupRoomBotsIfEmpty(prevRoom);
       }
 
