@@ -642,7 +642,8 @@ const RESPAWN_TIME_SEC = 3.0;
 const MAX_UNLAG_MS = 1000;
 const MAX_BOTS = 11;
 const MAX_TOTAL_BOTS = 16;
-const INTEREST_RADIUS_SQ = 72 * 72;
+const PLAYER_INTEREST_RADIUS_SQ = 150 * 150;
+const ENTITY_INTEREST_RADIUS_SQ = 72 * 72;
 
 const PLAYER_COLORS = [
   '#00f0ff', '#ff2a85', '#ffaa00', '#39ff14', '#a855f7', '#ff5722', '#38bdf8', '#facc15',
@@ -2653,6 +2654,7 @@ const tickTimer = setInterval(() => {
   };
 
   const playerSnaps = new Array(allPlayers.length);
+  const rosterSnaps = new Array(allPlayers.length);
   const roomUav = new Map();
   const roomBotCounts = new Map();
   for (let i = 0; i < allPlayers.length; i++) {
@@ -2695,6 +2697,16 @@ const tickTimer = setInterval(() => {
       grounded: !!p.grounded,
       weapon: p.weapon,
       reloading: p.isBot ? (p.ai?.reloadUntil || 0) > now : (p.reloadingUntil || 0) > now,
+      kills: p.kills,
+      deaths: p.deaths,
+    };
+    rosterSnaps[i] = {
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      team: p.team,
+      isBot: p.isBot,
+      alive: p.alive,
       kills: p.kills,
       deaths: p.deaths,
     };
@@ -2744,9 +2756,11 @@ const tickTimer = setInterval(() => {
     }
 
     const visiblePlayers = [];
+    const roomRoster = [];
     for (let i = 0; i < allPlayers.length; i++) {
       const p = allPlayers[i];
       if ((p.roomCode || 'PUBLIC') !== rc) continue;
+      roomRoster.push(rosterSnaps[i]);
       const sameTeamOrSelf = p.id === recipient.id || isSameTeam(recipient, p);
       if (hasTeamUav && p.alive && !sameTeamOrSelf) {
         activeRadarPings.push({ id: p.id, x: +p.x.toFixed(1), z: +p.z.toFixed(1), team: p.team });
@@ -2756,7 +2770,7 @@ const tickTimer = setInterval(() => {
       } else {
         const dx = p.x - recipient.x;
         const dz = p.z - recipient.z;
-        if (dx * dx + dz * dz <= INTEREST_RADIUS_SQ) {
+        if (dx * dx + dz * dz <= PLAYER_INTEREST_RADIUS_SQ) {
           visiblePlayers.push(playerSnaps[i]);
         }
       }
@@ -2768,7 +2782,7 @@ const tickTimer = setInterval(() => {
       if (g.roomCode !== rc) continue;
       const dx = g.rawX - recipient.x;
       const dz = g.rawZ - recipient.z;
-      if (dx * dx + dz * dz <= INTEREST_RADIUS_SQ) visibleGrenades.push(g.dto);
+      if (dx * dx + dz * dz <= ENTITY_INTEREST_RADIUS_SQ) visibleGrenades.push(g.dto);
     }
 
     const visibleProjectiles = [];
@@ -2777,7 +2791,7 @@ const tickTimer = setInterval(() => {
       if (pr.roomCode !== rc) continue;
       const dx = pr.rawX - recipient.x;
       const dz = pr.rawZ - recipient.z;
-      if (dx * dx + dz * dz <= INTEREST_RADIUS_SQ) visibleProjectiles.push(pr.dto);
+      if (dx * dx + dz * dz <= ENTITY_INTEREST_RADIUS_SQ) visibleProjectiles.push(pr.dto);
     }
 
     const visibleSupplies = [];
@@ -2799,6 +2813,7 @@ const tickTimer = setInterval(() => {
       botCount: roomBotCounts.get(rc) || 0,
       botDifficulty: roomSnap.botDifficulty,
       mapId: roomSnap.mapId,
+      roster: roomRoster,
       players: visiblePlayers,
       projectiles: visibleProjectiles,
       pickups: roomSnap.pickups,
