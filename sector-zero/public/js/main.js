@@ -35,7 +35,7 @@ import {
   getIntroMode,
   setIntroMode,
 } from './intro-loader.js';
-import { ASSET_VERSION } from './asset-pipeline.js';
+import { ASSET_VERSION, initKtx2Support, getTexturePipelineTelemetry } from './asset-pipeline.js';
 import { createViewmodelRig } from './viewmodel.js';
 import { TraumaShake, RecoilOffset, ArenaVFX } from './game-feel.js';
 import { HUDController } from './hud.js';
@@ -76,6 +76,7 @@ renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.96;
+initKtx2Support(renderer);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.14, 240);
@@ -584,6 +585,8 @@ window.__szQuality = () => {
     gtaoDesired: Boolean(gtaoDesired),
     gtaoAllocated: Boolean(gtaoPass),
     shadowsEnabled: Boolean(renderer.shadowMap.enabled),
+    shadowSpan: arenaView?.shadowSpan ?? null,
+    ktx2Ready: getTexturePipelineTelemetry().ktx2Ready,
     composerPasses: composer ? composer.passes.map((p) => p.constructor?.name || 'Pass') : [],
     sceneReady: Boolean(arenaView.isSceneReady?.()) && (!(settings.bloomEnabled || gtaoDesired) || Boolean(composer)),
     assetVersion: ASSET_VERSION,
@@ -2061,7 +2064,7 @@ function handleStateSnapshot(msg) {
   }
 
   const activeProj = new Set();
-  for (const pr of msg.projectiles) {
+  for (const pr of msg.projectiles || []) {
     activeProj.add(pr.id);
     let m = projectileMeshes.get(pr.id);
     if (!m) {
@@ -3366,6 +3369,7 @@ renderer.setAnimationLoop(() => {
 
   camera.getWorldDirection(_camFwd);
   sound.updateListener(camera.position, _camFwd, camera.up);
+  arenaView.updateShadowFocus?.(player.x, player.z);
 
   const interp = 1 - Math.exp(-15 * dt);
   const renderTime = performance.now() - REMOTE_INTERP_DELAY_MS;
@@ -3430,6 +3434,13 @@ renderer.setAnimationLoop(() => {
       }
     }
     const camDist = camera.position.distanceTo(entry.curPos);
+    const wantAvatarShadow = renderer.shadowMap.enabled && entry.alive && camDist <= (arenaView.shadowSpan || 36) + 2;
+    if (entry.shadowLod !== wantAvatarShadow) {
+      entry.shadowLod = wantAvatarShadow;
+      entry.avatar.root.traverse((o) => {
+        if (o.isMesh && !o.isSprite) o.castShadow = wantAvatarShadow;
+      });
+    }
     entry.avatar.updateAnimation(dt, {
       speed: spd,
       crouching: entry.crouching,
