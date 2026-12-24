@@ -2023,7 +2023,7 @@ function handleStateSnapshot(msg) {
       supplyDropMeshes.delete(id);
     }
   }
-  hud.updateScoreboard(msg.players, player.id);
+  hud.updateScoreboard(msg.roster || msg.players, player.id);
 
   const activeGrenades = new Set();
   for (const gr of msg.grenades || []) {
