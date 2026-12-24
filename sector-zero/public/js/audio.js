@@ -1,5 +1,13 @@
 import { versionedAssetUrl } from './asset-pipeline.js';
 
+const MAP_AMBIENCE_PROFILES = Object.freeze({
+  compound: { freq: 230, gain: 0.2, rain: false },
+  district: { freq: 270, gain: 0.24, rain: true },
+  outpost: { freq: 145, gain: 0.26, rain: false },
+  aiub: { freq: 340, gain: 0.16, rain: false },
+  killhouse: { freq: 175, gain: 0.22, rain: true },
+});
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -19,6 +27,9 @@ class SoundEngine {
     this._musicStep = 0;
     this.muted = false;
     this._ambienceStarted = false;
+    this._ambienceFilter = null;
+    this._ambienceGain = null;
+    this._mapAmbienceId = 'compound';
     this._warTimer = null;
     this.sampleBuffers = new Map();
     this._samplesRequested = false;
@@ -28,6 +39,8 @@ class SoundEngine {
     this._throttleAt = new Map();
     this._activeVoices = 0;
     this._throttledEvents = 0;
+    this._droppedVoices = 0;
+    this._stepParity = 0;
   }
 
   _canPlay(key, minGapMs = 40) {
@@ -38,6 +51,15 @@ class SoundEngine {
       return false;
     }
     this._throttleAt.set(key, now);
+    return true;
+  }
+
+  _canAllocateVoice(priority = false) {
+    const cap = this.lowMemory ? 12 : 24;
+    if (!priority && this._activeVoices >= cap) {
+      this._droppedVoices += 1;
+      return false;
+    }
     return true;
   }
 
@@ -52,11 +74,25 @@ class SoundEngine {
   getAudioTelemetry() {
     return {
       activeVoices: this._activeVoices,
+      maxVoices: this.lowMemory ? 12 : 24,
       throttledEvents: this._throttledEvents,
+      droppedVoices: this._droppedVoices,
+      mapAmbienceId: this._mapAmbienceId,
       muted: this.muted,
       volume: this.volume,
       heartbeatActive: this._heartbeatActive,
     };
+  }
+
+  setMapAmbience(mapId = 'compound') {
+    const profile = MAP_AMBIENCE_PROFILES[mapId] || MAP_AMBIENCE_PROFILES.compound;
+    this._mapAmbienceId = MAP_AMBIENCE_PROFILES[mapId] ? mapId : 'compound';
+    this.setRainAmbience(profile.rain);
+    if (this.ctx && this._ambienceFilter && this._ambienceGain) {
+      const t = this.ctx.currentTime;
+      this._ambienceFilter.frequency.setTargetAtTime(profile.freq, t, 0.35);
+      this._ambienceGain.gain.setTargetAtTime(profile.gain, t, 0.35);
+    }
   }
 
   stopTransient() {
@@ -298,10 +334,13 @@ class SoundEngine {
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 210;
+    const initProfile = MAP_AMBIENCE_PROFILES[this._mapAmbienceId] || MAP_AMBIENCE_PROFILES.compound;
+    lp.frequency.value = initProfile.freq;
 
     const g = this.ctx.createGain();
-    g.gain.value = 0.22;
+    g.gain.value = initProfile.gain;
+    this._ambienceFilter = lp;
+    this._ambienceGain = g;
 
     src.connect(lp);
     lp.connect(g);
@@ -653,13 +692,19 @@ class SoundEngine {
     }
   }
 
-  playFootstep(surface = 'concrete', isSlide = false) {
+  playFootstep(surface = 'concrete', isSlide = false, speedScale = 1.0) {
     if (!this._ready()) return;
+    if (!this._canPlay(isSlide ? 'local_slide' : 'local_step', isSlide ? 120 : 140)) return;
+    if (!this._canAllocateVoice(true)) return;
+    this._trackVoice(isSlide ? 0.26 : 0.14);
     const v = this._vary();
+    this._stepParity = 1 - this._stepParity;
+    const parityPitch = this._stepParity ? 1.035 : 0.965;
+    const gainScale = Math.max(0.45, Math.min(1.15, Number(speedScale) || 1.0));
     if (!isSlide) {
       const key = `footstep_${surface}`;
       if (this.sampleBuffers.has(key)) {
-        this._playSampleBuffer(key, this.sfxBus, 0.55 * v.gain, v.pitch);
+        this._playSampleBuffer(key, this.sfxBus, 0.55 * gainScale * v.gain, v.pitch * parityPitch);
         return;
       }
     }
@@ -675,29 +720,47 @@ class SoundEngine {
       return;
     }
     if (surface === 'metal') {
-
-      this._tone(this.sfxBus, 'triangle', 295 * v.pitch, 115, 0.085, 0.24 * v.gain);
-      this._tone(this.sfxBus, 'sine', 580 * v.pitch, 390, 0.065, 0.14 * v.gain);
-      this._noiseBurst(this.sfxBus, 0.045, 1900 * v.pitch, 0.16 * v.gain, 1.3);
+      this._tone(this.sfxBus, 'triangle', 295 * v.pitch * parityPitch, 115, 0.085, 0.24 * gainScale * v.gain);
+      this._tone(this.sfxBus, 'sine', 580 * v.pitch * parityPitch, 390, 0.065, 0.14 * gainScale * v.gain);
+      this._noiseBurst(this.sfxBus, 0.045, 1900 * v.pitch, 0.16 * gainScale * v.gain, 1.3);
+    } else if (surface === 'wood') {
+      this._tone(this.sfxBus, 'sine', 195 * v.pitch * parityPitch, 82, 0.07, 0.24 * gainScale * v.gain);
+      this._noiseBurst(this.sfxBus, 0.045, 1050 * v.pitch, 0.14 * gainScale * v.gain, 1.0, 'bandpass');
+    } else if (surface === 'dirt' || surface === 'grass') {
+      this._noiseBurst(this.sfxBus, 0.075, surface === 'grass' ? 1300 * v.pitch : 620 * v.pitch, 0.2 * gainScale * v.gain, 0.8, 'bandpass');
+      this._tone(this.sfxBus, 'sine', 110 * v.pitch * parityPitch, 44, 0.06, 0.16 * gainScale * v.gain);
     } else {
-
-      this._tone(this.sfxBus, 'sine', 135 * v.pitch, 48, 0.075, 0.28 * v.gain);
-      this._noiseBurst(this.sfxBus, 0.055, 760 * v.pitch, 0.2 * v.gain, 0.85, 'lowpass');
+      this._tone(this.sfxBus, 'sine', 135 * v.pitch * parityPitch, 48, 0.075, 0.28 * gainScale * v.gain);
+      this._noiseBurst(this.sfxBus, 0.055, 760 * v.pitch, 0.2 * gainScale * v.gain, 0.85, 'lowpass');
     }
   }
 
-  playRemoteFootstep(surface = 'concrete', posArr, occluded = false) {
+  playRemoteFootstep(surface = 'concrete', posArr, occluded = false, crouching = false) {
     if (!this._ready() || !posArr) return;
     if (!this._canPlay('remote_step', 65)) return;
+    if (!this._canAllocateVoice(false)) return;
     this._trackVoice(0.14);
     const dest = this._createTargetBus(posArr, occluded, 0.1);
     const v = this._vary();
+    this._stepParity = 1 - this._stepParity;
+    const parityPitch = this._stepParity ? 1.03 : 0.97;
+    const crouchGain = crouching ? 0.55 : 1.0;
+    const key = `footstep_${surface}`;
+    if (this.sampleBuffers.has(key)) {
+      this._playSampleBuffer(key, dest, 0.5 * crouchGain * v.gain, v.pitch * parityPitch);
+      return;
+    }
     if (surface === 'metal') {
-      this._tone(dest, 'triangle', 300 * v.pitch, 120, 0.08, 0.24 * v.gain);
-      this._noiseBurst(dest, 0.05, 1850 * v.pitch, 0.18 * v.gain, 1.2);
+      this._tone(dest, 'triangle', 300 * v.pitch * parityPitch, 120, 0.08, 0.24 * crouchGain * v.gain);
+      this._noiseBurst(dest, 0.05, 1850 * v.pitch, 0.18 * crouchGain * v.gain, 1.2);
+    } else if (surface === 'wood') {
+      this._tone(dest, 'sine', 190 * v.pitch * parityPitch, 80, 0.068, 0.22 * crouchGain * v.gain);
+      this._noiseBurst(dest, 0.045, 1020 * v.pitch, 0.14 * crouchGain * v.gain, 1.0, 'bandpass');
+    } else if (surface === 'dirt' || surface === 'grass') {
+      this._noiseBurst(dest, 0.07, surface === 'grass' ? 1250 * v.pitch : 580 * v.pitch, 0.18 * crouchGain * v.gain, 0.8, 'bandpass');
     } else {
-      this._tone(dest, 'sine', 140 * v.pitch, 50, 0.07, 0.26 * v.gain);
-      this._noiseBurst(dest, 0.05, 750 * v.pitch, 0.18 * v.gain, 0.8, 'lowpass');
+      this._tone(dest, 'sine', 140 * v.pitch * parityPitch, 50, 0.07, 0.26 * crouchGain * v.gain);
+      this._noiseBurst(dest, 0.05, 750 * v.pitch, 0.18 * crouchGain * v.gain, 0.8, 'lowpass');
     }
   }
 
@@ -985,14 +1048,18 @@ class SoundEngine {
     this._heartbeatTimer = setInterval(beat, 820);
   }
 
-  playLand(impactSpeed = 6, surface = 'concrete') {
+  playLand(impactSpeed = 6, surface = 'concrete', posArr = null, occluded = false) {
     if (!this._ready()) return;
-    if (!this._canPlay('land', 120)) return;
+    const isRemote = Boolean(posArr);
+    if (!this._canPlay(isRemote ? 'remote_land' : 'land', 120)) return;
+    if (!this._canAllocateVoice(!isRemote)) return;
     this._trackVoice(0.18);
-    const mag = Math.max(0.25, Math.min(1.0, Math.abs(impactSpeed) / 14));
-    const baseHz = surface === 'metal' ? 145 : surface === 'wood' ? 115 : 88;
-    this._tone(this.sfxBus, 'sine', baseHz, 34, 0.12, 0.28 * mag, 0);
-    this._noiseBurst(this.sfxBus, 0.09, surface === 'metal' ? 1800 : 720, 0.2 * mag, 1.1, 'bandpass', 0.01);
+    const dest = isRemote ? this._createTargetBus(posArr, occluded, 0.18) : this.sfxBus;
+    const mag = Math.max(0.25, Math.min(1.0, Math.abs(impactSpeed) / 14)) * (isRemote ? 0.78 : 1.0);
+    const baseHz = surface === 'metal' ? 145 : surface === 'wood' ? 115 : surface === 'dirt' || surface === 'grass' ? 76 : 88;
+    const noiseHz = surface === 'metal' ? 1800 : surface === 'grass' ? 1150 : 720;
+    this._tone(dest, 'sine', baseHz, 34, 0.12, 0.28 * mag, 0);
+    this._noiseBurst(dest, 0.09, noiseHz, 0.2 * mag, 1.1, 'bandpass', 0.01);
   }
 
   playSurfaceImpact(surface = 'concrete', posArr = null, occluded = false) {
