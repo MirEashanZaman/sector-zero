@@ -83,6 +83,8 @@ console.log('\n=== 3. First-Person Arms, Weapon Weight & Operator IFF Structural
   assert.ok(!/loadSoldierGltf[\s\S]{0,120}ultra_low/.test(pipeSrc), 'Human soldier GLBs must load on all quality tiers');
   assert.ok(!arenaSrc.includes('makeUltraLowAvatar'), 'Box-bot makeUltraLowAvatar builder must be removed');
   assert.ok(!arenaSrc.includes('ULTRA_AVATAR_GEOMS'), 'Box-bot ULTRA_AVATAR_GEOMS must be removed');
+  assert.ok(pipeSrc.includes('if (o.isSkinnedMesh) o.frustumCulled = false;'), 'SkinnedMesh frustumCulled must be disabled to prevent invisible soldier bodies');
+  assert.ok(arenaSrc.includes('const showHudTag = Boolean(alive) && camDist < 68;'), 'Dead soldier nameplates and HP bars must be hidden');
   console.log('  PASS: 1P weapon weight/arms disposal, 3P operator IFF, and all-tier human soldier guards verified');
 }
 
