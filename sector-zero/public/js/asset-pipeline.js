@@ -224,6 +224,76 @@ export function computeClipBoneCompatibility(scene, clips) {
   return { matched, total: targetBones.size, ratio: matched / targetBones.size };
 }
 
+const retargetedClipCache = new WeakMap();
+
+function findHipsNode(scene) {
+  let found = null;
+  scene?.traverse((o) => {
+    if (!found && o.isBone && /hips$/i.test(o.name || '')) found = o;
+  });
+  return found;
+}
+
+function retargetFallbackClipsForParent(targetGltf, fallbackGltf, fallbackClips) {
+  if (!targetGltf?.scene || !fallbackGltf?.scene) return fallbackClips;
+  if (retargetedClipCache.has(targetGltf)) return retargetedClipCache.get(targetGltf);
+
+  const targetHips = findHipsNode(targetGltf.scene);
+  const sourceHips = findHipsNode(fallbackGltf.scene);
+  if (!targetHips?.parent || !sourceHips?.parent) return fallbackClips;
+
+  targetGltf.scene.updateMatrixWorld(true);
+  fallbackGltf.scene.updateMatrixWorld(true);
+  const targetParentQ = new THREE.Quaternion();
+  const sourceParentQ = new THREE.Quaternion();
+  targetHips.parent.getWorldQuaternion(targetParentQ);
+  sourceHips.parent.getWorldQuaternion(sourceParentQ);
+  const deltaQ = targetParentQ.clone().invert().multiply(sourceParentQ);
+
+  if (Math.abs(deltaQ.w) > 0.9999) {
+    retargetedClipCache.set(targetGltf, fallbackClips);
+    return fallbackClips;
+  }
+
+  const tmpV = new THREE.Vector3();
+  const tmpQ = new THREE.Quaternion();
+  const retargeted = fallbackClips.map((clip) => {
+    const cloned = clip.clone();
+    cloned.tracks = cloned.tracks.map((tr) => {
+      if (/hips\.position$/i.test(tr.name)) {
+        const nextTr = tr.clone();
+        const vals = new Float32Array(nextTr.values);
+        for (let i = 0; i < vals.length; i += 3) {
+          tmpV.set(vals[i], vals[i + 1], vals[i + 2]).applyQuaternion(deltaQ);
+          vals[i] = tmpV.x;
+          vals[i + 1] = tmpV.y;
+          vals[i + 2] = tmpV.z;
+        }
+        nextTr.values = vals;
+        return nextTr;
+      }
+      if (/hips\.quaternion$/i.test(tr.name)) {
+        const nextTr = tr.clone();
+        const vals = new Float32Array(nextTr.values);
+        for (let i = 0; i < vals.length; i += 4) {
+          tmpQ.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]).premultiply(deltaQ);
+          vals[i] = tmpQ.x;
+          vals[i + 1] = tmpQ.y;
+          vals[i + 2] = tmpQ.z;
+          vals[i + 3] = tmpQ.w;
+        }
+        nextTr.values = vals;
+        return nextTr;
+      }
+      return tr;
+    });
+    return cloned;
+  });
+
+  retargetedClipCache.set(targetGltf, retargeted);
+  return retargeted;
+}
+
 export function resolveOperatorAnimations(targetGltf, fallbackGltf = null, minOverlapRatio = 0.8) {
   if (!targetGltf) return [];
   const nativeClips = Array.isArray(targetGltf.animations) ? targetGltf.animations : [];
@@ -234,7 +304,7 @@ export function resolveOperatorAnimations(targetGltf, fallbackGltf = null, minOv
   if (fallbackClips.length > 0 && hasNativeLocomotionClips(fallbackClips)) {
     const compat = computeClipBoneCompatibility(targetGltf.scene, fallbackClips);
     if (compat.total > 0 && compat.ratio >= minOverlapRatio) {
-      return fallbackClips;
+      return retargetFallbackClipsForParent(targetGltf, fallbackGltf, fallbackClips);
     }
   }
   return nativeClips;
