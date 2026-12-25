@@ -3397,6 +3397,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     let landCompress = 0;
     let prevYaw = 0;
     let turnBank = 0;
+    const rigBaseY = rigged.root.position.y;
 
     let disposed = false;
     let currentTeamRelation = 'neutral';
@@ -3463,7 +3464,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
           const targetBank = Math.max(-0.14, Math.min(0.14, (dyaw / Math.max(0.016, dt)) * 0.025));
           turnBank += (targetBank - turnBank) * (1 - Math.exp(-10 * dt));
 
-          const targetY = (stance === 'prone' ? -0.58 : crouching || stance === 'crouch' ? -0.28 : 0) - landCompress;
+          const targetY = rigBaseY + (stance === 'prone' ? -0.58 : crouching || stance === 'crouch' ? -0.28 : 0) - landCompress;
           rigged.root.position.y += (targetY - rigged.root.position.y) * (1 - Math.exp(-12 * dt));
           const targetProneX = stance === 'prone' ? 1.25 : 0;
           rigged.root.rotation.x += (targetProneX - rigged.root.rotation.x) * (1 - Math.exp(-10 * dt));
@@ -3507,9 +3508,16 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
           adsPoseBlend = 0;
         }
       },
+      triggerHitReaction(intensity = 0.7) {
+        const clamped = Math.max(0.15, Math.min(1, Number(intensity) || 0.7));
+        hitFlinchX = Math.max(-0.35, Math.min(0.35, -clamped * 0.24));
+        hitFlinchZ = Math.max(-0.35, Math.min(0.35, (Math.random() < 0.5 ? -1 : 1) * clamped * 0.14));
+        return animCtrl.triggerHitReaction(clamped);
+      },
       triggerHitReact(dirX = 0, dirZ = -1) {
         hitFlinchX = Math.max(-0.35, Math.min(0.35, dirZ * 0.28));
         hitFlinchZ = Math.max(-0.35, Math.min(0.35, -dirX * 0.24));
+        return animCtrl.triggerHitReaction(0.7);
       },
       triggerFire() {
         fireKick = Math.min(0.18, fireKick + 0.11);
@@ -3806,11 +3814,20 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       const ratio = Math.max(0, Math.min(1, (hp + shield) / Math.max(1, maxTotal)));
       hpFill.scale.x = Math.max(0.001, ratio);
       hpFill.position.x = -(1 - ratio) * 0.33;
-      hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
+      if (currentTeamRelation === 'ally') {
+        hpFill.material.color.setHex(ratio > 0.4 ? 0x38bdf8 : 0x0ea5e9);
+      } else {
+        hpFill.material.color.setHex(ratio > 0.5 ? 0xd6d2c6 : ratio > 0.25 ? 0xc89b4b : 0xa83832);
+      }
     },
     updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, turnRate = 0, camDist = 0 }) {
       const detailMotion = camDist < 42;
+      const showHudTag = Boolean(alive) && camDist < 68;
+      if (nameplate) nameplate.visible = showHudTag;
+      if (hpBg) hpBg.visible = showHudTag;
+      if (hpFill) hpFill.visible = showHudTag;
       if (activeRig && activeRigCtrl) {
+        activeRig.setHeldWeapon?.(weaponId);
         activeRigCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading, turnRate });
         const rigBaseY = typeof activeRig.root.userData.baseY === 'number'
           ? activeRig.root.userData.baseY
