@@ -23,6 +23,7 @@ export class HUDController {
       dashLabel: document.getElementById('dash-label'),
       ammoCur: document.getElementById('ammo-cur'),
       ammoMax: document.getElementById('ammo-max'),
+      ammoPickupPrompt: document.getElementById('ammo-pickup-prompt'),
       weaponName: document.getElementById('weapon-name'),
       weaponSlots: document.querySelectorAll('.weapon-slot'),
       reloadWrap: document.getElementById('reload-wrap'),
@@ -272,6 +273,27 @@ export class HUDController {
     if (isActive && pct !== this._last.reloadPct) {
       this._last.reloadPct = pct;
       this.el.reloadBar.style.width = `${pct}%`;
+    }
+  }
+
+  setAmmoPickupPrompt(visible, text = '', isFull = false) {
+    const el = this.el.ammoPickupPrompt;
+    if (!el) return;
+    const vis = Boolean(visible);
+    if (vis !== this._last.ammoPromptVis) {
+      this._last.ammoPromptVis = vis;
+      el.classList.toggle('hidden', !vis);
+    }
+    if (vis) {
+      const fullFlag = Boolean(isFull);
+      if (fullFlag !== this._last.ammoPromptFull) {
+        this._last.ammoPromptFull = fullFlag;
+        el.classList.toggle('full', fullFlag);
+      }
+      if (text !== this._last.ammoPromptText) {
+        this._last.ammoPromptText = text;
+        el.textContent = text;
+      }
     }
   }
 
