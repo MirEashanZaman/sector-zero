@@ -133,6 +133,7 @@ export class HUDController {
       shield: -1,
       ammo: -1,
       maxAmmo: -1,
+      reserve: -1,
       weapon: '',
       timeLeft: -1,
       kills: -1,
@@ -240,7 +241,7 @@ export class HUDController {
     }
   }
 
-  setWeapon(weapon, ammo) {
+  setWeapon(weapon, ammo, reserve = null) {
     if (weapon.id !== this._last.weapon) {
       this._last.weapon = weapon.id;
       this.el.weaponName.textContent = weapon.name;
@@ -248,12 +249,16 @@ export class HUDController {
         slot.classList.toggle('active', slot.dataset.weapon === weapon.id);
       });
     }
-    if (ammo !== this._last.ammo || weapon.magSize !== this._last.maxAmmo) {
-      this._last.ammo = ammo;
+    const safeAmmo = Math.max(0, Math.floor(Number(ammo) || 0));
+    const hasReserve = reserve !== null && reserve !== undefined && Number.isFinite(Number(reserve));
+    const safeReserve = hasReserve ? Math.max(0, Math.floor(Number(reserve))) : weapon.magSize;
+    if (safeAmmo !== this._last.ammo || weapon.magSize !== this._last.maxAmmo || safeReserve !== this._last.reserve) {
+      this._last.ammo = safeAmmo;
       this._last.maxAmmo = weapon.magSize;
-      this.el.ammoCur.textContent = String(ammo);
-      this.el.ammoMax.textContent = `/ ${weapon.magSize}`;
-      this.el.ammoCur.classList.toggle('low', ammo <= Math.ceil(weapon.magSize * 0.25));
+      this._last.reserve = safeReserve;
+      this.el.ammoCur.textContent = String(safeAmmo);
+      this.el.ammoMax.textContent = `/ ${safeReserve}`;
+      this.el.ammoCur.classList.toggle('low', safeAmmo <= Math.ceil(weapon.magSize * 0.25));
     }
   }
 
