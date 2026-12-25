@@ -9,7 +9,9 @@ import {
   computeAdsSensitivityScale,
 } from '/shared/weapons.js';
 import {
+  AMMO_PICKUP_INTERACT_RADIUS,
   BOMB_SITES,
+  PICKUP_SPAWNS,
   getActiveMapId,
   setActiveMap,
   PLAYER_EYE_HEIGHT,
@@ -861,6 +863,8 @@ function buildSupplyCrateMesh() {
   return g;
 }
 let latestPickupStates = null;
+let nearbyAmmoPickup = null;
+let lastAmmoInteractAt = 0;
 let latestStateMsg = null;
 let latestRoomRoster = null;
 const REMOTE_INTERP_DELAY_MS = 100;
@@ -1277,6 +1281,8 @@ window.addEventListener('keydown', (e) => {
     throwGrenade('flash', 0);
   } else if (e.code === 'KeyB' && !e.repeat) {
     wsSend({ type: 'bomb_interact', holding: true });
+  } else if (e.code === 'KeyE' && !e.repeat && nearbyAmmoPickup) {
+    tryInteractAmmoPickup();
   } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
     tryDash();
   } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
@@ -1353,6 +1359,28 @@ function rebuildSelfAvatar() {
   selfAvatar.hpFill.visible = false;
   selfAvatar.root.visible = false;
   scene.add(selfAvatar.root);
+}
+
+function tryInteractAmmoPickup() {
+  if (!matchActive || !player.alive || !nearbyAmmoPickup) return;
+  const now = performance.now();
+  if (now - lastAmmoInteractAt < 250) return;
+  const w = getActiveWeapon(player.weaponId);
+  const curRes = Math.max(0, player.reserveAmmo[w.id] ?? 0);
+  if (curRes >= w.magSize * 4) return;
+  lastAmmoInteractAt = now;
+  wsSend({ type: 'pickup_interact', pickupId: nearbyAmmoPickup.id });
+}
+
+if (hud.el.ammoPickupPrompt) {
+  hud.el.ammoPickupPrompt.addEventListener('click', (e) => {
+    e.preventDefault();
+    tryInteractAmmoPickup();
+  });
+  hud.el.ammoPickupPrompt.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    tryInteractAmmoPickup();
+  }, { passive: false });
 }
 
 function startReload() {
@@ -1697,9 +1725,22 @@ function connectWS() {
       player.shield = msg.shield;
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
     } else if (msg.type === 'pickup') {
-      player.hp = msg.hp;
-      player.shield = msg.shield;
-      hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
+      if (typeof msg.hp === 'number' && typeof msg.shield === 'number') {
+        player.hp = msg.hp;
+        player.shield = msg.shield;
+        hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
+      }
+      if (msg.kind === 'ammo' && msg.weapon) {
+        if (typeof msg.ammo === 'number') player.ammo[msg.weapon] = Math.max(0, Math.floor(msg.ammo));
+        if (typeof msg.reserve === 'number') player.reserveAmmo[msg.weapon] = Math.max(0, Math.floor(msg.reserve));
+        if (msg.weapon === player.weaponId) {
+          const w = getActiveWeapon(player.weaponId);
+          hud.setWeapon(w, player.ammo[player.weaponId], player.reserveAmmo[player.weaponId]);
+          if (msg.granted > 0) {
+            hud.showSubtitle(`+${msg.granted} RESERVE AMMO (${w.name})`, settings.subtitlesEnabled, 2000);
+          }
+        }
+      }
       sound.playPickup(msg.kind);
     } else if (msg.type === 'killcam') {
       killCamState.active = true;
@@ -3179,6 +3220,37 @@ renderer.setAnimationLoop(() => {
 
     const spreadPx = 6 + (horizSpeed / 10) * 10 + recoil.pitch * 180 - (player.prone ? 4 : player.crouching ? 2 : 0);
     hud.setCrosshairSpread(Math.max(3, player.isAds ? spreadPx * 0.45 : spreadPx), player.isAds);
+
+    let bestAmmoPk = null;
+    let bestAmmoDist = Infinity;
+    for (const pk of PICKUP_SPAWNS) {
+      if (pk.type !== 'ammo') continue;
+      if (latestPickupStates) {
+        const st = latestPickupStates.find((s) => s.id === pk.id);
+        if (st && !st.active) continue;
+      }
+      const d = Math.hypot(player.x - pk.x, (player.y + 0.9) - pk.y, player.z - pk.z);
+      if (d <= AMMO_PICKUP_INTERACT_RADIUS && d < bestAmmoDist) {
+        bestAmmoDist = d;
+        bestAmmoPk = pk;
+      }
+    }
+    nearbyAmmoPickup = bestAmmoPk;
+    if (bestAmmoPk) {
+      const curRes = Math.max(0, player.reserveAmmo[w.id] ?? 0);
+      const isFull = curRes >= w.magSize * 4;
+      const promptText = isFull
+        ? 'RESERVE AMMO FULL'
+        : isTouchDevice
+          ? 'TAP TO RESUPPLY AMMO'
+          : '[E] RESUPPLY AMMO';
+      hud.setAmmoPickupPrompt(true, promptText, isFull);
+    } else {
+      hud.setAmmoPickupPrompt(false);
+    }
+  } else {
+    nearbyAmmoPickup = null;
+    hud.setAmmoPickupPrompt(false);
   }
 
   const curW = getActiveWeapon(player.weaponId);
