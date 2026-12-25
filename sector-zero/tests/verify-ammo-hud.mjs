@@ -162,15 +162,25 @@ async function run() {
       c.close();
     }
 
-    console.log('\n=== 4. Client HUD & Main Wiring Guards ===');
+    console.log('\n=== 4. Client HUD, Main & Viewmodel Firing-Path Guards ===');
     const hudSrc = fs.readFileSync(path.join(REPO, 'public', 'js', 'hud.js'), 'utf8');
     const mainSrc = fs.readFileSync(path.join(REPO, 'public', 'js', 'main.js'), 'utf8');
+    const vmSrc = fs.readFileSync(path.join(REPO, 'public', 'js', 'viewmodel.js'), 'utf8');
     assert.ok(hudSrc.includes('setWeapon(weapon, ammo, reserve = null)'), 'hud.js must accept reserve ammo');
     assert.ok(hudSrc.includes('safeReserve !== this._last.reserve'), 'hud.js must track reserve changes');
     assert.ok(mainSrc.includes('reserveAmmo:'), 'main.js must track per-weapon reserveAmmo');
     assert.ok(mainSrc.includes("wsSend({ type: 'cancel_reload' })"), 'main.js must cancel server reload on weapon switch');
     assert.ok(mainSrc.includes('hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId], player.reserveAmmo[player.weaponId]);'), 'ammo_sync must immediately update HUD');
-    console.log('  PASS: HUD reserve rendering and main.js ammo_sync wiring verified');
+    assert.ok(vmSrc.includes('let lastAdsBlend = 0;'), 'viewmodel.js must declare closure-scoped lastAdsBlend');
+    assert.ok(!/triggerShot\([^)]*\)\s*\{[\s\S]{0,220}\badsBlend\b/.test(vmSrc), 'viewmodel.triggerShot must not reference out-of-scope adsBlend');
+    const { FireClock } = await import('../shared/weapons.js');
+    const fc = new FireClock();
+    let shots = 0;
+    let mag = WEAPONS.pulse.magSize;
+    mag = fc.step(1.0, true, mag, WEAPONS.pulse.fireRate, () => { shots += 1; });
+    assert.equal(shots, 1, 'FireClock fires 1 shot on initial trigger press');
+    assert.equal(mag, WEAPONS.pulse.magSize - 1, 'FireClock decrements magazine by 1 on initial shot');
+    console.log('  PASS: HUD reserve rendering, main.js ammo_sync, and viewmodel.triggerShot firing path verified');
 
     console.log('\nALL PHASE 6 AMMUNITION HUD & RELOAD SYNC CHECKS PASSED.');
   } finally {
