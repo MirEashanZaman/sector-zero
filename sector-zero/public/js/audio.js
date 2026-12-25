@@ -868,6 +868,13 @@ class SoundEngine {
 
   playPickup(kind) {
     if (!this._ready()) return;
+    if (kind === 'ammo') {
+      this._noiseBurst(this.sfxBus, 0.045, 2200, 0.24, 1.3, 'bandpass', 0);
+      this._tone(this.uiBus, 'triangle', 380, 560, 0.09, 0.3, 0);
+      this._noiseBurst(this.sfxBus, 0.055, 2800, 0.28, 1.1, 'bandpass', 0.07);
+      this._tone(this.uiBus, 'sine', 620, 880, 0.14, 0.28, 0.075);
+      return;
+    }
     const base = kind === 'health' ? 520 : 660;
     this._tone(this.uiBus, 'sine', base, base * 1.5, 0.16, 0.34);
     this._tone(this.uiBus, 'sine', base * 1.5, base * 2, 0.2, 0.28, 0.07);
