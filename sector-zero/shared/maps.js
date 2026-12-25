@@ -153,6 +153,8 @@ export const MAPS = {
       { id: 'pk_d_sdep', type: 'health', x: 0, y: 4.5, z: 24, value: 40, respawnTime: 14 },
       { id: 'pk_d_w', type: 'health', x: -32, y: 0.9, z: 0, value: 40, respawnTime: 14 },
       { id: 'pk_d_e', type: 'health', x: 32, y: 0.9, z: 0, value: 40, respawnTime: 14 },
+      { id: 'pk_d_ammo_w', type: 'ammo', x: -16, y: 0.9, z: -12, value: 2, respawnTime: 18 },
+      { id: 'pk_d_ammo_e', type: 'ammo', x: 16, y: 0.9, z: 12, value: 2, respawnTime: 18 },
     ],
     spawns: [
       { x: -38, y: 0.1, z: -38, yaw: -Math.PI * 0.75 },
@@ -220,6 +222,8 @@ export const MAPS = {
       { id: 'pk_o_e', type: 'health', x: 34, y: 0.9, z: 0, value: 40, respawnTime: 14 },
       { id: 'pk_o_n', type: 'health', x: 0, y: 0.9, z: -34, value: 40, respawnTime: 14 },
       { id: 'pk_o_s', type: 'health', x: 0, y: 0.9, z: 34, value: 40, respawnTime: 14 },
+      { id: 'pk_o_ammo_nw', type: 'ammo', x: -18, y: 0.9, z: -16, value: 2, respawnTime: 18 },
+      { id: 'pk_o_ammo_se', type: 'ammo', x: 18, y: 0.9, z: 16, value: 2, respawnTime: 18 },
     ],
     spawns: [
       { x: -42, y: 0.1, z: -40, yaw: -Math.PI * 0.75 },
@@ -284,6 +288,8 @@ export const MAPS = {
       { id: 'pk_aiub_annex', type: 'health', x: 0, y: 4.5, z: 24, value: 40, respawnTime: 14 },
       { id: 'pk_aiub_bridge', type: 'health', x: -26, y: 3.9, z: 0, value: 40, respawnTime: 14 },
       { id: 'pk_aiub_gate', type: 'health', x: 28, y: 0.9, z: 0, value: 40, respawnTime: 14 },
+      { id: 'pk_aiub_ammo_n', type: 'ammo', x: -14, y: 0.9, z: -14, value: 2, respawnTime: 18 },
+      { id: 'pk_aiub_ammo_s', type: 'ammo', x: 14, y: 0.9, z: 14, value: 2, respawnTime: 18 },
     ],
     spawns: [
       { x: -36, y: 0.1, z: -36, yaw: -Math.PI * 0.75 },
@@ -357,6 +363,8 @@ export const MAPS = {
       { id: 'kh_shd_office', type: 'shield', x: 0, y: 4.75, z: -18, value: 50, respawnTime: 18 },
       { id: 'kh_hp_w', type: 'health', x: -20, y: 0.9, z: 12, value: 40, respawnTime: 15 },
       { id: 'kh_shd_e', type: 'shield', x: 20, y: 0.9, z: -12, value: 45, respawnTime: 16 },
+      { id: 'kh_ammo_nw', type: 'ammo', x: -12, y: 0.9, z: -10, value: 2, respawnTime: 18 },
+      { id: 'kh_ammo_se', type: 'ammo', x: 12, y: 0.9, z: 10, value: 2, respawnTime: 18 },
     ],
     spawns: [
       { x: -26, y: 0.1, z: -26, yaw: -Math.PI * 0.75 },
