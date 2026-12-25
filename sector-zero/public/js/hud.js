@@ -215,9 +215,10 @@ export class HUDController {
     });
   }
 
-  setOperator(char) {
+  setOperator(char, callsign = '') {
     if (!this.el.operatorBadge || !char) return;
-    this.el.operatorBadge.textContent = char.name;
+    const cleanName = typeof callsign === 'string' ? callsign.trim() : '';
+    this.el.operatorBadge.textContent = cleanName ? `${cleanName} • ${char.name}` : char.name;
     this.el.operatorBadge.style.borderColor = char.color;
     this.el.operatorBadge.style.color = char.color;
   }
