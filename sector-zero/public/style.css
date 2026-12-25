@@ -1145,6 +1145,31 @@ body.hud-editing .touch-draggable {
   transition: width 0.06s linear;
 }
 
+#ammo-pickup-prompt {
+  position: absolute;
+  bottom: 128px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(16, 20, 14, 0.9);
+  border: 1px solid #d9a83c;
+  border-radius: 8px;
+  padding: 9px 18px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #f4e2b0;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 16;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+
+#ammo-pickup-prompt.full {
+  border-color: rgba(160, 172, 184, 0.45);
+  color: #9aa6b8;
+  cursor: default;
+}
+
 .profile-stats-bar {
   margin-top: 6px;
   font-size: 11px;
