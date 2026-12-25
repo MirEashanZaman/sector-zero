@@ -41,6 +41,7 @@ class SoundEngine {
     this._throttledEvents = 0;
     this._droppedVoices = 0;
     this._stepParity = 0;
+    this._sharedNoiseBuffer = null;
   }
 
   _canPlay(key, minGapMs = 40) {
@@ -539,16 +540,24 @@ class SoundEngine {
     return occlFilter;
   }
 
-  _noiseBurst(dest, duration, filterFreq, gainVal, q = 0.7, filterType = 'bandpass', delay = 0) {
-    if (!this._ready()) return;
-    const now = this.ctx.currentTime + delay;
-    const len = Math.max(128, Math.floor(this.ctx.sampleRate * duration));
+  _getSharedNoiseBuffer() {
+    if (this._sharedNoiseBuffer && this._sharedNoiseBuffer.sampleRate === this.ctx.sampleRate) {
+      return this._sharedNoiseBuffer;
+    }
+    const len = Math.max(1024, Math.floor(this.ctx.sampleRate * 1.0));
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    this._sharedNoiseBuffer = buf;
+    return buf;
+  }
 
+  _noiseBurst(dest, duration, filterFreq, gainVal, q = 0.7, filterType = 'bandpass', delay = 0) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = this._getSharedNoiseBuffer();
+    src.loop = true;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = filterType;
@@ -562,7 +571,8 @@ class SoundEngine {
     src.connect(filter);
     filter.connect(g);
     g.connect(dest);
-    src.start(now);
+    const offset = Math.random() * 0.5;
+    src.start(now, offset);
     src.stop(now + duration + 0.02);
   }
 
