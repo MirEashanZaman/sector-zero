@@ -1593,7 +1593,7 @@ function connectWS() {
       }
 
       rebuildSelfAvatar();
-      hud.setOperator(getCharacter(player.characterId));
+      hud.setOperator(getCharacter(player.characterId), player.name);
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
       hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId], player.reserveAmmo[player.weaponId]);
     } else if (msg.type === 'pong') {
@@ -1885,7 +1885,7 @@ function connectWS() {
         const ch = getCharacter(msg.characterId);
         player.color = ch.color;
         rebuildSelfAvatar();
-        hud.setOperator(ch);
+        hud.setOperator(ch, player.name);
         switchWeapon(ch.defaultWeapon);
       }
       player.x = msg.x;
@@ -2448,9 +2448,10 @@ hud.el.btnPlay.addEventListener('click', () => {
   sendBetaTelemetry('match_start', { mapId, weaponId: player.loadout.primary });
   wsSend(lastJoinPayload);
   syncPlayerProfile(name);
+  rebuildSelfAvatar();
   switchWeapon(player.loadout.primary, true);
   hud.updateTacticalStatus('stand', player.equip);
-  hud.setOperator(getCharacter(player.characterId));
+  hud.setOperator(getCharacter(player.characterId), player.name);
   hud.setScreen('playing');
   sound.setMusicMode('combat');
   document.body.classList.add('match-playing');
