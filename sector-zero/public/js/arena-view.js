@@ -2593,6 +2593,14 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const medkitMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ map: medkitTex, roughness: 0.62, metalness: 0.12 }));
   const armorPlateMat = createTacticalFabricPBR('#3d4347', '#2b3033', maxAniso);
   const crateBaseMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x383630, roughness: 0.85, metalness: 0.18 }));
+  const ammoCrateMat = owned.ownMaterial(new THREE.MeshStandardMaterial({ color: 0x4b5c34, roughness: 0.62, metalness: 0.36 }));
+  const ammoBrassMat = owned.ownMaterial(new THREE.MeshStandardMaterial({
+    color: 0xd9a83c,
+    emissive: 0x52390a,
+    emissiveIntensity: 0.5,
+    roughness: 0.32,
+    metalness: 0.72,
+  }));
 
   const pickupMeshes = new Map();
   for (const pk of PICKUP_SPAWNS) {
@@ -2613,6 +2621,26 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.06), darkSteelMat);
       handle.position.set(0, 0.14, 0);
       itemGroup.add(box, handle);
+    } else if (pk.type === 'ammo') {
+      const crateBody = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.34, 0.42), ammoCrateMat);
+      crateBody.position.y = 0.06;
+      crateBody.castShadow = true;
+      crateBody.receiveShadow = true;
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.07, 0.45), ammoCrateMat);
+      lid.position.y = 0.25;
+      lid.castShadow = true;
+      const bandL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.36, 0.44), ammoBrassMat);
+      bandL.position.set(-0.21, 0.08, 0);
+      const bandR = bandL.clone();
+      bandR.position.x = 0.21;
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.06), darkSteelMat);
+      handle.position.set(0, 0.31, 0);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.445), ammoBrassMat);
+      stripe.position.set(0, 0.08, 0);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.028, 8, 24), ammoBrassMat);
+      ring.rotation.x = Math.PI * 0.5;
+      ring.position.y = -0.11;
+      itemGroup.add(crateBody, lid, bandL, bandR, handle, stripe, ring);
     } else {
       const plateMain = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.14), armorPlateMat);
       plateMain.rotation.x = -0.22;
