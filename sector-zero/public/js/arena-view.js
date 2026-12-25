@@ -3835,6 +3835,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
 
   let activeRig = null;
   let activeRigCtrl = null;
+  let rigDeathBlend = 0;
 
   const avatarObj = {
     root,
@@ -3857,6 +3858,23 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       const detailMotion = camDist < 42;
       if (activeRig && activeRigCtrl) {
         activeRigCtrl.update(dt, { speed, crouching, stance, alive, grounded, reloading, turnRate });
+        const rigBaseY = typeof activeRig.root.userData.baseY === 'number'
+          ? activeRig.root.userData.baseY
+          : (activeRig.root.userData.baseY = activeRig.root.position.y);
+        if (!alive) {
+          rigDeathBlend = Math.min(1, rigDeathBlend + dt / 0.42);
+          const ease = 1 - Math.pow(1 - rigDeathBlend, 3);
+          activeRig.root.rotation.x = -Math.PI * 0.47 * ease;
+          activeRig.root.rotation.z = 0.18 * ease;
+          activeRig.root.position.y = rigBaseY - 0.14 * ease;
+          return;
+        }
+        if (rigDeathBlend > 0) {
+          rigDeathBlend = 0;
+          activeRig.root.rotation.x = 0;
+          activeRig.root.rotation.z = 0;
+          activeRig.root.position.y = rigBaseY;
+        }
         if (alive) {
           const motion = activeRigCtrl.getMotionSnapshot();
           const clampedPitch = Math.max(-0.55, Math.min(0.55, pitch || 0));
