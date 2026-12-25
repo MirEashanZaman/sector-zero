@@ -3431,9 +3431,10 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
       },
       updateAnimation(dt, { speed = 0, crouching = false, stance = 'stand', lean = 0, alive = true, grounded = true, reloading = false, isAds = false, pitch = 0, weaponId = 'pulse', x = 0, y = 0, z = 0, yaw = 0, camDist = 0 }) {
         const isDistant = camDist > 48;
-        if (nameplate) nameplate.visible = camDist < 68;
-        if (hpBg) hpBg.visible = camDist < 68;
-        if (hpFill) hpFill.visible = camDist < 68;
+        const showHudTag = Boolean(alive) && camDist < 68;
+        if (nameplate) nameplate.visible = showHudTag;
+        if (hpBg) hpBg.visible = showHudTag;
+        if (hpFill) hpFill.visible = showHudTag;
         rigged.setHeldWeapon?.(weaponId);
 
         if (!alive) {
