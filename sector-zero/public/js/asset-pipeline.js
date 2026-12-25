@@ -428,13 +428,11 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips 
 const FEMALE_CLASSES = new Set(['spectre', 'chrono']);
 
 export async function preloadSoldierTemplates(renderer = null) {
-  if (assetQualityTier === 'ultra_low') return;
   await loadOptionalGltf('/assets/models/soldier.glb', renderer);
   await loadOptionalGltf('/assets/models/soldier_female.glb', renderer);
 }
 
 export function getCachedSoldierGltf(characterId) {
-  if (assetQualityTier === 'ultra_low') return null;
   if (FEMALE_CLASSES.has(characterId)) {
     const f = gltfCache.get('/assets/models/soldier_female.glb');
     if (f) return f;
@@ -443,7 +441,6 @@ export function getCachedSoldierGltf(characterId) {
 }
 
 export async function loadSoldierGltf(characterId, renderer = null) {
-  if (assetQualityTier === 'ultra_low') return null;
   const male = await loadOptionalGltf('/assets/models/soldier.glb', renderer);
   if (FEMALE_CLASSES.has(characterId)) {
     const female = await loadOptionalGltf('/assets/models/soldier_female.glb', renderer);
