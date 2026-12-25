@@ -2803,30 +2803,55 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   };
 }
 
-function makeNameSprite(name) {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 48;
+function drawNameSpriteCanvas(c, name, relation = 'neutral') {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, 256, 48);
 
-  ctx.fillStyle = 'rgba(14, 16, 18, 0.62)';
-  ctx.fillRect(34, 8, 188, 28);
-  ctx.strokeStyle = 'rgba(220, 216, 206, 0.35)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(34, 8, 188, 28);
+  const isAlly = relation === 'ally';
+  const isEnemy = relation === 'enemy';
+  ctx.fillStyle = isAlly
+    ? 'rgba(10, 28, 42, 0.78)'
+    : isEnemy
+      ? 'rgba(42, 12, 14, 0.78)'
+      : 'rgba(14, 16, 18, 0.62)';
+  ctx.fillRect(18, 8, 220, 28);
+  ctx.strokeStyle = isAlly
+    ? 'rgba(56, 189, 248, 0.9)'
+    : isEnemy
+      ? 'rgba(239, 68, 68, 0.9)'
+      : 'rgba(220, 216, 206, 0.35)';
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(18, 8, 220, 28);
 
-  ctx.font = '600 16px system-ui, sans-serif';
+  ctx.font = '700 15px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#e8e5dd';
-  ctx.fillText(name, 128, 22);
+  ctx.fillStyle = isAlly ? '#7dd3fc' : isEnemy ? '#fecaca' : '#e8e5dd';
+  const label = isAlly ? `[ALLY] ${name}` : name;
+  ctx.fillText(label.slice(0, 22), 128, 22);
+}
+
+function makeNameSprite(name, relation = 'neutral') {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 48;
+  drawNameSpriteCanvas(c, name, relation);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, opacity: 0.85 });
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, opacity: 0.92 });
   const sp = new THREE.Sprite(mat);
-  sp.scale.set(1.45, 0.27, 1);
+  sp.scale.set(1.55, 0.29, 1);
+  sp.userData.canvas = c;
+  sp.userData.tex = tex;
+  sp.userData.baseName = name;
+  sp.userData.relation = relation;
+  sp.userData.setRelation = (nextRel) => {
+    if (sp.userData.relation === nextRel) return;
+    sp.userData.relation = nextRel;
+    drawNameSpriteCanvas(c, name, nextRel);
+    tex.needsUpdate = true;
+  };
   return sp;
 }
 
@@ -3416,6 +3441,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
         if (relation === currentTeamRelation) return;
         currentTeamRelation = relation;
         rigged.setTeamRelation?.(relation);
+        nameplate.userData?.setRelation?.(relation);
       },
       getTeamRelation() {
         return currentTeamRelation;
@@ -3806,6 +3832,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     setTeamRelation(relation = 'neutral') {
       currentTeamRelation = relation;
       activeRig?.setTeamRelation?.(relation);
+      nameplate.userData?.setRelation?.(relation);
     },
     getTeamRelation() {
       return currentTeamRelation;
