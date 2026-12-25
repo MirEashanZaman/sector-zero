@@ -748,8 +748,8 @@ export function createViewmodelRig(camera) {
       const vm = animCtrl.update(dt, { isReloading, isAds, isSliding, isSprinting, grounded, moveSpeed });
       const { adsBlend, slideBlend, sprintBlend, reloadBlend, airBlend } = vm;
 
-      breathPhase += dt * (isAds ? 1.55 : 1.85);
-      const breathMult = isAds ? (holdingBreath ? 0.18 : 1.35) : 1.0;
+      breathPhase += dt * (isAds ? 1.25 : 1.85);
+      const breathMult = isAds ? (holdingBreath ? 0.12 : 0.38) : 1.0;
       const breathX = Math.cos(breathPhase) * swayAmp * breathMult;
       const breathY = Math.sin(breathPhase * 2) * swayAmp * 0.85 * breathMult;
 
@@ -781,6 +781,8 @@ export function createViewmodelRig(camera) {
       let reloadRoll = 0;
       let reloadOffY = 0;
       let reloadOffZ = 0;
+      let reloadMagDrop = 0;
+      let reloadBoltOffset = 0;
       let leftHandOffX = 0;
       let leftHandOffY = 0;
       let leftHandOffZ = 0;
@@ -789,73 +791,82 @@ export function createViewmodelRig(camera) {
         if (activeWeapon === 'shotgun') {
           const shellWave = Math.sin(p * Math.PI * 6);
           const settle = p > 0.8 ? (1 - p) / 0.2 : 1;
-          reloadPitch = (0.28 + Math.max(0, shellWave) * 0.08) * settle;
-          reloadRoll = -0.58 * settle;
-          reloadOffY = (-0.03 + Math.max(0, shellWave) * 0.022) * settle;
-          reloadOffZ = p > 0.82 ? Math.sin(((p - 0.82) / 0.18) * Math.PI) * 0.055 : 0;
-          leftHandOffY = (-0.06 + Math.max(0, shellWave) * 0.045) * settle;
-          leftHandOffZ = 0.11 * settle;
+          reloadPitch = (0.34 + Math.max(0, shellWave) * 0.09) * settle;
+          reloadRoll = -0.62 * settle;
+          reloadOffY = (-0.04 + Math.max(0, shellWave) * 0.024) * settle;
+          reloadOffZ = p > 0.82 ? Math.sin(((p - 0.82) / 0.18) * Math.PI) * 0.065 : 0;
+          reloadBoltOffset = reloadOffZ * 0.85;
+          leftHandOffY = (-0.07 + Math.max(0, shellWave) * 0.05) * settle;
+          leftHandOffZ = 0.12 * settle;
         } else if (activeWeapon === 'rail') {
           const boltPulse = p > 0.62 ? Math.sin(((p - 0.62) / 0.38) * Math.PI) : 0;
           const settle = p > 0.85 ? (1 - p) / 0.15 : 1;
-          reloadPitch = (-0.22 * settle) + boltPulse * 0.14;
-          reloadRoll = 0.28 * settle - boltPulse * 0.16;
-          reloadOffY = -0.05 * settle;
-          reloadOffZ = boltPulse * 0.048;
+          reloadPitch = (-0.28 * settle) + boltPulse * 0.16;
+          reloadRoll = 0.36 * settle - boltPulse * 0.18;
+          reloadOffY = -0.055 * settle;
+          reloadOffZ = boltPulse * 0.052;
+          reloadMagDrop = p < 0.62 ? -Math.sin((p / 0.62) * Math.PI) * 0.14 : 0;
+          reloadBoltOffset = boltPulse * 0.06;
           rBoltHandle.rotation.z = Math.PI / 2.4 - boltPulse * 0.7;
-          leftHandOffY = -0.08 * settle;
+          leftHandOffY = -0.09 * settle;
           leftHandOffZ = 0.14 * settle;
         } else if (activeWeapon === 'plasma') {
           const settle = p > 0.82 ? (1 - p) / 0.18 : 1;
-          reloadPitch = -0.18 * settle;
-          reloadRoll = 0.72 * settle;
-          reloadOffY = -0.045 * settle;
+          reloadPitch = -0.24 * settle;
+          reloadRoll = 0.76 * settle;
+          reloadOffY = -0.05 * settle;
+          reloadMagDrop = -Math.sin(Math.min(1, p / 0.82) * Math.PI) * 0.14;
           plDrum.rotation.y += dt * 7.5;
-          leftHandOffY = -0.07 * settle;
-          leftHandOffZ = 0.1 * settle;
+          leftHandOffY = -0.08 * settle;
+          leftHandOffZ = 0.11 * settle;
         } else if (activeWeapon === 'pistol') {
           const snap = p > 0.65 ? Math.sin(((p - 0.65) / 0.35) * Math.PI) : 0;
           const settle = p > 0.8 ? (1 - p) / 0.2 : 1;
-          reloadPitch = -0.45 * settle + snap * 0.16;
-          reloadRoll = 0.36 * settle;
-          reloadOffY = -0.06 * settle;
-          reloadOffZ = snap * 0.032;
+          reloadPitch = -0.48 * settle + snap * 0.18;
+          reloadRoll = 0.4 * settle;
+          reloadOffY = -0.065 * settle;
+          reloadOffZ = snap * 0.036;
+          reloadMagDrop = p < 0.65 ? -Math.sin((p / 0.65) * Math.PI) * 0.15 : 0;
+          reloadBoltOffset = snap * 0.048;
           piSlide.position.z = -0.14 + snap * 0.048;
-          leftHandOffY = -0.09 * settle + snap * 0.07;
+          leftHandOffY = -0.1 * settle + snap * 0.075;
         } else if (p < 0.32) {
           const t = p / 0.32;
           const e = Math.sin(t * Math.PI * 0.5);
-          reloadPitch = -0.34 * e;
-          reloadRoll = 0.42 * e;
-          reloadOffY = -0.04 * e;
-          pMag.position.y = -0.115 - e * 0.16;
+          reloadPitch = -0.38 * e;
+          reloadRoll = 0.46 * e;
+          reloadOffY = -0.045 * e;
+          reloadMagDrop = -e * 0.16;
+          pMag.position.y = -0.115 + reloadMagDrop;
           leftHandOffX = 0.014 * e;
-          leftHandOffY = -0.12 * e;
+          leftHandOffY = -0.13 * e;
           leftHandOffZ = 0.15 * e;
         } else if (p < 0.72) {
           const t = (p - 0.32) / 0.4;
           const slap = Math.sin(Math.min(1, Math.max(0, (t - 0.55) / 0.35)) * Math.PI);
-          reloadPitch = -0.34 + slap * 0.09;
-          reloadRoll = 0.42 - slap * 0.06;
-          reloadOffY = -0.04 + slap * 0.028;
-          reloadOffZ = -slap * 0.018;
-          pMag.position.y = -0.275 + Math.min(1, t * 1.4) * 0.16;
+          reloadPitch = -0.38 + slap * 0.1;
+          reloadRoll = 0.46 - slap * 0.07;
+          reloadOffY = -0.045 + slap * 0.03;
+          reloadOffZ = -slap * 0.02;
+          reloadMagDrop = -0.16 + Math.min(1, t * 1.4) * 0.16;
+          pMag.position.y = -0.115 + reloadMagDrop;
           leftHandOffX = 0.014;
-          leftHandOffY = -0.12 + Math.min(1, t * 1.4) * 0.08 + slap * 0.025;
+          leftHandOffY = -0.13 + Math.min(1, t * 1.4) * 0.09 + slap * 0.028;
           leftHandOffZ = 0.15;
         } else {
           const t = (p - 0.72) / 0.28;
           const rack = Math.sin(Math.min(1, t * 1.6) * Math.PI);
           const settle = 1 - t;
-          reloadPitch = -0.34 * settle + rack * 0.08;
-          reloadRoll = 0.42 * settle;
-          reloadOffY = -0.04 * settle;
-          reloadOffZ = rack * 0.036;
-          pBolt.position.z = -0.04 + rack * 0.055;
+          reloadPitch = -0.38 * settle + rack * 0.09;
+          reloadRoll = 0.46 * settle;
+          reloadOffY = -0.045 * settle;
+          reloadOffZ = rack * 0.04;
+          reloadBoltOffset = rack * 0.055;
+          pBolt.position.z = -0.04 + reloadBoltOffset;
           piSlide.position.z = -0.14 + rack * 0.042;
           pMag.position.y = -0.115;
           leftHandOffX = -0.01 * rack;
-          leftHandOffY = 0.03 * rack - 0.02 * settle;
+          leftHandOffY = 0.035 * rack - 0.02 * settle;
           leftHandOffZ = 0.12 * settle + 0.06 * rack;
         }
         lastReloadPitch = reloadPitch;
@@ -889,16 +900,16 @@ export function createViewmodelRig(camera) {
       const activeLoaded = weaponMixers.get(activeWeapon);
       if (activeLoaded?.nodes) {
         if (activeLoaded.nodes.mag && typeof activeLoaded.nodes.mag.userData.baseY === 'number') {
-          activeLoaded.nodes.mag.position.y = activeLoaded.nodes.mag.userData.baseY + (pMag.position.y + 0.115);
+          activeLoaded.nodes.mag.position.y = activeLoaded.nodes.mag.userData.baseY + reloadMagDrop;
         }
         if (activeLoaded.nodes.bolt && typeof activeLoaded.nodes.bolt.userData.baseZ === 'number') {
-          activeLoaded.nodes.bolt.position.z = activeLoaded.nodes.bolt.userData.baseZ + boltKick;
+          activeLoaded.nodes.bolt.position.z = activeLoaded.nodes.bolt.userData.baseZ + boltKick + reloadBoltOffset;
         }
       }
 
       pivot.position.set(
-        baseX + bobX + breathX + swayX * (1 - adsBlend * 0.72),
-        baseY - bobY + breathY + swayY * (1 - adsBlend * 0.72) + reloadOffY,
+        baseX + bobX + breathX + swayX * (1 - adsBlend * 0.85),
+        baseY - bobY + breathY + swayY * (1 - adsBlend * 0.85) + reloadOffY,
         baseZ + kickZ + reloadOffZ
       );
 
