@@ -799,6 +799,7 @@ const player = {
   dashFovBoost: 0,
   weaponId: 'pulse',
   ammo: Object.fromEntries(WEAPON_ORDER.map((wid) => [wid, WEAPONS[wid].magSize])),
+  reserveAmmo: Object.fromEntries(WEAPON_ORDER.map((wid) => [wid, WEAPONS[wid].magSize * 4])),
   reloading: false,
   reloadTimer: 0,
   reloadDuration: 1,
@@ -1281,7 +1282,7 @@ window.addEventListener('keydown', (e) => {
   } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
     tryTriggerSlide();
   } else if (e.code === 'Digit1') {
-    switchWeapon(player.loadout.primary);
+    switchWeapon(player.loadout.primary, true);
   } else if (e.code === 'Digit2') {
     switchWeapon(player.loadout.secondary);
   } else if (e.code === 'Digit3') {
@@ -1325,16 +1326,19 @@ window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
 });
 
-function switchWeapon(id) {
-  if (!WEAPONS[id] || player.weaponId === id) return;
+function switchWeapon(id, force = false) {
+  if (!WEAPONS[id] || (!force && player.weaponId === id)) return;
+  const wasReloading = player.reloading;
   player.weaponId = id;
   player.reloading = false;
   player.reloadTimer = 0;
+  if (wasReloading) wsSend({ type: 'cancel_reload' });
   fireClock.reset();
   viewmodel.setWeapon(id);
   hud.setReload(false);
-  hud.setWeapon(getActiveWeapon(id), player.ammo[id]);
-  sound.playWeaponSwitch(id);
+  const w = getActiveWeapon(id);
+  hud.setWeapon(w, player.ammo[id] ?? w.magSize, player.reserveAmmo[id] ?? w.magSize * 4);
+  if (!force) sound.playWeaponSwitch(id);
 }
 
 function rebuildSelfAvatar() {
@@ -1353,7 +1357,9 @@ function rebuildSelfAvatar() {
 
 function startReload() {
   const w = getActiveWeapon(player.weaponId);
-  if (!player.alive || player.reloading || player.ammo[w.id] >= w.magSize) return;
+  const cur = Math.max(0, player.ammo[w.id] ?? 0);
+  const res = Math.max(0, player.reserveAmmo[w.id] ?? 0);
+  if (!player.alive || player.reloading || cur >= w.magSize || res <= 0) return;
   player.isAds = false;
   hud.setScopeActive(false);
   player.reloading = true;
@@ -1561,7 +1567,7 @@ function connectWS() {
       rebuildSelfAvatar();
       hud.setOperator(getCharacter(player.characterId));
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
-      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
+      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId], player.reserveAmmo[player.weaponId]);
     } else if (msg.type === 'pong') {
       latencyMs = Math.max(2, (performance.now() - msg.t) * 0.5);
       hud.setPing(latencyMs * 2);
@@ -1774,11 +1780,13 @@ function connectWS() {
       player.shield = msg.shield;
       if (msg.equip) player.equip = { ...msg.equip };
       for (const wid of WEAPON_ORDER) {
-        player.ammo[wid] = getActiveWeapon(wid).magSize;
+        const mag = getActiveWeapon(wid).magSize;
+        player.ammo[wid] = mag;
+        player.reserveAmmo[wid] = mag * 4;
       }
       overdriveUntilMs = performance.now() + (msg.overdriveSec || 12) * 1000;
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
-      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
+      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId], player.reserveAmmo[player.weaponId]);
       hud.updateTacticalStatus(player.prone ? 'prone' : player.crouching ? 'crouch' : 'stand', player.equip);
       sound.playPickup('shield');
       hud.showSubtitle(`OVERDRIVE ACTIVE — +20% DMG / +18% SPEED (${msg.overdriveSec || 12}s)`, settings.subtitlesEnabled, 3000);
@@ -1790,7 +1798,13 @@ function connectWS() {
       hud.showSubtitle(`UAV ONLINE (${msg.by || 'SQUAD'}) — 15s`, settings.subtitlesEnabled, 2600);
     } else if (msg.type === 'ammo_sync') {
       if (msg.weapon && typeof msg.ammo === 'number') {
-        player.ammo[msg.weapon] = msg.ammo;
+        player.ammo[msg.weapon] = Math.max(0, Math.floor(msg.ammo));
+        if (typeof msg.reserve === 'number') {
+          player.reserveAmmo[msg.weapon] = Math.max(0, Math.floor(msg.reserve));
+        }
+        if (msg.weapon === player.weaponId) {
+          hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId], player.reserveAmmo[player.weaponId]);
+        }
       }
     } else if (msg.type === 'reconcile') {
       const ackSeq = Number(msg.ackSeq) || 0;
@@ -1854,10 +1868,12 @@ function connectWS() {
       player.reloading = false;
       player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
       for (const wid of WEAPON_ORDER) {
-        player.ammo[wid] = getActiveWeapon(wid).magSize;
+        const mag = getActiveWeapon(wid).magSize;
+        player.ammo[wid] = mag;
+        player.reserveAmmo[wid] = mag * 4;
       }
       hud.setHealth(player.hp, player.shield, player.maxHp, player.maxShield);
-      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId]);
+      hud.setWeapon(getActiveWeapon(player.weaponId), player.ammo[player.weaponId], player.reserveAmmo[player.weaponId]);
       hud.updateTacticalStatus('stand', player.equip);
       sound.setLowHpHeartbeat(false);
       killCamState.active = false;
@@ -2389,7 +2405,7 @@ hud.el.btnPlay.addEventListener('click', () => {
   sendBetaTelemetry('match_start', { mapId, weaponId: player.loadout.primary });
   wsSend(lastJoinPayload);
   syncPlayerProfile(name);
-  switchWeapon(player.loadout.primary);
+  switchWeapon(player.loadout.primary, true);
   hud.updateTacticalStatus('stand', player.equip);
   hud.setOperator(getCharacter(player.characterId));
   hud.setScreen('playing');
@@ -3139,9 +3155,13 @@ renderer.setAnimationLoop(() => {
       hud.setReload(true, progress);
       if (player.reloadTimer <= 0) {
         player.reloading = false;
-        player.ammo[w.id] = w.magSize;
+        const cur = Math.max(0, player.ammo[w.id] ?? 0);
+        const res = Math.max(0, player.reserveAmmo[w.id] ?? 0);
+        const take = Math.min(Math.max(0, w.magSize - cur), res);
+        player.ammo[w.id] = cur + take;
+        player.reserveAmmo[w.id] = res - take;
         hud.setReload(false);
-        hud.setWeapon(w, player.ammo[w.id]);
+        hud.setWeapon(w, player.ammo[w.id], player.reserveAmmo[w.id]);
       }
     } else {
       const before = player.ammo[w.id];
@@ -3150,8 +3170,8 @@ renderer.setAnimationLoop(() => {
         advanceTutorial(2);
       });
       if (player.ammo[w.id] !== before) {
-        hud.setWeapon(w, player.ammo[w.id]);
-        if (player.ammo[w.id] === 0) startReload();
+        hud.setWeapon(w, player.ammo[w.id], player.reserveAmmo[w.id]);
+        if (player.ammo[w.id] === 0 && (player.reserveAmmo[w.id] || 0) > 0) startReload();
       }
     }
 
