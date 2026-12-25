@@ -76,7 +76,14 @@ console.log('\n=== 3. First-Person Arms, Weapon Weight & Operator IFF Structural
 
   const mainSrc = fs.readFileSync(path.join(REPO, 'public/js/main.js'), 'utf8');
   assert.ok(mainSrc.includes('entry.avatar.setTeamRelation?.(relation)'), 'Remote avatars must receive team relation updates');
-  console.log('  PASS: 1P weapon weight/arms disposal and 3P operator IFF/silhouette wiring verified');
+
+  const pipeSrc = fs.readFileSync(path.join(REPO, 'public/js/asset-pipeline.js'), 'utf8');
+  assert.ok(!/preloadSoldierTemplates[\s\S]{0,120}ultra_low/.test(pipeSrc), 'Human soldier GLBs must preload on all quality tiers');
+  assert.ok(!/getCachedSoldierGltf[\s\S]{0,120}ultra_low/.test(pipeSrc), 'Human soldier GLBs must be used on all quality tiers');
+  assert.ok(!/loadSoldierGltf[\s\S]{0,120}ultra_low/.test(pipeSrc), 'Human soldier GLBs must load on all quality tiers');
+  assert.ok(!arenaSrc.includes('makeUltraLowAvatar'), 'Box-bot makeUltraLowAvatar builder must be removed');
+  assert.ok(!arenaSrc.includes('ULTRA_AVATAR_GEOMS'), 'Box-bot ULTRA_AVATAR_GEOMS must be removed');
+  console.log('  PASS: 1P weapon weight/arms disposal, 3P operator IFF, and all-tier human soldier guards verified');
 }
 
 console.log('\nALL PHASE 10.2 OPERATOR VISUALS & FIRST-PERSON ANIMATION CHECKS PASSED!');
