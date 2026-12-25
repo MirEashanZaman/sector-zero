@@ -1175,12 +1175,18 @@ window.addEventListener('mousedown', (e) => {
       sound.playDryFire(player.weaponId);
     }
   }
-  if (e.button === 2) player.isAds = true;
+  if (e.button === 2 && player.alive && !player.reloading) {
+    player.isAds = true;
+    hud.setScopeActive(player.weaponId === 'rail');
+  }
 });
 
 window.addEventListener('mouseup', (e) => {
   if (e.button === 0) mouseDown = false;
-  if (e.button === 2) player.isAds = false;
+  if (e.button === 2) {
+    player.isAds = false;
+    hud.setScopeActive(false);
+  }
 });
 
 window.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1347,7 +1353,9 @@ function rebuildSelfAvatar() {
 
 function startReload() {
   const w = getActiveWeapon(player.weaponId);
-  if (player.reloading || player.ammo[w.id] >= w.magSize) return;
+  if (!player.alive || player.reloading || player.ammo[w.id] >= w.magSize) return;
+  player.isAds = false;
+  hud.setScopeActive(false);
   player.reloading = true;
   player.reloadDuration = w.reloadTime;
   player.reloadTimer = w.reloadTime;
@@ -1716,7 +1724,12 @@ function connectWS() {
         player.alive = false;
         player.hp = 0;
         player.shield = 0;
+        player.vx = 0;
+        player.vz = 0;
+        player.reloading = false;
+        mouseDown = false;
         player.isAds = false;
+        hud.setReload(false);
         hud.setScopeActive(false);
         hud.setHealth(0, 0, player.maxHp, player.maxShield);
         if (!killCamState.active) {
@@ -2823,6 +2836,10 @@ const _camRight = new THREE.Vector3();
 const _camUp = new THREE.Vector3();
 
 const _muzzlePos = new THREE.Vector3();
+let lastCamBreathX = 0;
+let lastCamBreathY = 0;
+let lastCamLeanX = 0;
+let lastCamLeanZ = 0;
 
 function fireCurrentWeapon(shotIndex) {
   const w = getActiveWeapon(player.weaponId);
@@ -2837,8 +2854,8 @@ function fireCurrentWeapon(shotIndex) {
     crouchSpreadMult;
 
   const spread = sampleDiscSpread(spreadRadius);
-  const aimYaw = player.yaw + recoil.yaw + spread.x;
-  const aimPitch = Math.max(-1.55, Math.min(1.55, player.pitch + recoil.pitch + spread.y));
+  const aimYaw = player.yaw + recoil.yaw + (player.thirdPerson ? 0 : lastCamBreathX) + spread.x;
+  const aimPitch = Math.max(-1.55, Math.min(1.55, player.pitch + recoil.pitch + (player.thirdPerson ? 0 : lastCamBreathY) + spread.y));
 
   const cp = Math.cos(aimPitch);
   const dir = [-Math.sin(aimYaw) * cp, Math.sin(aimPitch), -Math.cos(aimYaw) * cp];
@@ -2846,7 +2863,7 @@ function fireCurrentWeapon(shotIndex) {
   let origin;
   let fireDir = dir;
   if (!player.thirdPerson) {
-    origin = [player.x, player.y + player.eyeHeight, player.z];
+    origin = [player.x + lastCamLeanX, player.y + player.eyeHeight, player.z + lastCamLeanZ];
   } else {
     const camPos = camera.position;
     camera.getWorldDirection(_camFwd);
@@ -3276,6 +3293,8 @@ renderer.setAnimationLoop(() => {
           : `SPECTATING: ${targetEntry.name || 'ALLY'} • Next round`;
       hud.setRespawning(true, 'SPECTATING', waitText, 'spectate');
     } else {
+      camera.position.set(player.x, Math.max(0.32, player.y + 0.35), player.z);
+      camera.rotation.set(0.28, player.yaw, 0.52);
       const fallbackText =
         killCamState.respawnLeft > 0
           ? `Respawning in ${Math.ceil(killCamState.respawnLeft)}s...`
@@ -3285,6 +3304,10 @@ renderer.setAnimationLoop(() => {
     viewmodel.setVisible(false);
     if (selfAvatar) selfAvatar.root.visible = false;
   } else if (!player.thirdPerson) {
+    lastCamBreathX = breathX;
+    lastCamBreathY = breathY;
+    lastCamLeanX = leanX;
+    lastCamLeanZ = leanZ;
     camera.position.set(
       player.x + leanX + sh.px,
       player.y + player.eyeHeight + player.landDip + camBobY + sh.py,
