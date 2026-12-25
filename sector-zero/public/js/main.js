@@ -2372,7 +2372,9 @@ hud.el.btnPlay.addEventListener('click', () => {
   };
   hud.updateWeaponSlotLabels(player.loadout.primary, player.loadout.secondary, shortNames);
   for (const wid of WEAPON_ORDER) {
-    player.ammo[wid] = getActiveWeapon(wid).magSize;
+    const mag = getActiveWeapon(wid).magSize;
+    player.ammo[wid] = mag;
+    player.reserveAmmo[wid] = mag * 4;
   }
   player.equip = { frag: EQUIPMENT.frag.startCount, smoke: EQUIPMENT.smoke.startCount, flash: EQUIPMENT.flash.startCount };
   const roomCode = (hud.el.roomCodeInput?.value || 'PUBLIC').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'PUBLIC';
