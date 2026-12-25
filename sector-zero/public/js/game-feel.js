@@ -140,6 +140,8 @@ export class ArenaVFX {
     tracerGeom.rotateX(Math.PI / 2);
     this._tracerGeom = tracerGeom;
     this._tracerPool = [];
+    this._decalPool = [];
+    this._smokePool = [];
     this._shockwavePool = [];
     this._casingPool = [];
     this._lightPool = [];
@@ -164,13 +166,13 @@ export class ArenaVFX {
   clearTransient() {
     while (this.decals.length > 0) {
       const dc = this.decals.pop();
-      this.scene.remove(dc.mesh);
-      dc.mesh.material.dispose();
+      dc.mesh.visible = false;
+      this._decalPool.push(dc.mesh);
     }
     while (this.smokePuffs.length > 0) {
       const sm = this.smokePuffs.pop();
-      this.scene.remove(sm.sprite);
-      sm.sprite.material.dispose();
+      sm.sprite.visible = false;
+      this._smokePool.push(sm.sprite);
     }
     while (this.damageNumbers.length > 0) {
       const dn = this.damageNumbers.pop();
@@ -253,23 +255,31 @@ export class ArenaVFX {
     const maxPuffs = Math.max(18, Math.round(64 * this.qualityScale));
     while (this.smokePuffs.length > maxPuffs) {
       const old = this.smokePuffs.shift();
-      this.scene.remove(old.sprite);
-      old.sprite.material.dispose();
+      old.sprite.visible = false;
+      this._smokePool.push(old.sprite);
     }
   }
 
   spawnSmokePuff(posArr, count = 3, baseScale = 0.45, tintHex = 0x9c968c) {
     const scaled = Math.max(1, Math.round(count * this.qualityScale));
     for (let i = 0; i < scaled; i++) {
-      const mat = new THREE.SpriteMaterial({
-        map: this._smokeTex,
-        color: tintHex,
-        transparent: true,
-        opacity: 0.46,
-        depthWrite: false,
-      });
-      mat.rotation = Math.random() * Math.PI * 2;
-      const sp = new THREE.Sprite(mat);
+      let sp = this._smokePool.pop();
+      if (!sp) {
+        const mat = new THREE.SpriteMaterial({
+          map: this._smokeTex,
+          color: tintHex,
+          transparent: true,
+          opacity: 0.46,
+          depthWrite: false,
+        });
+        sp = new THREE.Sprite(mat);
+        this.scene.add(sp);
+      } else {
+        sp.material.color.setHex(tintHex);
+        sp.material.opacity = 0.46;
+        sp.visible = true;
+      }
+      sp.material.rotation = Math.random() * Math.PI * 2;
       sp.position.set(
         posArr[0] + (Math.random() - 0.5) * 0.22,
         posArr[1] + (Math.random() - 0.5) * 0.18,
@@ -277,7 +287,6 @@ export class ArenaVFX {
       );
       const startScale = baseScale * (0.7 + Math.random() * 0.5);
       sp.scale.set(startScale, startScale, 1);
-      this.scene.add(sp);
       const life = 0.55 + Math.random() * 0.45;
       this.smokePuffs.push({
         sprite: sp,
@@ -357,20 +366,29 @@ export class ArenaVFX {
 
   spawnImpactDecal(posArr, normalArr, colorHex = 0xff9a44) {
     if (!normalArr || this.qualityScale <= 0.5) return;
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: DECAL_VERT,
-      fragmentShader: DECAL_FRAG,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      uniforms: {
-        uAge: { value: 0.0 },
-        uLife: { value: 18.0 },
-        uEmberColor: { value: new THREE.Color(colorHex) },
-      },
-    });
-    const mesh = new THREE.Mesh(this._decalGeom, mat);
+    let mesh = this._decalPool.pop();
+    if (!mesh) {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: DECAL_VERT,
+        fragmentShader: DECAL_FRAG,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        uniforms: {
+          uAge: { value: 0.0 },
+          uLife: { value: 18.0 },
+          uEmberColor: { value: new THREE.Color(colorHex) },
+        },
+      });
+      mesh = new THREE.Mesh(this._decalGeom, mat);
+      this.scene.add(mesh);
+    } else {
+      mesh.material.uniforms.uAge.value = 0.0;
+      mesh.material.uniforms.uLife.value = 18.0;
+      mesh.material.uniforms.uEmberColor.value.setHex(colorHex);
+      mesh.visible = true;
+    }
     const n = this._tmpA.set(normalArr[0], normalArr[1], normalArr[2]).normalize();
     mesh.position.set(
       posArr[0] + n.x * 0.014,
@@ -379,7 +397,6 @@ export class ArenaVFX {
     );
     mesh.lookAt(mesh.position.x + n.x, mesh.position.y + n.y, mesh.position.z + n.z);
     mesh.rotateZ(Math.random() * Math.PI * 2);
-    this.scene.add(mesh);
     this.decals.push({ mesh, age: 0, life: 18.0 });
 
     this.spawnSmokePuff(posArr, 2, 0.42, 0xa8a39a);
@@ -387,8 +404,8 @@ export class ArenaVFX {
     const maxDecals = Math.max(12, Math.round(64 * this.qualityScale));
     while (this.decals.length > maxDecals) {
       const old = this.decals.shift();
-      this.scene.remove(old.mesh);
-      old.mesh.material.dispose();
+      old.mesh.visible = false;
+      this._decalPool.push(old.mesh);
     }
   }
 
@@ -647,8 +664,8 @@ export class ArenaVFX {
       dc.age += dt;
       dc.mesh.material.uniforms.uAge.value = dc.age;
       if (dc.age >= dc.life) {
-        this.scene.remove(dc.mesh);
-        dc.mesh.material.dispose();
+        dc.mesh.visible = false;
+        this._decalPool.push(dc.mesh);
         this.decals.splice(i, 1);
       }
     }
@@ -657,8 +674,8 @@ export class ArenaVFX {
       const sm = this.smokePuffs[i];
       sm.ttl -= dt;
       if (sm.ttl <= 0) {
-        this.scene.remove(sm.sprite);
-        sm.sprite.material.dispose();
+        sm.sprite.visible = false;
+        this._smokePool.push(sm.sprite);
         this.smokePuffs.splice(i, 1);
       } else {
         const lifeRatio = sm.ttl / sm.maxTtl;
