@@ -90,7 +90,7 @@ console.log('\n=== 3. Live Multiplayer Server Reload State Synchronization ===')
     assert.ok(aBefore, 'Client B must see Client A in snapshot');
     assert.equal(aBefore.reloading, false, 'Client A should not be reloading initially');
 
-    wsA.send(JSON.stringify({ type: 'shoot', weapon: 'pulse', yaw: 0, pitch: 0 }));
+    wsA.send(JSON.stringify({ type: 'fire', weapon: 'pulse', origin: [0, 1.6, 0], dir: [0, 0, -1] }));
     await sleep(80);
     wsA.send(JSON.stringify({ type: 'reload', weapon: 'pulse' }));
     await sleep(300);
