@@ -372,6 +372,7 @@ export function cloneNormalizedSoldier(gltf, targetHeight = 1.85, fallbackClips 
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
+      if (o.isSkinnedMesh) o.frustumCulled = false;
       if (o.material) {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
@@ -590,6 +591,7 @@ export async function loadOptionalPropGltf(propName, targetSize, renderer = null
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
+      if (o.isSkinnedMesh) o.frustumCulled = false;
       if (o.material) {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
