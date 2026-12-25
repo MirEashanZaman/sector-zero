@@ -89,7 +89,13 @@ console.log('\n=== 3. First-Person Arms, Weapon Weight & Operator IFF Structural
   assert.ok(arenaSrc.includes('activeRig.setHeldWeapon?.(weaponId);'), 'Async-upgraded rigged soldiers must sync held weapon');
   assert.ok(arenaSrc.includes('const rigBaseY = rigged.root.position.y;'), 'Cached rigged soldiers must preserve normalized ground baseY');
   assert.ok((arenaSrc.match(/triggerHitReaction\(intensity = 0\.7\)/g) || []).length >= 2, 'Both cached and async avatar paths must implement triggerHitReaction');
-  console.log('  PASS: 1P weapon weight/arms disposal, 3P operator IFF, and all-tier human soldier guards verified');
+  assert.ok(arenaSrc.includes("const label = isAlly ? `[ALLY] ${name}` : name;"), 'Ally nameplates must be clearly labeled [ALLY]');
+  assert.ok(arenaSrc.includes('nameplate.userData?.setRelation?.(relation);'), 'setTeamRelation must recolor nameplate sprite for ally vs enemy');
+
+  const hudSrc = fs.readFileSync(path.join(REPO, 'public/js/hud.js'), 'utf8');
+  assert.ok(hudSrc.includes('setOperator(char, callsign = \'\')'), 'hud.setOperator must accept and display player callsign');
+  assert.ok(mainSrc.includes('hud.setOperator(getCharacter(player.characterId), player.name);'), 'main.js must pass player.name to hud.setOperator on match start');
+  console.log('  PASS: 1P weapon weight/arms disposal, 3P operator IFF, callsign HUD, and all-tier human soldier guards verified');
 }
 
 console.log('\nALL PHASE 10.2 OPERATOR VISUALS & FIRST-PERSON ANIMATION CHECKS PASSED!');
