@@ -137,6 +137,8 @@ export const JUMP_PADS = [
   { id: 'pad_e', x: 20, y: 0.08, z: -12.0, radius: 1.6, boostY: 13.5, boostX: 0, boostZ: 3.5 },
 ];
 
+export const AMMO_PICKUP_INTERACT_RADIUS = 2.6;
+
 export const PICKUP_SPAWNS = [
   { id: 'hp_nw', type: 'health', x: -13, y: 0.9, z: -18, value: 40, respawnTime: 14 },
   { id: 'hp_se', type: 'health', x: 13, y: 0.9, z: 18, value: 40, respawnTime: 14 },
@@ -144,6 +146,8 @@ export const PICKUP_SPAWNS = [
   { id: 'shield_under', type: 'health', x: 0, y: 0.9, z: 0, value: 35, respawnTime: 15 },
   { id: 'ammo_w', type: 'shield', x: -20, y: 4.35, z: 0, value: 35, respawnTime: 18 },
   { id: 'ammo_e', type: 'shield', x: 20, y: 4.35, z: 0, value: 35, respawnTime: 18 },
+  { id: 'ammo_crate_nw', type: 'ammo', x: -12, y: 0.9, z: -6, value: 2, respawnTime: 18 },
+  { id: 'ammo_crate_se', type: 'ammo', x: 12, y: 0.9, z: 6, value: 2, respawnTime: 18 },
 ];
 
 export const SPAWN_POINTS = [
