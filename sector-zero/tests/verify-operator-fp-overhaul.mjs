@@ -86,6 +86,9 @@ console.log('\n=== 3. First-Person Arms, Weapon Weight & Operator IFF Structural
   assert.ok(pipeSrc.includes('if (o.isSkinnedMesh) o.frustumCulled = false;'), 'SkinnedMesh frustumCulled must be disabled to prevent invisible soldier bodies');
   assert.ok(pipeSrc.includes('function retargetFallbackClipsForParent('), 'Fallback locomotion clips must retarget Hips parent orientation for female soldier GLB');
   assert.ok(arenaSrc.includes('const showHudTag = Boolean(alive) && camDist < 68;'), 'Dead soldier nameplates and HP bars must be hidden');
+  assert.ok(arenaSrc.includes('activeRig.setHeldWeapon?.(weaponId);'), 'Async-upgraded rigged soldiers must sync held weapon');
+  assert.ok(arenaSrc.includes('const rigBaseY = rigged.root.position.y;'), 'Cached rigged soldiers must preserve normalized ground baseY');
+  assert.ok((arenaSrc.match(/triggerHitReaction\(intensity = 0\.7\)/g) || []).length >= 2, 'Both cached and async avatar paths must implement triggerHitReaction');
   console.log('  PASS: 1P weapon weight/arms disposal, 3P operator IFF, and all-tier human soldier guards verified');
 }
 
