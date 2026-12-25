@@ -17,6 +17,7 @@ import {
   sampleDiscSpread,
 } from '../shared/weapons.js';
 import {
+  AMMO_PICKUP_INTERACT_RADIUS,
   getArenaHalf,
   getMapData,
   normalizeMapId,
@@ -726,6 +727,71 @@ function clonePickupsForMap(mapId) {
     active: true,
     respawnAt: 0,
   }));
+}
+
+function tryCollectAmmoPickup(player, requestedId = null) {
+  if (!player || !player.alive || player.paused) return { ok: false, reason: 'unavailable' };
+  const room = getRoomState(player.roomCode);
+  if (!room || room.phase !== 'playing') return { ok: false, reason: 'inactive_room' };
+
+  const now = Date.now();
+  let chosen = null;
+  let bestDist = Infinity;
+  for (const pk of room.pickups) {
+    if (pk.type !== 'ammo' || !pk.active) continue;
+    if (requestedId && pk.id !== requestedId) continue;
+    const d = Math.hypot(player.x - pk.x, (player.y + 0.9) - pk.y, player.z - pk.z);
+    if (d <= AMMO_PICKUP_INTERACT_RADIUS && d < bestDist) {
+      bestDist = d;
+      chosen = pk;
+    }
+  }
+  if (!chosen) return { ok: false, reason: 'none_in_range' };
+
+  if (!player.ammo || !player.reserveAmmo) refillPlayerAmmo(player);
+  const baseWeapon = WEAPONS[player.weapon] || WEAPONS.pulse;
+  const weapon = applyAttachments(baseWeapon, player.attachments || {});
+  const curMag = Math.max(0, player.ammo[weapon.id] ?? 0);
+  const curReserve = Math.max(0, player.reserveAmmo[weapon.id] ?? 0);
+  const maxReserve = weapon.magSize * 4;
+  if (curReserve >= maxReserve) {
+    if (player.ws) {
+      send(player.ws, { type: 'ammo_sync', weapon: weapon.id, ammo: curMag, reserve: curReserve });
+    }
+    return { ok: false, reason: 'reserve_full' };
+  }
+
+  const magsToGrant = Math.max(1, Number(chosen.value) || 2);
+  const granted = Math.min(maxReserve - curReserve, weapon.magSize * magsToGrant);
+  player.reserveAmmo[weapon.id] = curReserve + granted;
+
+  const envRespawnMs = Number(process.env.AMMO_PICKUP_RESPAWN_MS);
+  const respawnMs = Number.isFinite(envRespawnMs) && envRespawnMs >= 200
+    ? envRespawnMs
+    : Math.max(1000, (Number(chosen.respawnTime) || 18) * 1000);
+  chosen.active = false;
+  chosen.respawnAt = now + respawnMs;
+
+  if (player.ws) {
+    send(player.ws, {
+      type: 'ammo_sync',
+      weapon: weapon.id,
+      ammo: curMag,
+      reserve: player.reserveAmmo[weapon.id],
+    });
+    send(player.ws, {
+      type: 'pickup',
+      pickupId: chosen.id,
+      kind: 'ammo',
+      weapon: weapon.id,
+      granted,
+      ammo: curMag,
+      reserve: player.reserveAmmo[weapon.id],
+      hp: player.hp,
+      shield: player.shield,
+    });
+  }
+  return { ok: true, pickupId: chosen.id, weapon: weapon.id, granted, reserve: player.reserveAmmo[weapon.id] };
 }
 
 function cloneDomZonesForMap(mapId) {
@@ -3175,6 +3241,9 @@ wss.on('connection', (ws, req) => {
           send(player.ws, { type: 'ammo_sync', weapon: wid, ammo: player.ammo[wid] ?? 0, reserve: player.reserveAmmo[wid] ?? 0 });
         }
       }
+    } else if (msg.type === 'pickup_interact') {
+      const reqId = typeof msg.pickupId === 'string' ? msg.pickupId.slice(0, 48) : null;
+      tryCollectAmmoPickup(player, reqId);
     } else if (msg.type === 'move' && player.alive) {
       const limit = getArenaHalf(getRoomState(player.roomCode).mapId) - PLAYER_RADIUS;
       const nx = Math.max(-limit, Math.min(limit, Number(msg.x) || 0));
