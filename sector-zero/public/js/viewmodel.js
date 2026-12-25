@@ -569,6 +569,7 @@ export function createViewmodelRig(camera) {
   let swayX = 0;
   let swayY = 0;
   let dipY = 0;
+  let lastAdsBlend = 0;
   let lastReloadPitch = 0;
   let lastReloadRoll = 0;
   let lastReloadOffY = 0;
@@ -662,7 +663,7 @@ export function createViewmodelRig(camera) {
     },
     triggerShot(colorHex) {
       const prof = WEAPON_VIEW_PROFILES[activeWeapon] || WEAPON_VIEW_PROFILES.pulse;
-      const adsScale = 1 - Math.max(0, Math.min(1, adsBlend)) * 0.32;
+      const adsScale = 1 - Math.max(0, Math.min(1, lastAdsBlend)) * 0.32;
       kickZ = Math.min(prof.kick.z * 1.42, kickZ * 0.42 + prof.kick.z * adsScale);
       kickPitch = Math.min(prof.kick.pitch * 1.38, kickPitch * 0.42 + prof.kick.pitch * adsScale);
       recoilAlt = -recoilAlt;
@@ -747,6 +748,7 @@ export function createViewmodelRig(camera) {
 
       const vm = animCtrl.update(dt, { isReloading, isAds, isSliding, isSprinting, grounded, moveSpeed });
       const { adsBlend, slideBlend, sprintBlend, reloadBlend, airBlend } = vm;
+      lastAdsBlend = adsBlend;
 
       breathPhase += dt * (isAds ? 1.25 : 1.85);
       const breathMult = isAds ? (holdingBreath ? 0.12 : 0.38) : 1.0;
