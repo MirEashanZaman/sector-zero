@@ -921,10 +921,14 @@ function pickSpawnPoint(excludeId, roomCode = 'PUBLIC') {
 function refillPlayerAmmo(p) {
   const att = p.attachments || {};
   p.ammo = {};
+  p.reserveAmmo = {};
   for (const wid of WEAPON_ORDER) {
-    p.ammo[wid] = applyAttachments(WEAPONS[wid], att).magSize;
+    const mag = applyAttachments(WEAPONS[wid], att).magSize;
+    p.ammo[wid] = mag;
+    p.reserveAmmo[wid] = mag * 4;
   }
   p.reloadingUntil = 0;
+  p.reloadingWeapon = null;
 }
 
 function createPlayer({ ws = null, name, isBot = false, colorIndex = 0, characterId = 'vanguard', roomCode = 'PUBLIC' }) {
@@ -1431,9 +1435,9 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     if (nowMs < (shooter.reloadingUntil || 0)) {
       return;
     }
-    if (!shooter.ammo) refillPlayerAmmo(shooter);
+    if (!shooter.ammo || !shooter.reserveAmmo) refillPlayerAmmo(shooter);
     if ((shooter.ammo[weapon.id] ?? 0) <= 0) {
-      if (shooter.ws) send(shooter.ws, { type: 'ammo_sync', weapon: weapon.id, ammo: 0 });
+      if (shooter.ws) send(shooter.ws, { type: 'ammo_sync', weapon: weapon.id, ammo: 0, reserve: shooter.reserveAmmo[weapon.id] ?? 0 });
       return;
     }
     const minIntervalMs = (1000 / weapon.fireRate) * 0.72;
@@ -1443,6 +1447,9 @@ function handleFire(shooter, origin, dir, weaponId, clientLatencyMs = 0) {
     }
     shooter.lastShotAt = nowMs;
     shooter.ammo[weapon.id] = Math.max(0, shooter.ammo[weapon.id] - 1);
+    if (shooter.ws) {
+      send(shooter.ws, { type: 'ammo_sync', weapon: weapon.id, ammo: shooter.ammo[weapon.id], reserve: shooter.reserveAmmo[weapon.id] ?? 0 });
+    }
 
     const originDist = Math.hypot(
       (origin[0] || 0) - shooter.x,
@@ -2660,6 +2667,20 @@ const tickTimer = setInterval(() => {
   const roomBotCounts = new Map();
   for (let i = 0; i < allPlayers.length; i++) {
     const p = allPlayers[i];
+    if (!p.isBot && p.reloadingWeapon && p.reloadingUntil > 0 && now >= p.reloadingUntil) {
+      const rw = applyAttachments(WEAPONS[p.reloadingWeapon] || WEAPONS.pulse, p.attachments || {});
+      if (!p.ammo || !p.reserveAmmo) refillPlayerAmmo(p);
+      const cur = Math.max(0, p.ammo[rw.id] ?? 0);
+      const res = Math.max(0, p.reserveAmmo[rw.id] ?? 0);
+      const take = Math.min(Math.max(0, rw.magSize - cur), res);
+      p.ammo[rw.id] = cur + take;
+      p.reserveAmmo[rw.id] = res - take;
+      p.reloadingUntil = 0;
+      p.reloadingWeapon = null;
+      if (p.ws) {
+        send(p.ws, { type: 'ammo_sync', weapon: rw.id, ammo: p.ammo[rw.id], reserve: p.reserveAmmo[rw.id] });
+      }
+    }
     const rc = p.roomCode || 'PUBLIC';
     if (p.isBot) roomBotCounts.set(rc, (roomBotCounts.get(rc) || 0) + 1);
     if ((p.uavActiveUntil || 0) > now) {
@@ -3135,9 +3156,24 @@ wss.on('connection', (ws, req) => {
       const weapon = applyAttachments(baseWeapon, player.attachments || {});
       const nowMs = Date.now();
       if (nowMs >= (player.reloadingUntil || 0)) {
-        if (!player.ammo) refillPlayerAmmo(player);
-        player.reloadingUntil = nowMs + Math.round(weapon.reloadTime * 1000 * 0.85);
-        player.ammo[weapon.id] = weapon.magSize;
+        if (!player.ammo || !player.reserveAmmo) refillPlayerAmmo(player);
+        const cur = Math.max(0, player.ammo[weapon.id] ?? 0);
+        const res = Math.max(0, player.reserveAmmo[weapon.id] ?? 0);
+        if (cur < weapon.magSize && res > 0) {
+          player.reloadingUntil = nowMs + Math.round(weapon.reloadTime * 1000 * 0.85);
+          player.reloadingWeapon = weapon.id;
+        } else if (player.ws) {
+          send(player.ws, { type: 'ammo_sync', weapon: weapon.id, ammo: cur, reserve: res });
+        }
+      }
+    } else if (msg.type === 'cancel_reload') {
+      if (player.reloadingWeapon || (player.reloadingUntil || 0) > 0) {
+        const wid = player.reloadingWeapon || player.weapon || 'pulse';
+        player.reloadingUntil = 0;
+        player.reloadingWeapon = null;
+        if (player.ws && player.ammo && player.reserveAmmo) {
+          send(player.ws, { type: 'ammo_sync', weapon: wid, ammo: player.ammo[wid] ?? 0, reserve: player.reserveAmmo[wid] ?? 0 });
+        }
       }
     } else if (msg.type === 'move' && player.alive) {
       const limit = getArenaHalf(getRoomState(player.roomCode).mapId) - PLAYER_RADIUS;
