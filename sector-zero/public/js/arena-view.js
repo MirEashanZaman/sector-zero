@@ -492,13 +492,8 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
   const targetAniso = isUltraLow ? 1 : isLow ? 2 : tier === 'ultra' || tier === 'cinematic' ? 16 : tier === 'high' ? 8 : 4;
   const maxAniso = Math.min(targetAniso, renderer.capabilities.getMaxAnisotropy());
   const loadedPropNames = new Set();
-  let soldierPreloadTimer = null;
-  if (!isUltraLow) {
-    soldierPreloadTimer = setTimeout(() => {
-      getSharedGltfLoader(renderer);
-      preloadSoldierTemplates(renderer);
-    }, 250);
-  }
+  getSharedGltfLoader(renderer);
+  preloadSoldierTemplates(renderer);
 
   const isCompound = activeMap.id === 'compound';
   const isDistrict = activeMap.id === 'district';
@@ -2719,7 +2714,6 @@ export function buildArenaScene(scene, renderer, tier = 'medium') {
     dispose() {
       disposed = true;
       readiness.dispose();
-      if (soldierPreloadTimer) clearTimeout(soldierPreloadTimer);
       for (const tid of propTimers) clearTimeout(tid);
       propTimers.length = 0;
       envControl.dispose?.();
@@ -3318,73 +3312,6 @@ function getContactShadowMaterial() {
   return sharedContactShadowMat;
 }
 
-const ULTRA_AVATAR_GEOMS = {
-  torso: new THREE.BoxGeometry(0.42, 0.56, 0.26),
-  head: new THREE.BoxGeometry(0.24, 0.24, 0.24),
-  leg: new THREE.BoxGeometry(0.14, 0.82, 0.16),
-  arm: new THREE.BoxGeometry(0.12, 0.54, 0.14),
-  gun: new THREE.BoxGeometry(0.07, 0.1, 0.62),
-};
-
-function makeUltraLowAvatar(root, name, characterId, skinId, mat, bodyScaleW) {
-  const pelvis = new THREE.Group();
-  pelvis.name = 'Pelvis';
-  pelvis.position.set(0, 0.92, 0);
-  root.add(pelvis);
-
-  const torso = new THREE.Group();
-  torso.name = 'Torso';
-  torso.position.set(0, 0.08, 0);
-  pelvis.add(torso);
-
-  const chest = new THREE.Mesh(ULTRA_AVATAR_GEOMS.torso, mat.vest);
-  chest.scale.set(bodyScaleW, 1, bodyScaleW);
-  chest.position.set(0, 0.28, 0);
-  torso.add(chest);
-
-  const head = new THREE.Group();
-  head.name = 'Head';
-  head.position.set(0, 0.61, 0);
-  const headBox = new THREE.Mesh(ULTRA_AVATAR_GEOMS.head, mat.helmet);
-  headBox.position.set(0, 0.13, 0);
-  head.add(headBox);
-  torso.add(head);
-
-  const legL = new THREE.Group();
-  legL.name = 'LegL';
-  legL.position.set(-0.125 * bodyScaleW, -0.05, 0);
-  const legLMesh = new THREE.Mesh(ULTRA_AVATAR_GEOMS.leg, mat.cloth);
-  legLMesh.position.set(0, -0.42, 0);
-  legL.add(legLMesh);
-
-  const legR = new THREE.Group();
-  legR.name = 'LegR';
-  legR.position.set(0.125 * bodyScaleW, -0.05, 0);
-  const legRMesh = new THREE.Mesh(ULTRA_AVATAR_GEOMS.leg, mat.cloth);
-  legRMesh.position.set(0, -0.42, 0);
-  legR.add(legRMesh);
-  pelvis.add(legL, legR);
-
-  const armL = new THREE.Group();
-  armL.name = 'ArmL';
-  armL.position.set(-0.27 * bodyScaleW, 0.46, 0);
-  const armLMesh = new THREE.Mesh(ULTRA_AVATAR_GEOMS.arm, mat.cloth);
-  armLMesh.position.set(0, -0.24, -0.06);
-  armL.add(armLMesh);
-
-  const armR = new THREE.Group();
-  armR.name = 'ArmR';
-  armR.position.set(0.27 * bodyScaleW, 0.46, 0);
-  const armRMesh = new THREE.Mesh(ULTRA_AVATAR_GEOMS.arm, mat.cloth);
-  armRMesh.position.set(0, -0.24, -0.06);
-  const gunMesh = new THREE.Mesh(ULTRA_AVATAR_GEOMS.gun, mat.gun);
-  gunMesh.position.set(-0.04, -0.38, -0.46);
-  armR.add(armRMesh, gunMesh);
-  torso.add(armL, armR);
-
-  return { pelvis, torso, head, legL, legR, armL, armR };
-}
-
 function disposeAvatarOwnedResources({ nameplate, hpFill, rigged, proceduralPelvis }) {
   if (nameplate?.material) {
     nameplate.material.map?.dispose?.();
@@ -3617,9 +3544,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   let armL;
   let armR;
 
-  if (false) {
-    ({ pelvis, torso, head, legL, legR, armL, armR } = makeUltraLowAvatar(root, name, characterId, skinId, mat, bodyScaleW));
-  } else {
   pelvis = new THREE.Group();
   pelvis.name = 'Pelvis';
   pelvis.position.set(0, 0.92, 0);
@@ -3727,12 +3651,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   pack.receiveShadow = true;
   torso.add(pack);
 
-  if (isChrono) {
-    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.42, 6), mat.gear);
-    antenna.position.set(-0.11, 0.62, 0.2);
-    torso.add(antenna);
-  }
-
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.1, 10), mat.gear);
   neck.position.set(0, 0.56, 0);
   torso.add(neck);
@@ -3835,7 +3753,6 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   armL = makeArm('ArmL', -0.27, false);
   armR = makeArm('ArmR', 0.27, true);
   torso.add(armL, armR);
-  }
 
   const nameplate = makeNameSprite(name);
   nameplate.position.set(0, 2.18, 0);
@@ -3864,6 +3781,7 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
   let activeRig = null;
   let activeRigCtrl = null;
   let rigDeathBlend = 0;
+  let currentTeamRelation = 'neutral';
 
   const avatarObj = {
     root,
@@ -3875,6 +3793,13 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
     nameplate,
     getAnimationState() {
       return activeRigCtrl ? activeRigCtrl.getState() : procAnimCtrl.getState();
+    },
+    setTeamRelation(relation = 'neutral') {
+      currentTeamRelation = relation;
+      activeRig?.setTeamRelation?.(relation);
+    },
+    getTeamRelation() {
+      return currentTeamRelation;
     },
     setHealth(hp, shield, maxTotal = 150) {
       const ratio = Math.max(0, Math.min(1, (hp + shield) / Math.max(1, maxTotal)));
@@ -3974,9 +3899,13 @@ export function createAvatarMesh(name, colorHex, characterId = 'vanguard', skinI
 
   loadSoldierGltf(characterId).then((gltf) => {
     if (avatarDisposed || !gltf) return;
-    const rigged = cloneNormalizedSoldier(gltf, 1.85);
+    const classHeight = characterId === 'titan' ? 1.91 : characterId === 'spectre' ? 1.8 : 1.85;
+    const rigged = cloneNormalizedSoldier(gltf, classHeight);
+    if (characterId === 'titan') rigged.root.scale.x *= 1.05;
+    else if (characterId === 'spectre') rigged.root.scale.x *= 0.95;
     rigged.clonedSkinMaterials = applySkinToRiggedRoot(rigged.root, skinId, characterId, rigged.capabilities);
     attachSpecOpsGear(rigged, characterId);
+    rigged.setTeamRelation?.(currentTeamRelation);
     procAnimCtrl.dispose();
     root.remove(pelvis);
     pelvis.traverse((o) => {
