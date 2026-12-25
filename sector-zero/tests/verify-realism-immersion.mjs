@@ -93,12 +93,22 @@ console.log('\n=== 2. Audio Realism: Map Ambience, 5-Surface Remote Footsteps, S
   const setTargets = [];
   const sampleCalls = [];
   const fakeGain = () => ({
-    gain: { value: 1, setTargetAtTime(v) { setTargets.push(v); } },
+    gain: {
+      value: 1,
+      setTargetAtTime(v) { setTargets.push(v); },
+      setValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+    },
     connect() {},
   });
   const fakeFilter = () => ({
     type: 'lowpass',
-    frequency: { value: 200, setTargetAtTime(v) { setTargets.push(v); } },
+    frequency: {
+      value: 200,
+      setTargetAtTime(v) { setTargets.push(v); },
+      setValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+    },
     Q: { value: 1 },
     connect() {},
   });
@@ -116,7 +126,7 @@ console.log('\n=== 2. Audio Realism: Map Ambience, 5-Surface Remote Footsteps, S
       stop() {},
     }),
     createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
-    createBufferSource: () => ({ buffer: null, playbackRate: { value: 1 }, loop: false, connect() {}, start() {} }),
+    createBufferSource: () => ({ buffer: null, playbackRate: { value: 1 }, loop: false, connect() {}, start() {}, stop() {} }),
   };
   sound.sfxBus = fakeGain();
   sound.ambienceBus = fakeGain();
